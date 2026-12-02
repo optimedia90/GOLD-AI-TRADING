@@ -163,6 +163,20 @@ export default function AISignalsPage() {
 
     <section className="panel confluence-panel">
       <div className="panel-heading">
+        <div className="heading-label"><span className="gold-icon"><Gauge size={16}/></span> Strategy Context · ADX / Volatility / Session</div>
+        <span className="confluence-mode">CONTEXT ONLY · NO SIGNAL OVERRIDE</span>
+      </div>
+      <div className="signal-kpi-grid">
+        <Metric label="Trend Strength · ADX 14" value={signal?.strategy_context?.trend_strength?.adx_14 ?? '—'} detail={signal?.strategy_context?.trend_strength?.label || 'Insufficient data'}/>
+        <Metric label="Volatility Regime" value={signal?.strategy_context?.volatility_regime?.label || '—'} detail={signal?.strategy_context?.volatility_regime?.percentile == null ? 'ATR percentile unavailable' : 'ATR percentile '+signal.strategy_context.volatility_regime.percentile+'%'}/>
+        <Metric label="Market Session" value={signal?.strategy_context?.session?.session || '—'} detail={signal?.strategy_context?.session?.timezone || 'Session unavailable'}/>
+        <Metric label="News Risk" value={signal?.strategy_context?.news_risk?.risk || 'unknown'} detail="Economic calendar not connected"/>
+      </div>
+      <p className="signals-note">{signal?.strategy_context?.news_risk?.reason || 'News risk cannot be assessed without an economic calendar feed.'} Session windows use fixed UTC hours and do not adjust for daylight saving. These context fields do not block or change BUY/SELL/WAIT.</p>
+    </section>
+
+    <section className="panel confluence-panel">
+      <div className="panel-heading">
         <div className="heading-label"><span className="gold-icon"><Gauge size={16}/></span> Technical Confluence Engine</div>
         <span className="confluence-mode">SHADOW MODE · NOT FILTERING SIGNALS</span>
       </div>
