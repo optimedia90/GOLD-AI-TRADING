@@ -205,7 +205,7 @@ def detect_order_blocks_and_fvg(
             })
         elif third_high < first_low:
             bearish_fvgs.append({
-                "time": third.get("time), "low": round(third_high, 5),
+                "time": third.get("time"), "low": round(third_high, 5),
                 "high": round(first_low, 5), "index": i,
                 "mitigated": any(
                     float(c["low"]) <= first_low and float(c["high"]) >= third_high
