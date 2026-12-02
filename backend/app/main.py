@@ -16,7 +16,7 @@ from app.signal_history import init_db, record_signal, resolve_outcomes, list_hi
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
-from app.backtesting import run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
+from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
 def _cors_origins() -> list[str]:
@@ -461,6 +461,43 @@ async def historical_backtest_v2(
     }
     report["days_requested"] = days
     return report
+
+
+@app.get("/api/v1/backtesting/monte-carlo", tags=["backtesting"])
+async def historical_backtest_monte_carlo(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    days: int = Query(default=730, ge=1, le=730),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+    commission_price: float = Query(default=0.0, ge=0),
+    simulations: int = Query(default=1000, ge=100, le=10000),
+) -> dict[str, Any]:
+    """Bootstrap historical closed-trade R multiples; no broker orders."""
+    normalized = timeframe.upper()
+    if normalized not in {"M5", "M15", "H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Backtesting supports M5, M15, H1 and H4.")
+    end = datetime.now(timezone.utc)
+    market_data = get_historical_candles(symbol, normalized, end - timedelta(days=days), end)
+    if market_data.get("status") != "ok":
+        return {"status": market_data.get("status", "unavailable"),
+                "message": market_data.get("message", "Historical MT5 data is unavailable."),
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
+    report = run_backtest_v2(
+        market_data["candles"], symbol=symbol, timeframe=normalized,
+        spread_price=spread_price, slippage_price=slippage_price,
+        commission_price=commission_price,
+    )
+    monte_carlo = build_monte_carlo_report(report.get("trades", []), simulations=simulations)
+    return {
+        "status": monte_carlo["status"], "symbol": symbol, "timeframe": normalized,
+        "days_requested": days, "monte_carlo": monte_carlo,
+        "backtest_metrics": report.get("metrics", {}),
+        "data_source": {"provider": market_data.get("source"),
+                        "candles_received": market_data.get("count")},
+        "broker_execution": {"enabled": False, "orders_enabled": False,
+                             "mode": "historical_simulation_only"},
+    }
 
 
 @app.get("/api/v1/backtesting/validation", tags=["backtesting"])
