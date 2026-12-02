@@ -571,3 +571,38 @@ def test_account_snapshot_endpoint_reports_unavailable_without_fabricating_value
     assert payload["status"] == "not_connected"
     assert "balance" not in payload
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+
+def test_advanced_strategy_endpoint_returns_shadow_only_context(monkeypatch):
+    import app.main as main
+
+    candles = []
+    price = 2300.0
+    for index in range(100):
+        previous = price
+        price += 0.2 if index % 2 == 0 else -0.1
+        candles.append({
+            "time": f"2026-12-02T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": previous, "high": max(previous, price) + 0.5,
+            "low": min(previous, price) - 0.5, "close": price,
+        })
+
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "candles": candles, "source": "test MT5"
+    })
+    response = client.get("/api/v1/strategy/advanced?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["components"]["session_strategy"]["status"] == "ok"
+    assert "choch_validation" in payload["components"]
+    assert "news_risk" in payload["components"]["trend_strength_volatility_news"]
+    assert payload["mode"] == "shadow_only_no_signal_override"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_advanced_strategy_endpoint_rejects_unsupported_timeframe():
+    response = client.get("/api/v1/strategy/advanced?timeframe=M30")
+    assert response.status_code == 422
