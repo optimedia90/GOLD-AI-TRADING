@@ -152,6 +152,168 @@ def run_backtest(
 
 
 
+
+def run_backtest_v2(
+    candles: list[dict[str, Any]],
+    symbol: str = "XAUUSD",
+    timeframe: str = "M15",
+    spread_price: float = 0.0,
+    slippage_price: float = 0.0,
+    commission_price: float = 0.0,
+    start_index: int = 29,
+    enable_break_even: bool = True,
+    enable_trailing_stop: bool = True,
+) -> dict[str, Any]:
+    """Simulate scaled TP1/TP2/TP3 exits with conservative stop ordering.
+
+    TP allocation is 40/30/30 percent. After TP1, stop may move to entry;
+    after TP2, it may lock TP1. ATR trailing updates only after a candle closes,
+    so the new stop is never applied retroactively to that candle.
+    All costs are expressed as price units per full round trip, not account currency.
+    """
+    if min(spread_price, slippage_price, commission_price) < 0:
+        raise ValueError("Backtest costs cannot be negative.")
+    if len(candles) < 32:
+        return {
+            "status": "insufficient_data", "symbol": symbol, "timeframe": timeframe,
+            "candles": len(candles), "trades": [], "metrics": {},
+            "message": "At least 32 candles are required.",
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+
+    trades: list[dict[str, Any]] = []
+    next_available_index = 0
+    for signal_index in range(max(29, int(start_index)), len(candles) - 1):
+        if signal_index < next_available_index:
+            continue
+        window_start = max(0, signal_index - MAX_SIGNAL_LOOKBACK_CANDLES + 1)
+        signal = generate_signal(candles[window_start:signal_index + 2])
+        direction = signal.get("direction")
+        if direction not in {"BUY", "SELL"}:
+            continue
+        signal_close = float(candles[signal_index]["close"])
+        raw_entry = float(candles[signal_index + 1]["open"])
+        sign = 1.0 if direction == "BUY" else -1.0
+        adverse_cost = spread_price / 2.0 + slippage_price
+        entry = raw_entry + sign * adverse_cost
+        raw_sl = float(signal["stop_loss"])
+        raw_targets = [float(item["price"]) for item in (signal.get("take_profits") or [])[:3]]
+        if len(raw_targets) != 3:
+            continue
+        initial_risk = abs(signal_close - raw_sl)
+        if initial_risk <= 0:
+            continue
+        stop = entry - sign * initial_risk
+        targets = [entry + sign * abs(price - signal_close) for price in raw_targets]
+        if any((target - entry) * sign <= 0 for target in targets):
+            continue
+
+        remaining = 1.0
+        realized = 0.0
+        target_fills: list[dict[str, Any]] = []
+        exit_price = None
+        exit_time = None
+        outcome = "open"
+        exit_index = len(candles) - 1
+        atr = float((signal.get("indicators") or {}).get("atr_14") or 0.0)
+        for index in range(signal_index + 1, len(candles)):
+            candle = candles[index]
+            high, low = float(candle["high"]), float(candle["low"])
+            hit_stop = low <= stop if direction == "BUY" else high >= stop
+            if hit_stop:
+                realized += (stop - entry) * sign * remaining
+                remaining = 0.0
+                exit_price, exit_time, exit_index = stop, candle.get("time"), index
+                outcome = "loss" if realized < 0 else "win"
+                break
+
+            for target_index, fraction in enumerate((0.4, 0.3, 0.3)):
+                if remaining <= 0 or any(fill["target"] == target_index + 1 for fill in target_fills):
+                    continue
+                target = targets[target_index]
+                reached = high >= target if direction == "BUY" else low <= target
+                if not reached:
+                    continue
+                filled_fraction = min(fraction, remaining)
+                realized += (target - entry) * sign * filled_fraction
+                remaining -= filled_fraction
+                target_fills.append({
+                    "target": target_index + 1, "price": round(target, 5),
+                    "fraction": round(filled_fraction, 2), "time": candle.get("time"),
+                })
+                if target_index == 0 and enable_break_even:
+                    stop = entry
+                elif target_index == 1 and enable_break_even:
+                    stop = targets[0]
+            if remaining <= 1e-9:
+                outcome, exit_price, exit_time, exit_index = "win", targets[2], candle.get("time"), index
+                break
+
+            # Trail using only this completed candle's close; applies from next candle.
+            if enable_trailing_stop and target_fills and atr > 0:
+                close = float(candle["close"])
+                candidate = close - sign * atr
+                stop = max(stop, candidate) if direction == "BUY" else min(stop, candidate)
+
+        # Open positions are marked to the final close for unrealized reporting only.
+        last_close = float(candles[-1]["close"])
+        gross_realized = realized
+        unrealized = (last_close - entry) * sign * remaining
+        fee = commission_price
+        net_realized = gross_realized - fee * (1.0 - remaining)
+        net_unrealized = unrealized - fee * remaining
+        total_net = net_realized + net_unrealized if outcome == "open" else net_realized
+        r_multiple = total_net / initial_risk
+        trades.append({
+            "symbol": symbol, "timeframe": timeframe, "direction": direction,
+            "signal_time": signal.get("candle_time"),
+            "entry_time": candles[signal_index + 1].get("time"),
+            "exit_time": exit_time, "entry": round(entry, 5),
+            "initial_stop_loss": round(entry - sign * initial_risk, 5),
+            "current_stop_loss": round(stop, 5),
+            "take_profits": [{"level": f"TP{i+1}", "price": round(price, 5)} for i, price in enumerate(targets)],
+            "target_fills": target_fills, "remaining_fraction": round(remaining, 4),
+            "exit_price": round(exit_price, 5) if exit_price is not None else None,
+            "outcome": outcome, "realized_pnl_points": round(net_realized, 5),
+            "unrealized_pnl_points": round(net_unrealized, 5) if outcome == "open" else 0.0,
+            "pnl_points": round(total_net, 5), "risk_points": round(initial_risk, 5),
+            "r_multiple": round(r_multiple, 5), "commission_price": commission_price,
+        })
+        next_available_index = exit_index + 1
+
+    closed = [trade for trade in trades if trade["outcome"] in {"win", "loss"}]
+    values = [float(trade["r_multiple"]) for trade in closed]
+    wins = sum(value > 0 for value in values)
+    gross_profit = sum(value for value in values if value > 0)
+    gross_loss = abs(sum(value for value in values if value < 0))
+    return {
+        "status": "ok", "symbol": symbol, "timeframe": timeframe,
+        "candle_count": len(candles), "trades": trades,
+        "metrics": {
+            "total_signals": len(trades), "closed_trades": len(closed),
+            "open_trades": sum(trade["outcome"] == "open" for trade in trades),
+            "wins": wins, "losses": len(closed) - wins,
+            "win_rate_percent": round(wins / len(closed) * 100, 2) if closed else None,
+            "net_points": round(sum(float(t["pnl_points"]) for t in trades), 5),
+            "net_r_closed": round(sum(values), 5),
+            "expectancy_r": round(sum(values) / len(values), 5) if values else None,
+            "profit_factor_r": round(gross_profit / gross_loss, 5) if gross_loss else (None if not gross_profit else "infinite"),
+            "metrics_basis": "TP1/TP2/TP3 scaled exits 40/30/30; closed trade statistics exclude open positions",
+        },
+        "management_model": {
+            "target_allocation": {"TP1": 0.4, "TP2": 0.3, "TP3": 0.3},
+            "break_even_after_tp1": enable_break_even,
+            "lock_tp1_after_tp2": enable_break_even,
+            "atr_trailing_after_first_target": enable_trailing_stop,
+            "trailing_update": "completed candle close; applies to next candle",
+            "same_candle_priority": "existing stop before targets; TP1 then TP2 then TP3",
+        },
+        "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price,
+                       "commission_price_round_trip": commission_price},
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_simulation_only"},
+    }
+
+
 def _trade_summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
     closed = [trade for trade in trades if trade.get("outcome") in {"win", "loss"}]
     values = [float(trade["r_multiple"]) for trade in closed if trade.get("r_multiple") is not None]
