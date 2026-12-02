@@ -48,7 +48,6 @@ export default function AISignalsPage() {
       }
     }
 
-    setFeedState('loading')
     loadSignal()
     const timer = setInterval(loadSignal, 30000)
     return () => {
