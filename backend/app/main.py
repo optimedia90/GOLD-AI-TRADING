@@ -16,6 +16,7 @@ from app.signal_history import init_db, record_signal, resolve_outcomes, list_hi
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
+from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -315,6 +316,33 @@ async def risk_monitor(
         max_drawdown_limit_r=max_drawdown_limit_r,
         max_consecutive_losses=max_consecutive_losses,
     )
+
+@app.post("/api/v1/assistant/ask", tags=["assistant"])
+async def assistant_ask(payload: dict[str, Any]) -> dict[str, Any]:
+    """Answer market questions from current deterministic assessment and local history."""
+    question = payload.get("question")
+    if not isinstance(question, str) or not question.strip():
+        raise HTTPException(status_code=422, detail="question must be non-empty text.")
+    if len(question) > 1000:
+        raise HTTPException(status_code=422, detail="question must be 1000 characters or fewer.")
+    symbol = payload.get("symbol", "XAUUSD")
+    timeframe = payload.get("timeframe", "M15")
+    profile = payload.get("strategy_profile", "balanced")
+    if not isinstance(symbol, str) or not __import__("re").fullmatch(r"[A-Za-z0-9._-]{3,20}", symbol):
+        raise HTTPException(status_code=422, detail="Invalid symbol.")
+    if not isinstance(timeframe, str) or timeframe.upper() not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail="Unsupported timeframe.")
+    if profile not in {"conservative", "balanced", "aggressive"}:
+        raise HTTPException(status_code=422, detail="Unsupported strategy profile.")
+    live = await latest_signal(symbol, timeframe.upper(), profile)
+    if live.get("status") != "ok":
+        return {"status": "unavailable", "message": live.get("message", "Market data is unavailable."),
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
+    stats = history_stats(symbol=symbol, timeframe=timeframe.upper())
+    result = answer_market_question(question.strip(), live["signal"], stats)
+    return {"status": "ok", "question": question.strip(), "symbol": symbol,
+            "timeframe": timeframe.upper(), **result}
+
 
 @app.get("/api/v1/intelligence/insights", tags=["intelligence"])
 async def intelligence_insights(
