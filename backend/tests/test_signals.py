@@ -372,3 +372,71 @@ def test_confluence_analysis_does_not_create_direction_from_missing_context():
     assert result["scores"] == {"BUY": 0, "SELL": 0}
     assert result["strength"] == "weak"
     assert result["is_standalone_trade_signal"] is False
+
+
+def test_fvg_tracks_partial_mitigation_and_freshness():
+    from app.signals import detect_order_blocks_and_fvg
+
+    candles = [
+        {"time": "a", "open": 100, "high": 101, "low": 99, "close": 100},
+        {"time": "b", "open": 102, "high": 105, "low": 102, "close": 104},
+        {"time": "c", "open": 103, "high": 105, "low": 102, "close": 104},
+        {"time": "d", "open": 102.2, "high": 102.5, "low": 101.5, "close": 102.2},
+    ]
+
+    result = detect_order_blocks_and_fvg(candles)
+    zone = result["bullish_fvgs"][0]
+
+    assert zone["partially_mitigated"] is True
+    assert zone["mitigated"] is False
+    assert zone["mitigation_percent"] == 50.0
+    assert zone["fresh"] is False
+    assert zone["first_retest_time"] == "d"
+
+
+def test_fvg_full_fill_and_close_through_marks_zone_invalidated():
+    from app.signals import detect_order_blocks_and_fvg
+
+    candles = [
+        {"time": "a", "open": 100, "high": 101, "low": 99, "close": 100},
+        {"time": "b", "open": 102, "high": 105, "low": 102, "close": 104},
+        {"time": "c", "open": 103, "high": 105, "low": 102, "close": 104},
+        {"time": "d", "open": 101, "high": 101.5, "low": 100, "close": 100.5},
+    ]
+
+    zone = detect_order_blocks_and_fvg(candles)["bullish_fvgs"][0]
+
+    assert zone["mitigated"] is True
+    assert zone["mitigation_percent"] == 100.0
+    assert zone["invalidated"] is True
+    assert zone["fresh"] is False
+
+
+def test_order_block_reports_freshness_when_not_retested():
+    from app.signals import detect_order_blocks_and_fvg
+
+    candles = [
+        {"time": "a", "open": 101, "high": 102, "low": 99, "close": 100},
+        {"time": "b", "open": 100, "high": 104, "low": 100, "close": 103},
+        {"time": "c", "open": 103, "high": 105, "low": 102, "close": 104},
+    ]
+
+    zone = detect_order_blocks_and_fvg(candles)["bullish_order_blocks"][0]
+
+    assert zone["fresh"] is True
+    assert zone["mitigated"] is False
+    assert zone["invalidated"] is False
+    assert zone["age_bars"] == 2
+
+
+def test_invalidated_zones_do_not_add_confluence_points():
+    from app.signals import build_confluence_analysis
+
+    result = build_confluence_analysis(
+        {}, {}, {},
+        {"bullish_order_blocks": [{"mitigated": False, "invalidated": True}],
+         "bullish_fvgs": []},
+        {},
+    )
+
+    assert result["scores"]["BUY"] == 0
