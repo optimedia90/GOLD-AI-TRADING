@@ -145,8 +145,7 @@ function PerformancePage() {
  const winRate=closed.length?(wins.length/closed.length)*100:0
  const profitFactor=grossLoss?grossProfit/grossLoss:(grossProfit?null:0)
  const chronological=[...closed].reverse()
- let running=0
- const equity=chronological.map(s=>(running+=s.pnl))
+ const equity=chronological.reduce((values,s)=>[...values,(values.length?values[values.length-1]:0)+s.pnl],[])
  const maxDrawdown=equity.reduce((state,value)=>{
   const peak=Math.max(state.peak,value)
   return {peak,drawdown:Math.max(state.drawdown,peak-value)}
