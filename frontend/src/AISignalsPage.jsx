@@ -220,6 +220,13 @@ export default function AISignalsPage() {
           <span>News gate: <b>{signal.strategy_profile.news_gate?.status || 'unknown'}</b></span>
         </div>
         <div className="confluence-reasons-grid">
+          {Object.entries(signal.strategy_profile_comparison?.profiles || {}).map(([name, profile]) => <div className="confluence-reason-card" key={name}>
+            <strong>{profile.label}</strong>
+            <small>{(profile.status || '').replaceAll('_', ' ').toUpperCase()}</small>
+            <small>{profile.passed_checks}/{profile.total_checks} technical checks · News: {profile.news_gate?.status || 'unknown'}</small>
+          </div>)}
+        </div>
+        <div className="confluence-reasons-grid">
           {signal.strategy_profile.checks.map(check => <div className="confluence-reason-card" key={check.name}>
             <strong>{check.name.replaceAll('_', ' ')}</strong>
             <small>{check.passed ? 'PASS' : 'NOT MET'} · Actual: {Array.isArray(check.actual) ? check.actual.join(', ') : (check.actual ?? 'unknown')}</small>
