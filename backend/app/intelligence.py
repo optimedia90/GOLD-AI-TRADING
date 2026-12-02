@@ -103,6 +103,7 @@ def build_intelligence_report(signal: dict[str, Any], history: list[dict[str, An
             "Only locally recorded signal history is included.",
             "Historical associations do not establish causation or predict future outcomes.",
             "Confidence is a rule checklist score, not model probability.",
+            "Historical results are descriptive only and not predictive of future performance.",
         ],
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }

@@ -200,11 +200,14 @@ def run_backtest_v2(
         raw_targets = [float(item["price"]) for item in (signal.get("take_profits") or [])[:3]]
         if len(raw_targets) != 3:
             continue
-        initial_risk = abs(signal_close - raw_sl)
+        # Stops and targets are absolute price levels produced by the signal.
+        # Risk must be measured from the executable next-candle entry, not the
+        # previous candle close; otherwise gaps distort every target and R multiple.
+        initial_risk = abs(entry - raw_sl)
         if initial_risk <= 0:
             continue
-        stop = entry - sign * initial_risk
-        targets = [entry + sign * abs(price - signal_close) for price in raw_targets]
+        stop = raw_sl
+        targets = raw_targets
         if any((target - entry) * sign <= 0 for target in targets):
             continue
 

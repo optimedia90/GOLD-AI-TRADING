@@ -136,27 +136,72 @@ def detect_support_resistance_and_liquidity(
                     "touches": 2,
                 })
 
-    sweep = None
-    # The current completed candle is excluded from pivot candidates by the
-    # confirmed-pivot detector, preventing the candle from defining its own level.
-    prior_high = highs[-1] if highs else None
-    prior_low = lows[-1] if lows else None
-    if prior_high and high > float(prior_high["price"]) and close < float(prior_high["price"]):
-        sweep = {"type": "buy_side", "level": float(prior_high["price"]),
-                 "wick_extreme": high, "close": close, "confirmation": "wick_above_close_below"}
-    elif prior_low and low < float(prior_low["price"]) and close > float(prior_low["price"]):
-        sweep = {"type": "sell_side", "level": float(prior_low["price"]),
-                 "wick_extreme": low, "close": close, "confirmation": "wick_below_close_above"}
+    # Evaluate every recent confirmed swing and equal-high/low pool, not only the
+    # most recent pivot. The current candle cannot define its own sweep level.
+    candidates: list[dict[str, Any]] = []
+    candle_range = max(high - low, 1e-9)
+    for point in reversed(highs):
+        level = float(point["price"])
+        if high > level and close < level:
+            rejection = (high - close) / candle_range
+            candidates.append({
+                "type": "buy_side", "level": level, "wick_extreme": high,
+                "close": close, "source": "confirmed_swing_high",
+                "source_time": point.get("time"),
+                "rejection_fraction": round(rejection, 4),
+                "validation": "confirmed" if rejection >= 0.6 else "weak",
+            })
+    for point in reversed(lows):
+        level = float(point["price"])
+        if low < level and close > level:
+            rejection = (close - low) / candle_range
+            candidates.append({
+                "type": "sell_side", "level": level, "wick_extreme": low,
+                "close": close, "source": "confirmed_swing_low",
+                "source_time": point.get("time"),
+                "rejection_fraction": round(rejection, 4),
+                "validation": "confirmed" if rejection >= 0.6 else "weak",
+            })
+    for pool in equal_highs:
+        level = float(pool["level"])
+        if high > level and close < level:
+            rejection = (high - close) / candle_range
+            candidates.append({
+                "type": "buy_side", "level": level, "wick_extreme": high,
+                "close": close, "source": "equal_high_pool", "touches": pool["touches"],
+                "rejection_fraction": round(rejection, 4),
+                "validation": "confirmed" if rejection >= 0.6 else "weak",
+            })
+    for pool in equal_lows:
+        level = float(pool["level"])
+        if low < level and close > level:
+            rejection = (close - low) / candle_range
+            candidates.append({
+                "type": "sell_side", "level": level, "wick_extreme": low,
+                "close": close, "source": "equal_low_pool", "touches": pool["touches"],
+                "rejection_fraction": round(rejection, 4),
+                "validation": "confirmed" if rejection >= 0.6 else "weak",
+            })
 
-    sweep_validation = {"status": "not_present", "rule": "wick crosses confirmed pivot and close returns beyond it"}
+    # De-duplicate near-identical levels while retaining the strongest rejection.
+    unique: dict[tuple[str, float], dict[str, Any]] = {}
+    for candidate in candidates:
+        key = (candidate["type"], round(float(candidate["level"]), 5))
+        current = unique.get(key)
+        if current is None or candidate["rejection_fraction"] > current["rejection_fraction"]:
+            unique[key] = candidate
+    sweeps = sorted(unique.values(), key=lambda item: item["rejection_fraction"], reverse=True)
+    sweep = sweeps[0] if sweeps else None
+    sweep_validation = {
+        "status": "not_present",
+        "rule": "wick crosses a confirmed swing or equal-high/low pool and closes back through it",
+    }
     if sweep:
-        candle_range = max(high - low, 1e-9)
-        rejection_fraction = ((high - close) / candle_range if sweep["type"] == "buy_side"
-                              else (close - low) / candle_range)
         sweep_validation = {
-            "status": "confirmed" if rejection_fraction >= 0.6 else "weak",
-            "rejection_fraction": round(rejection_fraction, 4),
-            "rule": "wick crosses prior confirmed swing, close returns beyond level, rejection closes in outer 40% of candle",
+            "status": sweep["validation"],
+            "rejection_fraction": sweep["rejection_fraction"],
+            "rule": "wick crosses prior confirmed liquidity and rejection closes in the outer 40% of the candle",
+            "candidate_count": len(sweeps),
         }
 
     return {
@@ -166,6 +211,7 @@ def detect_support_resistance_and_liquidity(
         "equal_highs": equal_highs[-5:],
         "equal_lows": equal_lows[-5:],
         "liquidity_sweep": sweep,
+        "liquidity_sweeps": sweeps,
         "sweep_validation": sweep_validation,
         "tolerance_price_units": tolerance,
     }
@@ -215,7 +261,12 @@ def detect_order_blocks_and_fvg(
             if overlap > 0:
                 if first_touch is None:
                     first_touch = candle.get("time")
-                penetration = max(penetration, min(1.0, overlap / max(high - low, 1e-12)))
+                width = max(high - low, 1e-12)
+                if bullish:
+                    depth = (high - candle_low) / width
+                else:
+                    depth = (candle_high - low) / width
+                penetration = max(penetration, min(1.0, max(0.0, depth)))
             close = float(candle["close"])
             if kind == "ob":
                 if (bullish and close < low) or (not bullish and close > high):
