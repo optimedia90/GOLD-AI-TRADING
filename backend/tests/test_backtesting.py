@@ -81,3 +81,23 @@ def test_validation_report_rejects_invalid_split_fraction():
 
     with pytest.raises(ValueError):
         build_validation_report({"M15": _candles(100)}, in_sample_fraction=0.9)
+
+
+def test_backtest_bounds_signal_history_for_large_datasets(monkeypatch):
+    import app.backtesting as backtesting
+
+    observed_lengths = []
+
+    def fake_generate_signal(window):
+        observed_lengths.append(len(window))
+        return {"direction": "WAIT"}
+
+    monkeypatch.setattr(backtesting, "generate_signal", fake_generate_signal)
+    rows = _candles(1200)
+
+    result = backtesting.run_backtest(rows)
+
+    assert result["status"] == "ok"
+    assert observed_lengths
+    assert max(observed_lengths) <= backtesting.MAX_SIGNAL_LOOKBACK_CANDLES + 1
+    assert len(observed_lengths) == len(rows) - 30
