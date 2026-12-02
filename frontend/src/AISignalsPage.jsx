@@ -77,6 +77,8 @@ export default function AISignalsPage() {
       fetched_at: new Date().toISOString(),
       symbol: payload?.symbol || asset,
       timeframe: payload?.timeframe || timeframe,
+      strategy_profile: signal?.strategy_profile?.profile || strategyProfile,
+      profile_assessment: signal?.strategy_profile?.status || '',
       source: payload?.source || '',
       direction,
       status: signal?.status || feedState,
@@ -116,7 +118,7 @@ export default function AISignalsPage() {
       <div className="signal-assets"><span>ASSET</span><button className={asset === 'XAUUSD' ? 'active' : ''} onClick={() => setAsset('XAUUSD')}>XAUUSD</button></div>
       <label>TIMEFRAME<select value={timeframe} onChange={event => setTimeframe(event.target.value)}>{TIMEFRAMES.map(value => <option key={value}>{value}</option>)}</select></label>
       <label>STRATEGY PROFILE<select value={strategyProfile} onChange={event => setStrategyProfile(event.target.value)}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select></label>
-      <button className="signal-filter-reset" onClick={() => { setAsset('XAUUSD'); setTimeframe('M15') }}><Filter size={14}/> Reset</button>
+      <button className="signal-filter-reset" onClick={() => { setAsset('XAUUSD'); setTimeframe('M15'); setStrategyProfile('balanced') }}><Filter size={14}/> Reset</button>
     </section>
 
     <div className="signals-main-grid">
