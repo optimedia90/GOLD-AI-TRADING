@@ -250,7 +250,7 @@ function App() {
     const controller = new AbortController()
     const refreshConnection = async () => {
       try {
-        const response = await fetch((import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '') + '/api/v1/system/status', {
+        const response = await fetch((import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '') + '/api/v1/system/status', {
           signal: controller.signal, headers: { Accept: 'application/json' },
         })
         if (!response.ok) throw new Error('System status request failed.')
