@@ -108,3 +108,77 @@ def test_market_structure_requires_enough_candles():
 
     assert result["status"] == "insufficient_data"
     assert result["trend"] == "unknown"
+
+
+def test_support_resistance_returns_recent_confirmed_pivot_zones():
+    from app.signals import detect_support_resistance_and_liquidity
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 106.0, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+    )
+
+    result = detect_support_resistance_and_liquidity(candles)
+
+    assert result["status"] == "ok"
+    assert result["support"][-1]["price"] == 97.0
+    assert result["resistance"][-1]["price"] == 107.0
+
+
+def test_equal_highs_are_grouped_within_price_tolerance():
+    from app.signals import detect_support_resistance_and_liquidity
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 105.08, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+    )
+
+    result = detect_support_resistance_and_liquidity(candles, tolerance=0.1)
+
+    assert result["equal_highs"]
+    assert result["equal_highs"][0]["touches"] == 2
+    assert abs(result["equal_highs"][0]["level"] - 105.04) < 1e-8
+
+
+def test_buy_side_liquidity_sweep_requires_wick_above_and_close_below():
+    from app.signals import detect_support_resistance_and_liquidity
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 106.0, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+    )
+    candles[-1].update({"high": 108.0, "low": 99.0, "close": 106.5})
+
+    result = detect_support_resistance_and_liquidity(candles)
+
+    assert result["liquidity_sweep"]["type"] == "buy_side"
+    assert result["liquidity_sweep"]["level"] == 107.0
+
+
+def test_sell_side_liquidity_sweep_requires_wick_below_and_close_above():
+    from app.signals import detect_support_resistance_and_liquidity
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 106.0, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+    )
+    candles[-1].update({"high": 101.0, "low": 94.0, "close": 96.0})
+
+    result = detect_support_resistance_and_liquidity(candles)
+
+    assert result["liquidity_sweep"]["type"] == "sell_side"
+    assert result["liquidity_sweep"]["level"] == 97.0
+
+
+def test_liquidity_sweep_is_not_confirmed_if_close_stays_beyond_level():
+    from app.signals import detect_support_resistance_and_liquidity
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 106.0, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+    )
+    candles[-1].update({"high": 108.0, "low": 100.0, "close": 107.5})
+
+    result = detect_support_resistance_and_liquidity(candles)
+
+    assert result["liquidity_sweep"] is None
