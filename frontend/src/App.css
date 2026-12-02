@@ -265,3 +265,14 @@ button{font:inherit}
 @keyframes backtestSpin{to{transform:rotate(360deg)}}
 @media(max-width:850px){.backtest-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.backtest-page .workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.backtest-controls{grid-template-columns:1fr}.backtest-report-heading{align-items:flex-start;flex-direction:column}.backtest-page .workspace-metrics{grid-template-columns:1fr 1fr}}
+
+
+.backtest-validation-controls{display:flex;align-items:end;gap:12px;margin-bottom:12px}
+.backtest-validation-controls .field-label{display:flex;flex-direction:column;gap:7px;min-width:180px;color:#91a1b4;font-size:10px}
+.backtest-validation-controls select{min-height:36px}
+.backtest-validation-controls .gold-action{min-height:36px}
+.backtest-validation-notes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.backtest-validation-notes>div{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid rgba(145,165,190,.15);border-radius:8px;background:rgba(7,17,29,.5)}
+.backtest-validation-notes strong{font-size:11px;color:#e6c36c}
+.backtest-validation-notes span{font-size:9px;line-height:1.5;color:#91a1b4}
+@media(max-width:700px){.backtest-validation-controls{align-items:stretch;flex-direction:column}.backtest-validation-notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
