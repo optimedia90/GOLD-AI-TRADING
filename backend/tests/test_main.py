@@ -245,3 +245,25 @@ def test_strategy_validation_endpoint_rejects_days_outside_supported_range():
 
     assert response.status_code == 422
 
+
+
+def test_cost_sensitivity_endpoint_returns_stress_grid_and_monthly_data(monkeypatch):
+    import app.main as main
+
+    candles = []
+    price = 2300.0
+    for index in range(120):
+        previous = price
+        price += 0.2 if index % 2 == 0 else -0.1
+        candles.append({"time": f"2026-12-{1 + index // 24:02d}T{index % 24:02d}:00:00+00:00", "open": previous, "high": max(previous, price) + 0.5, "low": min(previous, price) - 0.5, "close": price})
+    monkeypatch.setattr(main, "get_historical_candles", lambda *args: {"status": "ok", "source": "test MT5", "count": len(candles), "candles": candles})
+
+    response = client.get("/api/v1/backtesting/cost-sensitivity?days=30")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert len(payload["scenarios"]) == 12
+    assert payload["scenario_note"].startswith("Illustrative")
+    assert isinstance(payload["monthly_performance_zero_cost"], list)
+    assert payload["broker_execution"]["orders_enabled"] is False
