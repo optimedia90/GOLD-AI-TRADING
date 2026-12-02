@@ -182,3 +182,64 @@ def test_liquidity_sweep_is_not_confirmed_if_close_stays_beyond_level():
     result = detect_support_resistance_and_liquidity(candles)
 
     assert result["liquidity_sweep"] is None
+
+
+def test_bullish_order_block_detected_before_upward_displacement():
+    from app.signals import detect_order_blocks_and_fvg
+
+    candles = [
+        {"time": "t0", "open": 101, "high": 102, "low": 99, "close": 100},
+        {"time": "t1", "open": 100, "high": 104, "low": 100, "close": 103},
+        {"time": "t2", "open": 103, "high": 105, "low": 102, "close": 104},
+    ]
+
+    result = detect_order_blocks_and_fvg(candles)
+
+    assert result["status"] == "ok"
+    assert result["bullish_order_blocks"][0]["low"] == 99
+    assert result["bullish_order_blocks"][0]["high"] == 102
+
+
+def test_bearish_order_block_detected_before_downward_displacement():
+    from app.signals import detect_order_blocks_and_fvg
+
+    candles = [
+        {"time": "t0", "open": 100, "high": 102, "low": 99, "close": 101},
+        {"time": "t1", "open": 101, "high": 101, "low": 97, "close": 98},
+        {"time": "t2", "open": 98, "high": 99, "low": 96, "close": 97},
+    ]
+
+    result = detect_order_blocks_and_fvg(candles)
+
+    assert result["bearish_order_blocks"][0]["low"] == 99
+    assert result["bearish_order_blocks"][0]["high"] == 102
+
+
+def test_bullish_fvg_detected_between_non_overlapping_candle_ranges():
+    from app.signals import detect_order_blocks_and_fvg
+
+    candles = [
+        {"time": "t0", "open": 100, "high": 101, "low": 99, "close": 100},
+        {"time": "t1", "open": 102, "high": 105, "low": 102, "close": 104},
+        {"time": "t2", "open": 103, "high": 105, "low": 102, "close": 104},
+    ]
+
+    result = detect_order_blocks_and_fvg(candles)
+
+    assert result["bullish_fvgs"][0]["low"] == 101
+    assert result["bullish_fvgs"][0]["high"] == 102
+
+
+def test_bearish_fvg_detected_between_non_overlapping_candle_ranges():
+    from app.signals import detect_order_blocks_and_fvg
+
+    candles = [
+        {"time": "t0", "open": 100, "high": 102, "low": 99, "close": 101},
+        {"time": "t1", "open": 98, "high": 98, "low": 95, "close": 96},
+        {"time": "t2", "open": 97, "high": 98, "low": 95, "close": 96},
+    ]
+
+    result = detect_order_blocks_and_fvg(candles)
+
+    assert result["bearish_fvgs"][0]["low"] == 98
+    assert result["bearish_fvgs"][0]["high"] == 99
