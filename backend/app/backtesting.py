@@ -232,3 +232,89 @@ def build_validation_report(
         "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "validation_only"},
     }
+
+
+def build_walk_forward_report(
+    candles_by_timeframe: dict[str, list[dict[str, Any]]],
+    symbol: str = "XAUUSD",
+    spread_price: float = 0.0,
+    slippage_price: float = 0.0,
+    fold_count: int = 4,
+    warmup_fraction: float = 0.40,
+) -> dict[str, Any]:
+    """Evaluate sequential unseen windows after a historical indicator warm-up.
+
+    Each fold is tested strictly forward in time. Earlier candles are context only;
+    each fold starts flat and any trade still open at that fold's end is excluded
+    from closed-trade metrics. No parameters are optimized on these folds.
+    """
+    if not 2 <= fold_count <= 6:
+        raise ValueError("fold_count must be between 2 and 6")
+    if not 0.25 <= warmup_fraction <= 0.70:
+        raise ValueError("warmup_fraction must be between 0.25 and 0.70")
+    if spread_price < 0 or slippage_price < 0:
+        raise ValueError("spread_price and slippage_price cannot be negative")
+
+    results: dict[str, Any] = {}
+    for timeframe, candles in candles_by_timeframe.items():
+        warmup_count = max(64, int(len(candles) * warmup_fraction))
+        test_count = len(candles) - warmup_count
+        if test_count < fold_count * 16:
+            results[timeframe] = {
+                "status": "insufficient_data",
+                "candle_count": len(candles),
+                "warmup_candles": min(warmup_count, len(candles)),
+                "required_test_candles": fold_count * 16,
+                "message": "Not enough candles for the warm-up period and requested walk-forward folds.",
+            }
+            continue
+
+        fold_trades: list[dict[str, Any]] = []
+        folds: list[dict[str, Any]] = []
+        for fold_index in range(fold_count):
+            start_index = warmup_count + (test_count * fold_index // fold_count)
+            end_index = warmup_count + (test_count * (fold_index + 1) // fold_count)
+            fold_candles = candles[:end_index]
+            report = run_backtest(
+                fold_candles,
+                symbol=symbol,
+                timeframe=timeframe,
+                spread_price=spread_price,
+                slippage_price=slippage_price,
+                start_index=start_index,
+            )
+            trades = report.get("trades", [])
+            fold_trades.extend(trades)
+            folds.append({
+                "fold": fold_index + 1,
+                "start_time": candles[start_index].get("time"),
+                "end_time": candles[end_index - 1].get("time"),
+                "test_candles": end_index - start_index,
+                "open_trades_excluded_from_metrics": sum(t.get("outcome") == "open" for t in trades),
+                **_trade_summary(trades),
+            })
+
+        results[timeframe] = {
+            "status": "ok",
+            "candle_count": len(candles),
+            "warmup_candles": warmup_count,
+            "test_candles": test_count,
+            "fold_count": fold_count,
+            "folds": folds,
+            "combined_out_of_sample": _trade_summary(fold_trades),
+            "first_candle_time": candles[0].get("time"),
+            "last_candle_time": candles[-1].get("time"),
+        }
+
+    valid = [item for item in results.values() if item.get("status") == "ok"]
+    return {
+        "status": "ok" if valid else "insufficient_data",
+        "symbol": symbol,
+        "method": "chronological expanding warm-up followed by sequential, non-overlapping out-of-sample folds",
+        "fold_count": fold_count,
+        "warmup_fraction": warmup_fraction,
+        "timeframes": results,
+        "interpretation_note": "Each fold starts flat. Open trades at a fold boundary are excluded from closed-trade metrics. Folds are descriptive tests, not parameter optimization or proof of future profitability.",
+        "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "walk_forward_simulation_only"},
+    }
