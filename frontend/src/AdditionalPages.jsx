@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import {
  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, BellRing,
- Bot, Brain, CalendarDays, CheckCircle2, ChevronDown, Clock3, Download,
+ Bot, Brain, CalendarDays, CheckCircle2, Clock3, Download,
  Gauge, LineChart, Newspaper, Pause, Play, RefreshCw, Search, Settings2,
- ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingDown,
- TrendingUp, Wallet, Zap
+ ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target,
+ TrendingUp, Zap
 } from 'lucide-react'
 
 const agents = [
