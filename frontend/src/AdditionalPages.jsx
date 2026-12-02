@@ -23,14 +23,6 @@ const agents = [
  ['Risk Management Bot','Position sizing and exposure checks',94,'Risk'],
  ['Signal Validation Bot','Confluence and duplicate-signal checks',92,'Validation'],
 ]
-const journal = [
- {id:'SIG-1048',time:'11:22',date:'Today',asset:'XAUUSD',tf:'M15',side:'BUY',entry:2646.5,sl:2640.2,tp:2655.5,outcome:'TP HIT',pnl:90,confidence:92},
- {id:'SIG-1047',time:'10:37',date:'Today',asset:'XAUUSD',tf:'H1',side:'SELL',entry:2658.2,sl:2664,tp:2648,outcome:'SL HIT',pnl:-58,confidence:84},
- {id:'SIG-1046',time:'09:50',date:'Today',asset:'XAGUSD',tf:'M15',side:'BUY',entry:31.42,sl:31.1,tp:32.05,outcome:'TP HIT',pnl:62.4,confidence:78},
- {id:'SIG-1045',time:'09:12',date:'Today',asset:'XAUUSD',tf:'M5',side:'BUY',entry:2639.1,sl:2635,tp:2648,outcome:'OPEN',pnl:0,confidence:90},
- {id:'SIG-1044',time:'08:40',date:'Today',asset:'XAUUSD',tf:'H4',side:'SELL',entry:2651.6,sl:2656.2,tp:2642,outcome:'TP HIT',pnl:85,confidence:88},
- {id:'SIG-1043',time:'Yesterday',date:'Yesterday',asset:'USOIL',tf:'M15',side:'SELL',entry:72.85,sl:73.3,tp:71.9,outcome:'EXPIRED',pnl:0,confidence:71},
-]
 const events = [
  {time:'09:30',currency:'USD',event:'ADP Employment Change',impact:'High',actual:'—',forecast:'+0.1%',previous:'+0.2%'},
  {time:'11:00',currency:'USD',event:'Existing Home Sales',impact:'Medium',actual:'—',forecast:'4.10M',previous:'4.06M'},
@@ -180,6 +172,7 @@ function HistoryPage() {
  const [items,setItems]=useState([])
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
+ const [now,setNow]=useState(0)
  const apiBase=API_BASE_URL
  useEffect(()=>{
   const controller=new AbortController()
@@ -236,6 +229,7 @@ function PerformancePage() {
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const apiBase=API_BASE_URL
+ useEffect(()=>{setNow(Date.now())},[])
  useEffect(()=>{
   const controller=new AbortController()
   const load=async()=>{
@@ -253,7 +247,6 @@ function PerformancePage() {
   const timer=setInterval(load,30000)
   return ()=>{controller.abort();clearInterval(timer)}
  },[apiBase])
- const now=Date.now()
  const cutoff=period==='24H'?now-86400000:period==='7D'?now-7*86400000:period==='30D'?now-30*86400000:period==='90D'?now-90*86400000:0
  const periodRows=items.filter(s=>{const time=Date.parse(s.candle_time);return !cutoff||(Number.isFinite(time)&&time>=cutoff)})
  const filtered=periodRows.filter(s=>asset==='All Assets'||s.symbol===asset)
