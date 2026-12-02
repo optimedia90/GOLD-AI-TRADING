@@ -162,12 +162,12 @@ def test_sell_side_liquidity_sweep_requires_wick_below_and_close_above():
         {3: 105.0, 7: 106.0, 11: 107.0},
         {5: 95.0, 9: 96.0, 13: 97.0},
     )
-    candles[-1].update({"high": 101.0, "low": 94.0, "close": 96.0})
+    candles[-1].update({"high": 101.0, "low": 94.0, "close": 96.5})
 
     result = detect_support_resistance_and_liquidity(candles)
 
     assert result["liquidity_sweep"]["type"] == "sell_side"
-    assert result["liquidity_sweep"]["level"] == 97.0
+    assert result["liquidity_sweep"]["level"] == 96.0
 
 
 def test_liquidity_sweep_is_not_confirmed_if_close_stays_beyond_level():
