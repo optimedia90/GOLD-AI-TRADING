@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+.vite/
+
+# Local runtime data (keep SQLite databases out of Git; do not delete local files)
+backend/data/*.db
+backend/data/*.sqlite
+backend/data/*.sqlite3
+*.log
