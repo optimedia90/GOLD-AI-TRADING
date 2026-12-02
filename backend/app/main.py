@@ -12,7 +12,7 @@ from fastapi import HTTPException, Query
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
-from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
+from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history
 from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -36,6 +36,7 @@ app = FastAPI(
 )
 
 init_db()
+init_shadow_db()
 
 app.add_middleware(
     CORSMiddleware,
@@ -176,6 +177,7 @@ async def latest_signal(
     # MT5 candle position 0 is still forming; only completed candles can resolve outcomes.
     completed_candles = market_data["candles"][:-1]
     resolve_outcomes(symbol, normalized_timeframe, completed_candles)
+    resolve_shadow_outcomes(symbol, normalized_timeframe, completed_candles)
     signal = generate_signal(market_data["candles"])
 
     # Shadow-mode integration: calculate confluence alongside the existing signal.
@@ -207,6 +209,13 @@ async def latest_signal(
     signal["confluence_filter_applied"] = False
 
     history_id = record_signal(symbol, normalized_timeframe, signal)
+    shadow_history_id = record_shadow_assessment(symbol, normalized_timeframe, signal)
+    signal["shadow_candidate"] = {
+        "strategy": "SELL + approximate New York UTC session",
+        "mode": "shadow_only",
+        "history_id": shadow_history_id,
+        "applied_to_baseline": False,
+    }
     return {
         "status": "ok",
         "symbol": symbol,
@@ -217,6 +226,35 @@ async def latest_signal(
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
 
+
+
+
+
+@app.get("/api/v1/signals/shadow-stats", tags=["signals"])
+async def signals_shadow_stats(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Return isolated outcomes for the SELL + approximate New York shadow candidate."""
+    normalized = timeframe.upper() if timeframe else None
+    if normalized and normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}")
+    return {"status": "ok", **shadow_history_stats(symbol=symbol, timeframe=normalized)}
+
+
+@app.get("/api/v1/signals/shadow-history", tags=["signals"])
+async def signals_shadow_history(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, Any]:
+    """Return recorded candidate eligibility and outcomes; no broker execution."""
+    normalized = timeframe.upper() if timeframe else None
+    if normalized and normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe: {normalized}")
+    items = list_shadow_history(symbol=symbol, timeframe=normalized, limit=limit)
+    return {"status": "ok", "items": items, "count": len(items),
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "shadow_only"}}
 
 
 @app.get("/api/v1/signals/history", tags=["signals"])
