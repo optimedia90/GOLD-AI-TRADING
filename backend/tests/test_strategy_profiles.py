@@ -49,3 +49,23 @@ def test_aggressive_profile_does_not_require_alignment_but_checks_volatility():
 def test_unknown_profile_is_rejected():
     with pytest.raises(ValueError):
         evaluate_strategy_profile("martingale", *_context())
+
+
+
+def test_profile_returns_directional_confluence_breakdown_and_thresholds():
+    confluence, mtf, context = _context(news_status="ok")
+    confluence["contributions"] = {
+        "higher_timeframe": {"BUY": 2, "SELL": 0},
+        "lower_timeframe": {"BUY": 1, "SELL": 0},
+        "market_structure": {"BUY": 2, "SELL": 0},
+        "break_of_structure": {"BUY": 1, "SELL": 0},
+        "liquidity_sweep": {"BUY": 2, "SELL": 0},
+        "order_block_fvg": {"BUY": 0, "SELL": 1},
+        "premium_discount": {"BUY": 0, "SELL": 0},
+    }
+    result = evaluate_strategy_profile("balanced", confluence, mtf, context)
+
+    assert result["confluence_breakdown"]["higher_timeframe"]["points"] == 2
+    assert result["confluence_breakdown"]["order_block_fvg"]["opposing_points"] == 1
+    assert result["confluence_breakdown"]["profile_gate"]["required_points"] == 6
+    assert result["profile_thresholds"]["minimum_adx"] == 20
