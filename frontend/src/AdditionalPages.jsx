@@ -712,6 +712,10 @@ function BacktestingPage() {
  const [spread,setSpread]=useState('0')
  const [slippage,setSlippage]=useState('0')
  const [report,setReport]=useState(null)
+ const [v2Report,setV2Report]=useState(null)
+ const [v2Loading,setV2Loading]=useState(false)
+ const [v2BreakEven,setV2BreakEven]=useState(true)
+ const [v2Trailing,setV2Trailing]=useState(true)
  const [loading,setLoading]=useState(false)
  const [error,setError]=useState('')
  const [validationDays,setValidationDays]=useState('90')
@@ -810,6 +814,17 @@ function BacktestingPage() {
   } catch(e) { setError(e.message||'Could not run backtest.') }
   finally { setLoading(false) }
  }
+ const runV2=async()=>{
+  setV2Loading(true);setError('');setV2Report(null)
+  try{
+   const query=new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage),commission_price:String(commissionPrice),break_even:String(v2BreakEven),trailing_stop:String(v2Trailing)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/v2?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Backtesting V2 failed.')
+   setV2Report(data)
+  }catch(e){setError(e.message||'Could not run Backtesting V2.')}
+  finally{setV2Loading(false)}
+ }
  const exportCsv=async()=>{
   try {
    const response=await fetch(API_BASE_URL+'/api/v1/backtesting/export?'+params().toString())
@@ -838,6 +853,25 @@ function BacktestingPage() {
    </div>
    {error&&<p className="risk-warning">{error}</p>}
    <Disclaimer>Spread and slippage are entered in XAUUSD price units. Zero-cost settings are not realistic; use values measured from your broker before interpreting results. Historical availability depends on MT5 terminal history settings.</Disclaimer>
+  </Panel>
+  <Panel title="Backtesting V2 · Scaled Targets & Trade Management" icon={Target}>
+   <div className="backtest-controls">
+    <label className="field-label">Commission (price units / round trip)<input type="number" min="0" step="0.01" value={commissionPrice} onChange={e=>setCommissionPrice(e.target.value)}/></label>
+    <label className="field-label">Move stop to break-even <input type="checkbox" checked={v2BreakEven} onChange={e=>setV2BreakEven(e.target.checked)}/></label>
+    <label className="field-label">ATR trailing stop <input type="checkbox" checked={v2Trailing} onChange={e=>setV2Trailing(e.target.checked)}/></label>
+    <button className="gold-action" onClick={runV2} disabled={v2Loading||!Number.isInteger(Number(days))||Number(days)<1||Number(days)>730||Number(spread)<0||Number(slippage)<0||Number(commissionPrice)<0}>{v2Loading?<RefreshCw size={14} className="spin"/>:<Play size={14}/>} {v2Loading?'Running V2…':'Run Backtesting V2'}</button>
+   </div>
+   {v2Report&&<>
+    <Metrics items={[
+     ['Closed trades',v2Report.metrics?.closed_trades??0,'Scaled TP1/TP2/TP3 simulation'],
+     ['Win rate',pct(v2Report.metrics?.win_rate_percent),'Closed trades only'],
+     ['Net R',fmt(v2Report.metrics?.net_r_closed)+'R','Closed trades only'],
+     ['Profit factor',v2Report.metrics?.profit_factor_r??'—','R-based']
+    ]}/>
+    <DataTable headers={['Signal time','Side','Entry','Current SL','Targets filled','Remaining','Outcome','Net P/L','R']} rows={(v2Report.trades||[]).slice(-30).reverse().map(t=>[t.signal_time||'—',t.direction,fmt(t.entry,2),fmt(t.current_stop_loss,2),(t.target_fills||[]).map(x=>'TP'+x.target).join(', ')||'—',pct(Number(t.remaining_fraction)*100),t.outcome,fmt(t.pnl_points,2),fmt(t.r_multiple,2)])}/>
+    <p className="muted-paragraph">TP allocation: 40% / 30% / 30%. Stop is checked before targets on each OHLC candle. ATR trailing updates after candle close and applies to the next candle. Open trades include unrealized P/L separately.</p>
+   </>}
+   <Disclaimer>V2 is a candle-based research simulation, not a live execution model. Commission is an approximate price-unit cost per full round trip, not a broker quote or account-currency amount. No orders are placed.</Disclaimer>
   </Panel>
   <Panel title="Strategy Validation · M5 / M15 / H1 / H4" icon={Activity}>
    <div className="backtest-validation-controls">
