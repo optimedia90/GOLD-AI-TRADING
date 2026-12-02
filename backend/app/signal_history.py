@@ -193,13 +193,11 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
                 COALESCE(SUM(CASE WHEN outcome IN ('win','loss') THEN pnl_points ELSE 0 END), 0) AS net_points
             FROM signal_history
         """ + where, params).fetchone()
+        trade_filter = where + (" AND " if where else " WHERE ") + "outcome IN ('win','loss')"
         trades = connection.execute("""
             SELECT direction, entry, stop_loss, pnl_points, candle_time
             FROM signal_history
-        """ + where + " AND outcome IN ('win','loss')" if where else """
-            SELECT direction, entry, stop_loss, pnl_points, candle_time
-            FROM signal_history WHERE outcome IN ('win','loss')
-        """ + " ORDER BY candle_time ASC", params).fetchall()
+        """ + trade_filter + " ORDER BY candle_time ASC", params).fetchall()
     wins, losses = int(row["wins"] or 0), int(row["losses"] or 0)
     closed = wins + losses
     r_values: list[float] = []
