@@ -530,3 +530,44 @@ def test_risk_monitor_endpoint_rejects_invalid_thresholds():
     response = client.get("/api/v1/risk/monitor?risk_per_trade_percent=0&daily_loss_limit_percent=3")
 
     assert response.status_code == 422
+
+
+def test_account_snapshot_endpoint_returns_read_only_account_values(monkeypatch):
+    import app.main as main
+
+    expected = {
+        "status": "ok", "source": "test MT5 account_info", "currency": "USD",
+        "server": "Demo-Server", "balance": 1000.0, "equity": 1012.5,
+        "floating_profit": 12.5, "margin_used": 50.0, "free_margin": 962.5,
+        "margin_level_percent": 2025.0, "leverage": 500,
+        "snapshot_time": "2026-12-02T10:00:00+00:00",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    }
+    monkeypatch.setattr(main, "get_account_snapshot", lambda: expected)
+
+    response = client.get("/api/v1/account/snapshot")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["balance"] == 1000.0
+    assert payload["equity"] == 1012.5
+    assert payload["floating_profit"] == 12.5
+    assert payload["currency"] == "USD"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_account_snapshot_endpoint_reports_unavailable_without_fabricating_values(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_account_snapshot", lambda: {
+        "status": "not_connected", "message": "terminal unavailable",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    })
+
+    response = client.get("/api/v1/account/snapshot")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "not_connected"
+    assert "balance" not in payload
+    assert payload["broker_execution"]["orders_enabled"] is False
