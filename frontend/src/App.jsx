@@ -6,6 +6,7 @@ import {
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
 } from 'lucide-react'
 const AISignalsPage = lazy(() => import('./AISignalsPage'))
+const AdvancedStrategyPage = lazy(() => import('./AdvancedStrategyPage'))
 const AdditionalPages = lazy(() => import('./AdditionalPages'))
 import './App.css'
 
@@ -19,6 +20,7 @@ const botRows = [
 const navItems = [
   { label: 'Dashboard', icon: Home },
   { label: 'AI Signals', icon: Crosshair },
+  { label: 'Advanced Strategy', icon: Layers3 },
   { label: 'Live Chart', icon: CandlestickChart },
   { label: 'AI Analysis', icon: Brain },
   { label: 'AI Intelligence', icon: Sparkles },
@@ -501,7 +503,7 @@ function App() {
             </div>
           </section>
           </>
-          ) : activeNav === 'AI Signals' ? <AISignalsPage /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
+           ) : activeNav === 'AI Signals' ? <AISignalsPage /> : activeNav === 'Advanced Strategy' ? <AdvancedStrategyPage timeframe={timeframe} /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
           </Suspense>
         </main>
       </div>
