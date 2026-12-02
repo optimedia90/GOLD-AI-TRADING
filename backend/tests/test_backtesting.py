@@ -223,7 +223,7 @@ def test_walk_forward_strategy_comparison_reports_each_fixed_filter_per_fold():
 
     candles = _candles(240)
     result = build_walk_forward_strategy_comparison(
-        {"unused": []} if False else candles, timeframe="M15", fold_count=4,
+        candles, timeframe="M15", fold_count=4,
     )
 
     assert result["status"] == "ok"
