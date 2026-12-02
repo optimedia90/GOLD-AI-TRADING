@@ -334,7 +334,6 @@ function PerformancePage() {
  const minValue=Math.min(...chartValues),maxValue=Math.max(...chartValues)
  const span=Math.max(1,maxValue-minValue)
  const path=chartValues.map((v,i)=>(i?'L':'M')+(i*600/Math.max(1,chartValues.length-1))+' '+(165-((v-minValue)/span)*130)).join(' ')
- const fmt=value=>(value<0?'-':'')+Math.abs(value).toFixed(2)+' pts'
  const assetRows=['XAUUSD','XAGUSD','USOIL'].filter(x=>asset==='All Assets'||asset===x).map(symbol=>{
   const rows=filtered.filter(s=>s.symbol===symbol)
   const done=rows.filter(s=>s.outcome==='win'||s.outcome==='loss')
