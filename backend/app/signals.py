@@ -72,6 +72,73 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
             "low_structure": low_structure, "bos": bos, "choch": choch}
 
 
+def detect_support_resistance_and_liquidity(
+    candles: list[dict[str, Any]],
+    swing_length: int = 2,
+    tolerance: float = 0.15,
+) -> dict[str, Any]:
+    """Find recent pivot zones, equal highs/lows, and close-confirmed liquidity sweeps.
+
+    A sweep requires the candle wick to cross a prior confirmed swing and its
+    close to return back through that level. Tolerance is in instrument price
+    units (not pips); callers should calibrate it to the symbol and timeframe.
+    """
+    if tolerance < 0:
+        raise ValueError("tolerance cannot be negative")
+    structure = detect_market_structure(candles, swing_length)
+    if structure["status"] != "ok":
+        return {"status": "insufficient_data", "support": [], "resistance": [],
+                "equal_highs": [], "equal_lows": [], "liquidity_sweep": None}
+
+    highs = structure["swing_highs"]
+    lows = structure["swing_lows"]
+    last = candles[-1]
+    close, high, low = float(last["close"]), float(last["high"]), float(last["low"])
+
+    def zones(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{"price": round(float(p["price"]), 5), "time": p["time"]}
+                for p in points[-3:]]
+
+    equal_highs = []
+    for i, first in enumerate(highs):
+        for second in highs[i + 1:]:
+            if abs(float(first["price"]) - float(second["price"])) <= tolerance:
+                equal_highs.append({
+                    "level": round((float(first["price"]) + float(second["price"])) / 2, 5),
+                    "touches": 2,
+                })
+    equal_lows = []
+    for i, first in enumerate(lows):
+        for second in lows[i + 1:]:
+            if abs(float(first["price"]) - float(second["price"])) <= tolerance:
+                equal_lows.append({
+                    "level": round((float(first["price"]) + float(second["price"])) / 2, 5),
+                    "touches": 2,
+                })
+
+    sweep = None
+    # The current completed candle is excluded from pivot candidates by the
+    # confirmed-pivot detector, preventing the candle from defining its own level.
+    prior_high = highs[-1] if highs else None
+    prior_low = lows[-1] if lows else None
+    if prior_high and high > float(prior_high["price"]) and close < float(prior_high["price"]):
+        sweep = {"type": "buy_side", "level": float(prior_high["price"]),
+                 "wick_extreme": high, "close": close, "confirmation": "wick_above_close_below"}
+    elif prior_low and low < float(prior_low["price"]) and close > float(prior_low["price"]):
+        sweep = {"type": "sell_side", "level": float(prior_low["price"]),
+                 "wick_extreme": low, "close": close, "confirmation": "wick_below_close_above"}
+
+    return {
+        "status": "ok",
+        "support": zones(lows),
+        "resistance": zones(highs),
+        "equal_highs": equal_highs[-5:],
+        "equal_lows": equal_lows[-5:],
+        "liquidity_sweep": sweep,
+        "tolerance_price_units": tolerance,
+    }
+
+
 def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
     # MT5 position 0 is the currently-forming candle. Assess the last completed bar.
     if len(candles) < 30:
@@ -127,6 +194,7 @@ def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
             "atr_14": round(float(atr), 5),
         },
         "market_structure": detect_market_structure(completed),
+        "support_resistance_liquidity": detect_support_resistance_and_liquidity(completed),
         "method": "Rule-based EMA(9/21) + RSI(14) + Bollinger(20,2) + ATR(14) + confirmed swing structure",
         "is_ai_prediction": False,
         "is_trade_recommendation": False,
