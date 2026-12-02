@@ -1,5 +1,18 @@
 from app.backtesting import run_backtest_v2
-from .test_backtesting import _candles
+def _candles(count=80):
+    rows = []
+    price = 2300.0
+    for index in range(count):
+        previous = price
+        price += 0.2 if index % 2 == 0 else -0.1
+        rows.append({
+            "time": f"2026-12-01T00:{index:02d}:00+00:00",
+            "open": previous, "high": max(previous, price) + 0.5,
+            "low": min(previous, price) - 0.5, "close": price,
+            "spread": 20,
+        })
+    return rows
+
 
 
 def _setup(_candles):
