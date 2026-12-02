@@ -51,9 +51,12 @@ Endpoints:
 
 - `GET /api/v1/system/status` — reports the current terminal connection state.
 - `GET /api/v1/market-data/candles?symbol=XAUUSD&timeframe=M15&count=100` — reads up to 500 historical candles. Supported timeframes: M1, M5, M15, H1, H4.
+- `GET /api/v1/market-data/indicators?symbol=XAUUSD&timeframe=M15&count=200` — calculates EMA 9/21, RSI 14, ATR 14, and Bollinger Bands (20, 2) from the returned MT5 candles. Requires 30–500 candles.
 
 If the broker uses a symbol suffix (for example, `XAUUSD.` or `XAUUSDm`), use the exact symbol shown in MT5 Market Watch. The API does not log in with credentials or submit orders.
 
 ## Safety boundary
 
 This service is a local development API only. Do not add broker passwords, API keys, or account credentials to frontend code, Git, or chat. No order-placement endpoint exists.
+
+Indicator warm-up periods return `null` until enough real candles exist. The API labels the result `insufficient_data` until all configured indicators are available. These are deterministic technical calculations, not predictions or trading recommendations.
