@@ -42,17 +42,22 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let chart
     let resizeObserver
     let cancelled = false
-    let requestInFlight = false
+    let candleRequestInFlight = false
+    let tickRequestInFlight = false
     let initialized = false
     let candleSeries
     let volumeSeries
     let ema9Series
     let ema21Series
+    let latestBar = null
+    let lastTickTimeMsc = 0
     let lastIndicatorRefresh = 0
     const controller = new AbortController()
+    const timeframeSeconds = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400 }
+    const periodSeconds = timeframeSeconds[timeframe] || 60
     const toChartTime = value => Math.floor(new Date(value).getTime() / 1000)
     const candleParams = count => new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: String(count) })
-    const fetchJson = async (url) => {
+    const fetchJson = async url => {
       const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
       const data = await response.json()
       if (!response.ok) throw new Error(data.detail || data.message || 'MT5 market-data request failed.')
@@ -73,8 +78,8 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     }
 
     const loadChart = async () => {
-      if (requestInFlight || cancelled) return
-      requestInFlight = true
+      if (candleRequestInFlight || cancelled) return
+      candleRequestInFlight = true
       try {
         const count = initialized ? 2 : 120
         const candleData = await fetchJson(apiBase + '/api/v1/market-data/candles?' + candleParams(count))
@@ -92,7 +97,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
             layout: { background: { color: '#07111d' }, textColor: '#9aa9bb', fontFamily: 'Inter, Segoe UI, sans-serif' },
             grid: { vertLines: { color: 'rgba(111,139,166,.10)' }, horzLines: { color: 'rgba(111,139,166,.10)' } },
             rightPriceScale: { borderColor: 'rgba(129,155,180,.18)' },
-            timeScale: { borderColor: 'rgba(129,155,180,.18)' , timeVisible: true },
+            timeScale: { borderColor: 'rgba(129,155,180,.18)', timeVisible: true },
             crosshair: { vertLine: { color: '#d5ad50', labelBackgroundColor: '#8a6724' }, horzLine: { color: '#d5ad50', labelBackgroundColor: '#8a6724' } },
             handleScroll: true, handleScale: true,
           })
@@ -110,19 +115,23 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           })).filter(item => item.time !== undefined))
           ema9Series = chart.addSeries(LineSeries, { color: '#26a7ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
           ema21Series = chart.addSeries(LineSeries, { color: '#e6b84f', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
-          await updateIndicators()
+          latestBar = { ...latestRow }
           chart.timeScale().fitContent()
           resizeObserver = new ResizeObserver(() => chart?.applyOptions({ width: chartRef.current?.clientWidth || 700 }))
           resizeObserver.observe(chartRef.current)
           initialized = true
+          try { await updateIndicators() } catch (error) {
+            if (error.name !== 'AbortError') console.warn('Initial indicator load failed:', error)
+          }
         } else {
-          // Update only the newest bar; keep the chart instance and viewport intact.
+          // Refresh candle/volume history less often; the tick endpoint updates price between snapshots.
           candleSeries.update(latestRow)
           volumeSeries.update({
             time: latestRow.time,
             value: Number(latestCandle.tick_volume) || 0,
             color: Number(latestCandle.close) >= Number(latestCandle.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
           })
+          latestBar = { ...latestRow }
           if (Date.now() - lastIndicatorRefresh >= 15000) {
             try { await updateIndicators() } catch (error) {
               if (error.name !== 'AbortError') console.warn('Indicator refresh failed:', error)
@@ -138,17 +147,52 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           chartRef.current?.setAttribute('aria-label', error.message)
         }
       } finally {
-        requestInFlight = false
+        candleRequestInFlight = false
+      }
+    }
+
+    const loadTick = async () => {
+      if (!initialized || tickRequestInFlight || cancelled || !latestBar) return
+      tickRequestInFlight = true
+      try {
+        const tick = await fetchJson(apiBase + '/api/v1/market-data/tick?symbol=XAUUSD')
+        if (cancelled || tick.status !== 'ok') return
+        const tickTime = tick.time_msc ? Math.floor(Number(tick.time_msc) / 1000) : toChartTime(tick.time)
+        const tickTimeMsc = Number(tick.time_msc) || tickTime * 1000
+        const price = Number(tick.price)
+        if (!Number.isFinite(tickTime) || !Number.isFinite(price) || price <= 0 || tickTimeMsc <= lastTickTimeMsc) return
+        lastTickTimeMsc = tickTimeMsc
+        const tickBarTime = Math.floor(tickTime / periodSeconds) * periodSeconds
+        if (tickBarTime > latestBar.time) {
+          // A new timeframe candle has started; obtain its broker OHLC and volume snapshot.
+          void loadChart()
+          return
+        }
+        if (tickBarTime < latestBar.time) return
+        latestBar = {
+          ...latestBar,
+          high: Math.max(latestBar.high, price),
+          low: Math.min(latestBar.low, price),
+          close: price,
+        }
+        candleSeries.update(latestBar)
+        onFeedUpdate({ status: 'connected', price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal' })
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') console.warn('MT5 tick refresh failed:', error)
+      } finally {
+        tickRequestInFlight = false
       }
     }
 
     chartRef.current.setAttribute('data-feed-status', 'loading')
-    loadChart()
-    const refreshTimer = setInterval(loadChart, 500)
+    void loadChart()
+    const candleTimer = setInterval(loadChart, 2000)
+    const tickTimer = setInterval(loadTick, 250)
     return () => {
       cancelled = true
       controller.abort()
-      clearInterval(refreshTimer)
+      clearInterval(candleTimer)
+      clearInterval(tickTimer)
       resizeObserver?.disconnect()
       chart?.remove()
     }
