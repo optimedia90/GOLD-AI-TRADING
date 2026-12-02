@@ -12,7 +12,7 @@ from fastapi import HTTPException, Query
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
-from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats
+from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -310,6 +310,22 @@ async def signals_history(
         )
     items = list_history(symbol=symbol, timeframe=normalized_timeframe, limit=limit)
     return {"status": "ok", "items": items, "count": len(items)}
+
+
+@app.patch("/api/v1/signals/history/{signal_id}/journal", tags=["signals"])
+async def update_signal_journal(signal_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    """Save manual review notes for a signal; outcome and broker execution remain untouched."""
+    try:
+        item = update_journal_entry(signal_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="Signal history record not found.")
+    return {
+        "status": "ok",
+        "item": item,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
 
 
 @app.get("/api/v1/signals/stats", tags=["signals"])
