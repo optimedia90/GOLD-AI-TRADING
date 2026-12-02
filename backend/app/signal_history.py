@@ -258,3 +258,171 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
         },
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
+
+
+def init_shadow_db() -> None:
+    """Create isolated shadow-strategy ledger; it never shares execution/order tables."""
+    with _database() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS shadow_signal_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                candle_time TEXT NOT NULL,
+                baseline_direction TEXT NOT NULL,
+                candidate_direction TEXT NOT NULL,
+                candidate_eligible INTEGER NOT NULL DEFAULT 0,
+                session_utc TEXT NOT NULL,
+                entry REAL,
+                stop_loss REAL,
+                take_profit_1 REAL,
+                outcome TEXT NOT NULL DEFAULT 'filtered'
+                    CHECK(outcome IN ('pending','win','loss','filtered')),
+                exit_price REAL,
+                pnl_points REAL,
+                resolved_candle_time TEXT,
+                reason TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(symbol,timeframe,candle_time)
+            )
+        """)
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_shadow_history_time "
+            "ON shadow_signal_history(symbol,timeframe,candle_time)"
+        )
+
+
+def record_shadow_assessment(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | None:
+    """Record the fixed SELL + approximate New York UTC candidate beside baseline."""
+    from datetime import datetime
+
+    candle_time = signal.get("candle_time")
+    if not candle_time:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(candle_time).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            return None
+        hour = stamp.astimezone(__import__("datetime").timezone.utc).hour
+    except (TypeError, ValueError):
+        return None
+    session = "New York" if 13 <= hour < 21 else (
+        "Asia" if hour < 7 else "London" if hour < 13 else "Rollover"
+    )
+    baseline_direction = signal.get("direction", "WAIT")
+    eligible = baseline_direction == "SELL" and session == "New York"
+    take_profits = signal.get("take_profits") or []
+    tp1 = take_profits[0].get("price") if take_profits else None
+    valid_setup = eligible and signal.get("entry") is not None and signal.get("stop_loss") is not None and tp1 is not None
+    outcome = "pending" if valid_setup else "filtered"
+    reason = (
+        "Candidate accepted: baseline SELL during approximate New York UTC session."
+        if valid_setup else
+        "Filtered: candidate requires a valid baseline SELL setup during 13:00–20:59 UTC."
+    )
+    with _database() as connection:
+        connection.execute("""
+            INSERT INTO shadow_signal_history (
+                symbol,timeframe,candle_time,baseline_direction,candidate_direction,
+                candidate_eligible,session_utc,entry,stop_loss,take_profit_1,
+                outcome,reason
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(symbol,timeframe,candle_time) DO NOTHING
+        """, (
+            symbol,timeframe,candle_time,baseline_direction,
+            "SELL" if valid_setup else "WAIT",int(valid_setup),session,
+            signal.get("entry") if valid_setup else None,
+            signal.get("stop_loss") if valid_setup else None,
+            tp1 if valid_setup else None,outcome,reason,
+        ))
+        row = connection.execute(
+            "SELECT id FROM shadow_signal_history WHERE symbol=? AND timeframe=? AND candle_time=?",
+            (symbol,timeframe,candle_time),
+        ).fetchone()
+        return int(row["id"]) if row else None
+
+
+def resolve_shadow_outcomes(symbol: str, timeframe: str, completed_candles: list[dict[str, Any]]) -> int:
+    """Resolve eligible shadow setups against later completed candles, SL-first."""
+    resolved = 0
+    with _database() as connection:
+        rows = connection.execute("""
+            SELECT * FROM shadow_signal_history
+            WHERE symbol=? AND timeframe=? AND outcome='pending'
+            ORDER BY candle_time ASC
+        """,(symbol,timeframe)).fetchall()
+        for row in rows:
+            sl,tp = row["stop_loss"],row["take_profit_1"]
+            for candle in completed_candles:
+                if candle.get("time","") <= row["candle_time"]:
+                    continue
+                high,low=float(candle["high"]),float(candle["low"])
+                hit_sl,hit_tp=high>=sl,low<=tp
+                if not hit_sl and not hit_tp:
+                    continue
+                outcome,exit_price=("loss",float(sl)) if hit_sl else ("win",float(tp))
+                pnl=float(row["entry"])-exit_price
+                connection.execute("""
+                    UPDATE shadow_signal_history SET outcome=?,exit_price=?,pnl_points=?,resolved_candle_time=?
+                    WHERE id=? AND outcome='pending'
+                """,(outcome,exit_price,round(pnl,5),candle["time"],row["id"]))
+                resolved+=1
+                break
+    return resolved
+
+
+def shadow_history_stats(symbol: str | None = None, timeframe: str | None = None) -> dict[str, Any]:
+    clauses,params=[],[]
+    if symbol:
+        clauses.append("symbol=?");params.append(symbol)
+    if timeframe:
+        clauses.append("timeframe=?");params.append(timeframe)
+    where=" WHERE "+" AND ".join(clauses) if clauses else ""
+    with _database() as connection:
+        rows=connection.execute(
+            "SELECT * FROM shadow_signal_history"+where+" ORDER BY candle_time ASC",params
+        ).fetchall()
+    eligible=[row for row in rows if row["candidate_eligible"]]
+    closed=[row for row in eligible if row["outcome"] in {"win","loss"}]
+    wins=sum(row["outcome"]=="win" for row in closed)
+    r_values=[]
+    for row in closed:
+        risk=abs(float(row["entry"])-float(row["stop_loss"]))
+        if risk>0 and row["pnl_points"] is not None:
+            r_values.append(float(row["pnl_points"])/risk)
+    gross_profit=sum(v for v in r_values if v>0)
+    gross_loss=abs(sum(v for v in r_values if v<0))
+    cumulative=peak=drawdown=0.0
+    for value in r_values:
+        cumulative+=value;peak=max(peak,cumulative);drawdown=max(drawdown,peak-cumulative)
+    return {
+        "candidate":"SELL + approximate New York UTC session",
+        "assessments":len(rows),"eligible_signals":len(eligible),
+        "filtered_assessments":len(rows)-len(eligible),
+        "pending":sum(row["outcome"]=="pending" for row in eligible),
+        "closed_trades":len(closed),"wins":wins,"losses":len(closed)-wins,
+        "win_rate_percent":round(wins/len(closed)*100,2) if closed else None,
+        "net_points":round(sum(float(row["pnl_points"] or 0) for row in closed),5),
+        "net_r":round(sum(r_values),5) if r_values else 0.0,
+        "expectancy_r":round(sum(r_values)/len(r_values),5) if r_values else None,
+        "profit_factor_r":round(gross_profit/gross_loss,5) if gross_loss else (None if not gross_profit else "infinite"),
+        "max_drawdown_r":round(drawdown,5),
+        "sample_warning":"Fewer than 30 closed shadow trades; descriptive only." if len(closed)<30 else None,
+        "session_definition":"Approximate UTC 13:00–20:59; daylight-saving changes are not applied.",
+        "broker_execution":{"enabled":False,"orders_enabled":False,"mode":"shadow_only"},
+    }
+
+
+def list_shadow_history(symbol: str | None = None, timeframe: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    clauses,params=[],[]
+    if symbol:
+        clauses.append("symbol=?");params.append(symbol)
+    if timeframe:
+        clauses.append("timeframe=?");params.append(timeframe)
+    where=" WHERE "+" AND ".join(clauses) if clauses else ""
+    with _database() as connection:
+        rows=connection.execute(
+            "SELECT * FROM shadow_signal_history"+where+" ORDER BY candle_time DESC LIMIT ?",
+            (*params,max(1,min(int(limit),500)))
+        ).fetchall()
+    return [dict(row) for row in rows]
