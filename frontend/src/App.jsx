@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Activity, AlertTriangle, Bell, Bot, Brain, CalendarDays, CandlestickChart,
   Clock3, Crosshair, Gauge, Globe2, Home, Layers3,
-  LineChart, Menu, Settings, ShieldCheck, SlidersHorizontal,
+  LineChart, Menu, MessageSquare, Settings, ShieldCheck, SlidersHorizontal,
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
 } from 'lucide-react'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
