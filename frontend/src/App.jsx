@@ -6,6 +6,7 @@ import {
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap, Newspaper
 } from 'lucide-react'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
+import AISignalsPage from './AISignalsPage'
 import './App.css'
 
 const botRows = [
@@ -238,6 +239,8 @@ function App() {
         </aside>
 
         <main className="main-content">
+          {activeNav === 'Dashboard' ? (
+          <>
           <div className="page-title-row">
             <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> DEMO MODE</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
             <div className="date-chip"><CalendarDays size={15} /> Market workspace <ChevronDown size={14} /></div>
@@ -302,6 +305,8 @@ function App() {
               {[['Technical Analysis',85],['Market Structure',86],['Liquidity',82],['News Impact',78],['Overall Sentiment',82]].map(([name, value]) => <div className="factor-row" key={name}><span>{name}</span><i><b style={{ width: value + '%' }} /></i><strong>{value}%</strong></div>)}
             </div>
           </section>
+          </>
+          ) : activeNav === 'AI Signals' ? <AISignalsPage /> : <WorkspacePage page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
         </main>
       </div>
       <footer className="news-ticker">
