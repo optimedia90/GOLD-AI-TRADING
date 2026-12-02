@@ -419,3 +419,23 @@ def test_walk_forward_strategy_comparison_endpoint_rejects_bad_timeframe():
     )
 
     assert response.status_code == 422
+
+
+def test_shadow_signal_stats_endpoint_returns_isolated_candidate_metrics():
+    response = client.get("/api/v1/signals/shadow-stats?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["candidate"] == "SELL + approximate New York UTC session"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_shadow_signal_history_endpoint_is_read_only():
+    response = client.get("/api/v1/signals/shadow-history?symbol=XAUUSD&timeframe=M15&limit=10")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert isinstance(payload["items"], list)
+    assert payload["broker_execution"]["mode"] == "shadow_only"
