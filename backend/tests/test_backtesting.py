@@ -109,3 +109,37 @@ def test_backtest_returns_monthly_closed_trade_summary():
 
     assert "monthly_performance" in result
     assert all("month" in item and "net_r" in item for item in result["monthly_performance"])
+
+
+
+def test_walk_forward_report_creates_sequential_non_overlapping_folds():
+    from app.backtesting import build_walk_forward_report
+
+    candles = _candles(200)
+    result = build_walk_forward_report({"M15": candles}, fold_count=4)
+
+    assert result["status"] == "ok"
+    item = result["timeframes"]["M15"]
+    assert item["status"] == "ok"
+    assert len(item["folds"]) == 4
+    assert item["warmup_candles"] >= 64
+    assert all(fold["test_candles"] >= 16 for fold in item["folds"])
+    assert item["folds"][0]["start_time"] > candles[item["warmup_candles"] - 1]["time"]
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_walk_forward_report_flags_insufficient_history():
+    from app.backtesting import build_walk_forward_report
+
+    result = build_walk_forward_report({"M15": _candles(100)}, fold_count=4)
+
+    assert result["status"] == "insufficient_data"
+    assert result["timeframes"]["M15"]["status"] == "insufficient_data"
+
+
+def test_walk_forward_report_rejects_invalid_fold_count():
+    import pytest
+    from app.backtesting import build_walk_forward_report
+
+    with pytest.raises(ValueError):
+        build_walk_forward_report({"M15": _candles(200)}, fold_count=1)
