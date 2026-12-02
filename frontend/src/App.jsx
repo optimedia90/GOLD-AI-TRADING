@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Activity, AlertTriangle, Bell, Bot, Brain, CalendarDays, CandlestickChart,
-  Check, Clock3, Crosshair, Gauge, Globe2, Home, Layers3,
+  Clock3, Crosshair, Gauge, Globe2, Home, Layers3,
   LineChart, Menu, Settings, ShieldCheck, SlidersHorizontal,
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
 } from 'lucide-react'
@@ -125,7 +125,7 @@ function BotsPanel() {
           <div className="bot-row" key={name}>
             <span className="bot-number">{index + 1}</span>
             <span className="bot-name">{name}</span>
-            <span className="bot-state"><i /> Active</span>
+            <span className="bot-state"><i /> Configured</span>
             <span className="bot-score"><i><b style={{ width: score + '%' }} /></i>{score}%</span>
           </div>
         ))}
@@ -198,7 +198,7 @@ function App() {
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="green">BULLISH</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong>82% <span className="green">Bullish</span></strong></div></div>
-            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Market Session</small><strong><i className="live-dot" /> London Session</strong></div></div>
+            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Market Session</small><strong>Session sample</strong></div></div>
             <div className="stat-card clock-card"><small>LOCAL WORKSPACE</small><strong>DEMO DATA</strong><span>Live feed not connected</span></div>
           </section>
 
