@@ -21,6 +21,7 @@ const navItems = [
   { label: 'AI Signals', icon: Crosshair },
   { label: 'Live Chart', icon: CandlestickChart },
   { label: 'AI Analysis', icon: Brain },
+  { label: 'AI Intelligence', icon: Sparkles },
   { label: 'AI Bots Control', icon: Bot },
   { label: 'Signal History', icon: Clock3 },
   { label: 'Performance', icon: Activity },
