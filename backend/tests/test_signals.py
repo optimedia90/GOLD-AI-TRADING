@@ -325,3 +325,50 @@ def test_multi_timeframe_analysis_marks_missing_data_unknown():
     assert result["status"] == "insufficient_data"
     assert result["timeframes"]["M5"]["trend"] == "unknown"
     assert result["higher_timeframe_bias"] == "unknown"
+
+
+
+def test_confluence_analysis_scores_aligned_bullish_context():
+    from app.signals import build_confluence_analysis
+
+    result = build_confluence_analysis(
+        {"higher_timeframe_bias": "bullish", "lower_timeframe_bias": "bullish"},
+        {"trend": "bullish", "bos": {"direction": "bullish"}, "choch": None},
+        {"liquidity_sweep": {"type": "sell_side"}},
+        {"bullish_order_blocks": [{"mitigated": False}], "bullish_fvgs": []},
+        {"zone": "discount"},
+    )
+
+    assert result["direction"] == "BUY"
+    assert result["scores"] == {"BUY": 10, "SELL": 0}
+    assert result["strength"] == "strong"
+    assert result["is_standalone_trade_signal"] is False
+    assert result["score_type"].endswith("not probability or win-rate")
+
+
+def test_confluence_analysis_waits_when_directional_evidence_conflicts():
+    from app.signals import build_confluence_analysis
+
+    result = build_confluence_analysis(
+        {"higher_timeframe_bias": "bullish", "lower_timeframe_bias": "bearish"},
+        {"trend": "bearish", "bos": {"direction": "bearish"}, "choch": None},
+        {"liquidity_sweep": {"type": "buy_side"}},
+        {"bullish_order_blocks": [], "bullish_fvgs": []},
+        {"zone": "equilibrium"},
+    )
+
+    assert result["direction"] == "WAIT"
+    assert result["scores"]["BUY"] == 2
+    assert result["scores"]["SELL"] == 7
+    assert result["conflict"] is True
+
+
+def test_confluence_analysis_does_not_create_direction_from_missing_context():
+    from app.signals import build_confluence_analysis
+
+    result = build_confluence_analysis({}, {}, {}, {}, {})
+
+    assert result["direction"] == "WAIT"
+    assert result["scores"] == {"BUY": 0, "SELL": 0}
+    assert result["strength"] == "weak"
+    assert result["is_standalone_trade_signal"] is False
