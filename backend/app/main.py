@@ -4,6 +4,9 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi import HTTPException, Query
+
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles
 
 
 def _cors_origins() -> list[str]:
@@ -45,7 +48,7 @@ async def system_status() -> dict[str, Any]:
     """Report actual integration state without pretending unavailable services are online."""
     return {
         "api": {"status": "online", "version": "0.1.0"},
-        "market_data": {"status": "not_connected", "provider": None},
+        "market_data": connection_status(),
         "database": {"status": "not_configured"},
         "ai_inference": {"status": "not_connected", "provider": None},
         "news": {"status": "not_connected", "provider": None},
@@ -55,6 +58,22 @@ async def system_status() -> dict[str, Any]:
             "orders_enabled": False,
         },
     }
+
+
+@app.get("/api/v1/market-data/candles", tags=["market-data"])
+async def market_data_candles(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    count: int = Query(default=100, ge=1, le=500),
+) -> dict[str, Any]:
+    """Read historical candles from the locally running MT5 terminal. No trading actions."""
+    normalized_timeframe = timeframe.upper()
+    if normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+    return get_candles(symbol, normalized_timeframe, count)
 
 
 @app.get("/", include_in_schema=False)
