@@ -66,42 +66,54 @@ function LiveChartPage({timeframe,setTimeframe}) {
  const apiBase=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
  useEffect(()=>{
   const controller=new AbortController()
+  let requestInFlight=false
+  let initialLoad=true
   const loadCandles=async()=>{
-   setFeedStatus('loading')
-   setFeedMessage('Reading candles from MetaTrader 5…')
+   if(requestInFlight||controller.signal.aborted)return
+   requestInFlight=true
    try{
     const params=new URLSearchParams({symbol:asset,timeframe,count:'60'})
-    const [response,indicatorResponse]=await Promise.all([
-     fetch(apiBase+'/api/v1/market-data/candles?'+params.toString(),{signal:controller.signal,headers:{Accept:'application/json'}}),
-     fetch(apiBase+'/api/v1/market-data/indicators?'+params.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
-    ])
+    const response=await fetch(apiBase+'/api/v1/market-data/candles?'+params.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
     const data=await response.json()
-    const indicatorData=await indicatorResponse.json()
     if(!response.ok) throw new Error(data.detail||'Market data request failed (HTTP '+response.status+').')
     if(data.status!=='ok'||!Array.isArray(data.candles)||!data.candles.length) throw new Error(data.message||'No candles returned by MT5.')
-    setCandles(data.candles)
-    if(indicatorResponse.ok&&Array.isArray(indicatorData.indicators)){
-     setIndicatorRows(indicatorData.indicators)
-     setIndicatorStatus(indicatorData.status||'insufficient_data')
-    }else{
-     setIndicatorRows([])
-     setIndicatorStatus('unavailable')
+    setCandles(previous=>{
+     const oldLast=previous[previous.length-1]
+     const newLast=data.candles[data.candles.length-1]
+     if(oldLast&&newLast&&oldLast.time===newLast.time&&oldLast.close===newLast.close&&oldLast.high===newLast.high&&oldLast.low===newLast.low&&oldLast.tick_volume===newLast.tick_volume)return previous
+     return data.candles
+    })
+    if(initialLoad){
+     const indicatorParams=new URLSearchParams({symbol:asset,timeframe,count:'60'})
+     const indicatorResponse=await fetch(apiBase+'/api/v1/market-data/indicators?'+indicatorParams.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
+     const indicatorData=await indicatorResponse.json()
+     if(indicatorResponse.ok&&Array.isArray(indicatorData.indicators)){
+      setIndicatorRows(indicatorData.indicators)
+      setIndicatorStatus(indicatorData.status||'insufficient_data')
+     }else{
+      setIndicatorRows([])
+      setIndicatorStatus('unavailable')
+     }
+     initialLoad=false
     }
     setFeedStatus('live')
-    setFeedMessage('Live historical candles from '+(data.source||'MetaTrader 5 terminal'))
+    setFeedMessage('Live forming candles from '+(data.source||'MetaTrader 5 terminal'))
     setLastUpdated(new Date().toLocaleTimeString())
    }catch(error){
-    if(error.name!=='AbortError'){
-     setCandles([])
+    if(error.name!=='AbortError'&&initialLoad){
      setIndicatorRows([])
      setIndicatorStatus('unavailable')
      setFeedStatus('offline')
      setFeedMessage(error.message||'Could not read MT5 candles.')
     }
+   }finally{
+    requestInFlight=false
    }
   }
+  setFeedStatus('loading')
+  setFeedMessage('Connecting to MetaTrader 5…')
   loadCandles()
-  const interval=setInterval(loadCandles,15000)
+  const interval=setInterval(loadCandles,500)
   return ()=>{controller.abort();clearInterval(interval)}
  },[asset,timeframe,apiBase,refreshNonce])
  const values=candles.length?candles:[]
@@ -125,8 +137,8 @@ function LiveChartPage({timeframe,setTimeframe}) {
    {(indicators.ema||indicators.bb)&&<div className="chart-indicator-row"><span>Latest technical values</span><b>{indicatorStatus==='ok'?'MT5 calculated':'Indicators warming up'}</b><small>EMA 9: {Number.isFinite(latestIndicators?.ema_9)?price(latestIndicators.ema_9):'—'} · EMA 21: {Number.isFinite(latestIndicators?.ema_21)?price(latestIndicators.ema_21):'—'}</small><small>ATR 14: {Number.isFinite(latestIndicators?.atr_14)?price(latestIndicators.atr_14):'—'} · BB upper/lower: {Number.isFinite(latestIndicators?.bb_upper)?price(latestIndicators.bb_upper)+' / '+price(latestIndicators.bb_lower):'—'}</small></div>}
    {showSettings&&<div className="chart-settings-grid">{Object.entries({ema:'EMA 9 / EMA 21',volume:'Tick Volume',rsi:'RSI (14)',bb:'Bollinger Bands'}).map(([key,label])=><div className="setting-row" key={key}><strong>{label}</strong><Switch label={label} value={indicators[key]} onChange={v=>setIndicators(old=>({...old,[key]:v}))}/></div>)}</div>}
   </Panel>
-  <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='live'?'MetaTrader 5':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='live'?'Connected':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 15 seconds</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
-  <Disclaimer>Read-only MT5 historical candles. No broker orders are sent. Candles are refreshed every 15 seconds; indicators and trading signals are not yet calculated by the backend.</Disclaimer>
+  <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='live'?'MetaTrader 5':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='live'?'Connected':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 500 ms (polling target)</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
+  <Disclaimer>Read-only MT5 historical candles. No broker orders are sent. The chart polls the latest MT5 candle every 500 ms when the terminal responds; actual price changes still depend on incoming broker ticks. Indicators are calculated on initial load only.</Disclaimer>
  </div>
 }
 
