@@ -231,3 +231,52 @@ def test_shadow_stats_reports_pending_and_sample_warning(tmp_path, monkeypatch):
     assert result["closed_trades"] == 0
     assert result["sample_warning"].startswith("Fewer than 30")
     assert result["broker_execution"]["orders_enabled"] is False
+
+
+
+def test_risk_monitor_estimates_daily_loss_drawdown_and_loss_streak(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "risk-monitor.db"))
+    store.init_db()
+    today = datetime.now(timezone.utc).date().isoformat()
+    with store._database() as connection:
+        connection.executemany("""
+            INSERT INTO signal_history (
+                symbol,timeframe,candle_time,direction,signal_status,
+                entry,stop_loss,take_profit_1,confidence,indicators_json,
+                reason,method,outcome,exit_price,pnl_points,resolved_candle_time
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, [
+            ("XAUUSD","M15",f"{today}T09:00:00+00:00","BUY","setup",100.0,98.0,104.0,80,"{}","test","test","loss",98.0,-2.0,f"{today}T09:15:00+00:00"),
+            ("XAUUSD","M15",f"{today}T09:15:00+00:00","SELL","setup",100.0,102.0,96.0,80,"{}","test","test","loss",102.0,-2.0,f"{today}T09:30:00+00:00"),
+        ])
+
+    result = store.risk_monitor_stats(
+        risk_per_trade_percent=1.0,
+        daily_loss_limit_percent=2.0,
+        max_drawdown_limit_r=2.0,
+    )
+
+    assert result["today"]["closed_signals"] == 2
+    assert result["today"]["net_r"] == -2.0
+    assert result["today"]["estimated_loss_percent"] == 2.0
+    assert result["today"]["daily_loss_limit_reached"] is True
+    assert result["all_time"]["max_drawdown_r"] == 2.0
+    assert result["all_time"]["max_loss_streak"] == 2
+    assert result["all_time"]["max_drawdown_limit_reached"] is True
+    assert result["guardrail_status"] == "review_required"
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_risk_monitor_empty_history_is_within_thresholds(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "risk-empty.db"))
+    store.init_db()
+
+    result = store.risk_monitor_stats()
+
+    assert result["today"]["closed_signals"] == 0
+    assert result["today"]["estimated_loss_percent"] == 0.0
+    assert result["all_time"]["max_drawdown_r"] == 0.0
+    assert result["guardrail_status"] == "within_configured_thresholds"
+    assert result["enforcement"] == "monitor_only_no_signal_block_or_order_lockout"
