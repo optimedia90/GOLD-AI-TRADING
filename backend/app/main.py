@@ -14,6 +14,7 @@ from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
+from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile
 from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -168,10 +169,17 @@ async def market_data_multi_timeframe(
     }
 
 
+@app.get("/api/v1/strategy/profiles", tags=["strategy"])
+async def strategy_profiles() -> dict[str, Any]:
+    """List transparent strategy presets and their thresholds; no execution."""
+    return list_strategy_profiles()
+
+
 @app.get("/api/v1/signals/latest", tags=["signals"])
 async def latest_signal(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
     timeframe: str = Query(default="M15"),
+    strategy_profile: str = Query(default="balanced", pattern=r"^(conservative|balanced|aggressive)$"),
 ) -> dict[str, Any]:
     """Assess the last completed MT5 candle with transparent rules; never executes trades."""
     normalized_timeframe = timeframe.upper()
@@ -232,6 +240,9 @@ async def latest_signal(
     )
     signal["multi_timeframe"] = multi_timeframe
     signal["confluence"] = confluence
+    signal["strategy_profile"] = evaluate_strategy_profile(
+        strategy_profile, confluence, multi_timeframe, signal.get("strategy_context", {})
+    )
     signal["confluence_filter_mode"] = "shadow"
     signal["confluence_filter_applied"] = False
 
