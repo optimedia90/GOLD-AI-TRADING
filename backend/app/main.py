@@ -14,6 +14,7 @@ from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
+from app.advanced_strategy import analyze_advanced_strategy
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
 from app.assistant import answer_market_question
@@ -183,6 +184,40 @@ async def market_data_multi_timeframe(
     }
 
 
+@app.get("/api/v1/strategy/advanced", tags=["strategy"])
+async def advanced_strategy_analysis(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+) -> dict[str, Any]:
+    """Return all Phase 2 strategy context from completed MT5 candles; shadow-only."""
+    normalized_timeframe = timeframe.upper()
+    if normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+    sources: dict[str, str | None] = {}
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    for tf in ("M5", "M15", "H1", "H4"):
+        data = get_candles(symbol, tf, 200)
+        sources[tf] = data.get("source")
+        candles_by_timeframe[tf] = data.get("candles", []) if data.get("status") == "ok" else []
+    primary = candles_by_timeframe.get(normalized_timeframe, [])
+    completed = primary[:-1] if primary else []
+    if not completed:
+        return {
+            "status": "unavailable", "symbol": symbol, "timeframe": normalized_timeframe,
+            "message": "Completed MT5 candles are unavailable.",
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+    return {
+        **analyze_advanced_strategy(completed, candles_by_timeframe, completed[-1].get("time")),
+        "symbol": symbol, "timeframe": normalized_timeframe,
+        "source_by_timeframe": sources,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
+
+
 @app.get("/api/v1/strategy/profiles", tags=["strategy"])
 async def strategy_profiles() -> dict[str, Any]:
     """List transparent strategy presets and their thresholds; no execution."""
@@ -245,6 +280,10 @@ async def latest_signal(
         )
 
     multi_timeframe = analyze_multi_timeframe(candles_by_timeframe, timeframes)
+    advanced_strategy = analyze_advanced_strategy(
+        completed_candles, candles_by_timeframe, signal.get("candle_time")
+    )
+    signal["advanced_strategy"] = advanced_strategy
     confluence = build_confluence_analysis(
         multi_timeframe,
         signal.get("market_structure", {}),
