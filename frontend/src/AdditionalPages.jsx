@@ -1074,7 +1074,8 @@ function IntelligencePage() {
 
 export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
- if(page==='AI Analysis') return <AnalysisPage/>\n if(page==='AI Intelligence') return <IntelligencePage/>
+ if(page==='AI Analysis') return <AnalysisPage/>
+ if(page==='AI Intelligence') return <IntelligencePage/>
  if(page==='AI Bots Control') return <BotsPage/>
  if(page==='Signal History') return <HistoryPage/>
  if(page==='Performance') return <PerformancePage/>
