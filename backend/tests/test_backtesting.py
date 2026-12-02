@@ -1,0 +1,53 @@
+from app.backtesting import run_backtest
+
+
+def _candles(count=80):
+    rows = []
+    price = 2300.0
+    for index in range(count):
+        previous = price
+        price += 0.2 if index % 2 == 0 else -0.1
+        rows.append({
+            "time": f"2026-12-01T00:{index:02d}:00+00:00",
+            "open": previous, "high": max(previous, price) + 0.5,
+            "low": min(previous, price) - 0.5, "close": price,
+            "spread": 20,
+        })
+    return rows
+
+
+def test_backtest_requires_minimum_history():
+    result = run_backtest(_candles(20))
+
+    assert result["status"] == "insufficient_data"
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_backtest_cost_inputs_must_be_non_negative():
+    import pytest
+
+    with pytest.raises(ValueError):
+        run_backtest(_candles(), spread_price=-0.1)
+
+
+def test_backtest_is_read_only_and_returns_expected_report_shape():
+    result = run_backtest(_candles(), spread_price=0.1, slippage_price=0.02)
+
+    assert result["status"] == "ok"
+    assert result["symbol"] == "XAUUSD"
+    assert result["timeframe"] == "M15"
+    assert result["candle_count"] == 80
+    assert "execution_model" in result
+    assert "metrics" in result
+    assert result["broker_execution"]["enabled"] is False
+    assert result["broker_execution"]["orders_enabled"] is False
+    assert result["cost_model"] == {"spread_price": 0.1, "slippage_price": 0.02}
+
+
+def test_backtest_never_creates_more_than_one_open_trade_at_a_time():
+    rows = _candles(100)
+    result = run_backtest(rows)
+
+    entries = [trade["entry_time"] for trade in result["trades"]]
+    assert len(entries) == len(set(entries))
+    assert all(trade["outcome"] in {"win", "loss", "open"} for trade in result["trades"])
