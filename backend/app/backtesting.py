@@ -314,6 +314,80 @@ def run_backtest_v2(
     }
 
 
+
+def build_monte_carlo_report(
+    trades: list[dict[str, Any]],
+    simulations: int = 1000,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Bootstrap closed-trade R multiples to estimate sequence risk, not forecast returns."""
+    import random
+
+    if isinstance(simulations, bool) or not isinstance(simulations, int) or not 100 <= simulations <= 10000:
+        raise ValueError("simulations must be an integer from 100 to 10000.")
+    values = [
+        float(trade["r_multiple"])
+        for trade in trades
+        if trade.get("outcome") in {"win", "loss"} and trade.get("r_multiple") is not None
+    ]
+    if len(values) < 5:
+        return {
+            "status": "insufficient_data", "sample_trades": len(values),
+            "minimum_required": 5, "simulations": 0,
+            "message": "At least five closed trades with R multiples are required.",
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+
+    rng = random.Random(seed)
+    final_returns: list[float] = []
+    drawdowns: list[float] = []
+    sample_size = len(values)
+    for _ in range(simulations):
+        path = [rng.choice(values) for _ in range(sample_size)]
+        equity = peak = max_drawdown = 0.0
+        for result in path:
+            equity += result
+            peak = max(peak, equity)
+            max_drawdown = max(max_drawdown, peak - equity)
+        final_returns.append(equity)
+        drawdowns.append(max_drawdown)
+
+    def percentile(data: list[float], value: float) -> float:
+        ordered = sorted(data)
+        position = (len(ordered) - 1) * value
+        lower = int(position)
+        upper = min(lower + 1, len(ordered) - 1)
+        weight = position - lower
+        return round(ordered[lower] * (1 - weight) + ordered[upper] * weight, 5)
+
+    return {
+        "status": "ok", "sample_trades": sample_size,
+        "simulations": simulations, "seed": seed,
+        "final_net_r_percentiles": {
+            "p05": percentile(final_returns, 0.05),
+            "p25": percentile(final_returns, 0.25),
+            "median": percentile(final_returns, 0.50),
+            "p75": percentile(final_returns, 0.75),
+            "p95": percentile(final_returns, 0.95),
+        },
+        "max_drawdown_r_percentiles": {
+            "p50": percentile(drawdowns, 0.50),
+            "p75": percentile(drawdowns, 0.75),
+            "p95": percentile(drawdowns, 0.95),
+        },
+        "probability_of_negative_net_r_percent": round(
+            sum(value < 0 for value in final_returns) / simulations * 100, 2
+        ),
+        "method": "with-replacement bootstrap of observed closed-trade R multiples; order is randomized",
+        "limitations": [
+            "This resamples the observed sample and cannot model regime changes or unseen market conditions.",
+            "It is a risk-distribution diagnostic, not a prediction or guarantee.",
+            "Results inherit the quality and costs of the underlying backtest.",
+        ],
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    }
+
+
 def _trade_summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
     closed = [trade for trade in trades if trade.get("outcome") in {"win", "loss"}]
     values = [float(trade["r_multiple"]) for trade in closed if trade.get("r_multiple") is not None]
