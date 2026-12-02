@@ -492,3 +492,41 @@ def test_symbol_specification_endpoint_returns_broker_contract_values(monkeypatc
 def test_symbol_specification_endpoint_rejects_invalid_symbol():
     response = client.get("/api/v1/market-data/symbol-specification?symbol=!!")
     assert response.status_code == 422
+
+
+
+def test_risk_monitor_endpoint_returns_read_only_guardrail_estimate(monkeypatch):
+    import app.main as main
+
+    expected = {
+        "status": "ok",
+        "basis": "closed_signal_outcomes_estimate_not_broker_account_equity",
+        "date_utc": "2026-12-02",
+        "today": {
+            "closed_signals": 2, "net_r": -3.0,
+            "estimated_loss_percent": 3.0, "daily_loss_limit_reached": True,
+        },
+        "all_time": {
+            "closed_signals": 10, "max_drawdown_r": 5.0,
+            "max_loss_streak": 3, "max_drawdown_limit_reached": False,
+        },
+        "guardrail_status": "review_required",
+        "enforcement": "monitor_only_no_signal_block_or_order_lockout",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
+    monkeypatch.setattr(main, "risk_monitor_stats", lambda **kwargs: expected)
+
+    response = client.get("/api/v1/risk/monitor?risk_per_trade_percent=1&daily_loss_limit_percent=3")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["guardrail_status"] == "review_required"
+    assert payload["today"]["estimated_loss_percent"] == 3.0
+    assert payload["enforcement"] == "monitor_only_no_signal_block_or_order_lockout"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_risk_monitor_endpoint_rejects_invalid_thresholds():
+    response = client.get("/api/v1/risk/monitor?risk_per_trade_percent=0&daily_loss_limit_percent=3")
+
+    assert response.status_code == 422
