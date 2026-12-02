@@ -36,7 +36,7 @@ export default function AISignalsPage() {
   </section>
   <div className="signals-main-grid">
    <section className="panel signal-cards-panel"><div className="panel-heading"><div className="heading-label"><span className="gold-icon"><Sparkles size={16}/></span> Live AI Signals <span className="signal-count">SAMPLE SETUPS</span></div><span className="auto-refresh"><i/> Demo feed</span></div>
-    <div className="signal-cards-grid">{setups.filter(s=>(asset==='All Assets'||s.asset===asset)&&(type==='All Signals'||s.side===type)).map((s,i)=><article className="signal-detail-card" key={s.asset+s.tf+s.side}>
+    <div className="signal-cards-grid">{setups.filter(s=>(asset==='All Assets'||s.asset===asset)&&(timeframe==='All'||s.tf===timeframe)&&(type==='All Signals'||s.side===type)).map((s,i)=><article className="signal-detail-card" key={s.asset+s.tf+s.side}>
      <div className="signal-card-top"><div className="signal-asset-icon">{s.asset==='XAUUSD'?'Au':'Ag'}</div><div><strong>{s.asset}</strong><small>{s.name} · {s.tf}</small></div><span className="signal-age"><i/>{s.age}</span></div>
      <div className={'signal-side '+s.side.toLowerCase()}>{s.side==='BUY'?<ArrowUpRight size={21}/>:<ArrowDownRight size={21}/>}<strong>{s.side} {s.asset}</strong><span className="signal-confidence-tag">{s.confidence>=85?'High':'Medium'} confidence</span></div>
      <div className="signal-price-levels"><div><span>Entry Price</span><b>{s.entry}</b></div><div><span>Stop Loss</span><b className="red">{s.sl}</b></div><div><span>Take Profit</span><b className="green">{s.tp}</b></div></div>
