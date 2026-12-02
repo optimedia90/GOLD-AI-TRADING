@@ -31,21 +31,6 @@ const navItems = [
   { label: 'Settings', icon: Settings },
 ]
 
-const candles = [
-  { time: '2025-01-17', open: 2631, high: 2638, low: 2628, close: 2636 },
-  { time: '2025-01-18', open: 2636, high: 2640, low: 2630, close: 2633 },
-  { time: '2025-01-19', open: 2633, high: 2648, low: 2632, close: 2645 },
-  { time: '2025-01-20', open: 2645, high: 2658, low: 2641, close: 2654 },
-  { time: '2025-01-21', open: 2654, high: 2657, low: 2638, close: 2642 },
-  { time: '2025-01-22', open: 2642, high: 2651, low: 2639, close: 2648 },
-  { time: '2025-01-23', open: 2648, high: 2660, low: 2644, close: 2656 },
-  { time: '2025-01-24', open: 2656, high: 2663, low: 2647, close: 2650 },
-  { time: '2025-01-25', open: 2650, high: 2654, low: 2637, close: 2640 },
-  { time: '2025-01-26', open: 2640, high: 2648, low: 2632, close: 2636 },
-  { time: '2025-01-27', open: 2636, high: 2647, low: 2634, close: 2644 },
-  { time: '2025-01-28', open: 2644, high: 2652, low: 2640, close: 2649 },
-]
-
 function GoldChart({ timeframe }) {
   const chartRef = useRef(null)
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
