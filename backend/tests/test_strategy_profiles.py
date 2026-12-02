@@ -1,0 +1,51 @@
+import pytest
+from app.strategy_profiles import evaluate_strategy_profile, list_strategy_profiles
+
+
+def _context(news_status="unavailable"):
+    return (
+        {"direction": "BUY", "scores": {"BUY": 8, "SELL": 1}},
+        {"alignment": "aligned"},
+        {
+            "trend_strength": {"adx_14": 28},
+            "volatility_regime": {"label": "normal"},
+            "news_risk": {"status": news_status, "risk": "unknown"},
+        },
+    )
+
+
+def test_profile_catalog_exposes_three_documented_presets():
+    result = list_strategy_profiles()
+    assert set(result["profiles"]) == {"conservative", "balanced", "aggressive"}
+    assert result["mode"] == "advisory_only_no_signal_override"
+
+
+def test_balanced_profile_passes_technical_checks_but_requires_news_review():
+    result = evaluate_strategy_profile("balanced", *_context())
+    assert result["passed_checks"] == 4
+    assert result["status"] == "manual_review_required"
+    assert result["news_gate"]["blocks_clearance"] is True
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_conservative_profile_rejects_weak_confluence():
+    confluence, mtf, context = _context()
+    confluence["scores"]["BUY"] = 6
+    result = evaluate_strategy_profile("conservative", confluence, mtf, context)
+    assert result["status"] == "criteria_not_met"
+    assert result["checks"][0]["passed"] is False
+
+
+def test_aggressive_profile_does_not_require_alignment_but_checks_volatility():
+    confluence, mtf, context = _context()
+    mtf["alignment"] = "conflict"
+    context["trend_strength"]["adx_14"] = 17
+    context["volatility_regime"]["label"] = "high"
+    result = evaluate_strategy_profile("aggressive", confluence, mtf, context)
+    assert result["checks"][2]["passed"] is True
+    assert result["checks"][3]["passed"] is True
+
+
+def test_unknown_profile_is_rejected():
+    with pytest.raises(ValueError):
+        evaluate_strategy_profile("martingale", *_context())
