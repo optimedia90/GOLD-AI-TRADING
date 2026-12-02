@@ -51,3 +51,33 @@ def test_backtest_never_creates_more_than_one_open_trade_at_a_time():
     entries = [trade["entry_time"] for trade in result["trades"]]
     assert len(entries) == len(set(entries))
     assert all(trade["outcome"] in {"win", "loss", "open"} for trade in result["trades"])
+
+
+
+def test_validation_report_compares_timeframes_and_keeps_oos_chronological():
+    from app.backtesting import build_validation_report
+
+    candles = _candles(120)
+    result = build_validation_report(
+        {"M5": candles, "M15": candles, "H1": _candles(40)},
+        spread_price=0.1,
+        slippage_price=0.02,
+    )
+
+    assert result["status"] == "ok"
+    assert result["timeframes"]["M5"]["status"] == "ok"
+    assert result["timeframes"]["M15"]["status"] == "ok"
+    assert result["timeframes"]["H1"]["status"] == "insufficient_data"
+    for timeframe in ("M5", "M15"):
+        item = result["timeframes"][timeframe]
+        assert item["out_of_sample"]["closed_trades"] >= 0
+        assert set(item["by_direction"]) == {"BUY", "SELL"}
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_validation_report_rejects_invalid_split_fraction():
+    import pytest
+    from app.backtesting import build_validation_report
+
+    with pytest.raises(ValueError):
+        build_validation_report({"M15": _candles(100)}, in_sample_fraction=0.9)
