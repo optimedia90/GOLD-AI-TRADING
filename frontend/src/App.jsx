@@ -140,9 +140,22 @@ function BotsPanel() {
 }
 
 
+const APP_SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
+
+function getSavedTimeframe() {
+  try {
+    const settings = JSON.parse(window.localStorage.getItem(APP_SETTINGS_STORAGE_KEY) || 'null')
+    return ['M1', 'M5', 'M15', 'H1', 'H4', 'D1'].includes(settings?.timeframe)
+      ? settings.timeframe
+      : 'H1'
+  } catch {
+    return 'H1'
+  }
+}
+
 function App() {
   const [activeNav, setActiveNav] = useState('Dashboard')
-  const [timeframe, setTimeframe] = useState('H1')
+  const [timeframe, setTimeframe] = useState(getSavedTimeframe)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
