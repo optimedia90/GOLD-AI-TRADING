@@ -226,16 +226,45 @@ function AssistantPage() {
  </div>
 }
 
+const DEFAULT_SETTINGS = {asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true}
+const SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
+
+function loadSettings() {
+ try {
+  const stored=JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY)||'null')
+  if(!stored||typeof stored!=='object') return DEFAULT_SETTINGS
+  return {
+   asset:['XAUUSD','XAGUSD','USOIL'].includes(stored.asset)?stored.asset:DEFAULT_SETTINGS.asset,
+   timeframe:['M1','M5','M15','H1','H4','D1'].includes(stored.timeframe)?stored.timeframe:DEFAULT_SETTINGS.timeframe,
+   currency:['USD','USDT','EUR'].includes(stored.currency)?stored.currency:DEFAULT_SETTINGS.currency,
+   theme:['Dark','Dark · High contrast'].includes(stored.theme)?stored.theme:DEFAULT_SETTINGS.theme,
+   notifications:typeof stored.notifications==='boolean'?stored.notifications:DEFAULT_SETTINGS.notifications,
+   sound:typeof stored.sound==='boolean'?stored.sound:DEFAULT_SETTINGS.sound,
+   compact:typeof stored.compact==='boolean'?stored.compact:DEFAULT_SETTINGS.compact,
+   confirm:typeof stored.confirm==='boolean'?stored.confirm:DEFAULT_SETTINGS.confirm
+  }
+ } catch { return DEFAULT_SETTINGS }
+}
+
 function SettingsPage() {
- const [settings,setSettings]=useState({asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true})
- const [saved,setSaved]=useState(false)
- const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaved(false)}
+ const [settings,setSettings]=useState(loadSettings)
+ const [saveMessage,setSaveMessage]=useState('')
+ const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaveMessage('')}
+ const savePreferences=()=>{
+  try {
+   window.localStorage.setItem(SETTINGS_STORAGE_KEY,JSON.stringify(settings))
+   setSaveMessage('Preferences saved on this device.')
+  } catch {
+   setSaveMessage('Could not save preferences. Check browser storage permissions.')
+  }
+ }
+ const resetDefaults=()=>{setSettings({...DEFAULT_SETTINGS});setSaveMessage('Defaults restored. Click Save preferences to keep them.')}
  return <div className="workspace-page">
   <PageHeading eyebrow="PLATFORM CONFIGURATION" title="Settings" description="Manage workspace defaults, alert preferences and service connection status"/>
   <div className="page-two-col"><Panel title="Trading Workspace Defaults" icon={Settings2}><label className="field-label">Default instrument<select value={settings.asset} onChange={e=>update('asset',e.target.value)}>{['XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Default timeframe<select value={settings.timeframe} onChange={e=>update('timeframe',e.target.value)}>{['M1','M5','M15','H1','H4','D1'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Display currency<select value={settings.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Appearance<select value={settings.theme} onChange={e=>update('theme',e.target.value)}><option>Dark</option><option>Dark · High contrast</option></select></label></Panel><Panel title="Notifications & Behaviour" icon={BellRing}><SettingLine title="Signal notifications" detail="Show alerts for newly generated signals" value={settings.notifications} onChange={v=>update("notifications",v)}/><SettingLine title="Sound alerts" detail="Play sound for priority alerts" value={settings.sound} onChange={v=>update("sound",v)}/><SettingLine title="Compact cards" detail="Use denser card spacing" value={settings.compact} onChange={v=>update("compact",v)}/><SettingLine title="Confirm risky actions" detail="Require confirmation before sensitive actions" value={settings.confirm} onChange={v=>update("confirm",v)}/></Panel></div>
   <Panel title="System Connections" icon={Zap}><div className="connection-grid"><div><span>Frontend</span><b className="green">Running</b><small>React + Vite workspace</small></div><div><span>MT5 market data</span><b className="red">Not connected</b><small>Terminal bridge required</small></div><div><span>AI inference</span><b className="red">Not connected</b><small>Model service required</small></div><div><span>News provider</span><b className="red">Not connected</b><small>Calendar API required</small></div><div><span>Broker execution</span><b className="wait">Disabled</b><small>Signal-only development mode</small></div><div><span>Database</span><b className="wait">Not verified</b><small>Backend health check required</small></div></div></Panel>
-  <div className="settings-actions"><button className="gold-action" onClick={()=>setSaved(true)}>Save preferences</button><button className="signal-filter-reset" onClick={()=>{setSettings({asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true});setSaved(false)}}>Reset defaults</button>{saved&&<span className="save-confirm">Preferences saved in this page session. Persistent storage is not connected.</span>}</div>
-  <Disclaimer>Settings are local UI state in this preview. They are not yet persisted to a user profile or backend configuration.</Disclaimer>
+  <div className="settings-actions"><button className="gold-action" onClick={savePreferences}>Save preferences</button><button className="signal-filter-reset" onClick={resetDefaults}>Reset defaults</button>{saveMessage&&<span className="save-confirm">{saveMessage}</span>}</div>
+  <Disclaimer>Preferences are stored in this browser on this device only. They are not synced to a user account or backend and do not yet change other workspace modules.</Disclaimer>
  </div>
 }
 
