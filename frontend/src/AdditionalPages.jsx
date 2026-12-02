@@ -177,55 +177,117 @@ function HistoryPage() {
  const [outcome,setOutcome]=useState('All')
  const [q,setQ]=useState('')
  const [selected,setSelected]=useState(null)
- const filtered=useMemo(()=>journal.filter(s=>(asset==='All'||s.asset===asset)&&(side==='All'||s.side===side)&&(outcome==='All'||s.outcome===outcome)&&(!q||Object.values(s).join(' ').toLowerCase().includes(q.toLowerCase()))),[asset,side,outcome,q])
- const rows=filtered.map(s=>[s.id,s.date+' '+s.time,s.asset,s.tf,s.side,s.entry.toLocaleString('en-US'),s.sl.toLocaleString('en-US'),s.tp.toLocaleString('en-US'),s.outcome,(s.pnl>0?'+':'')+'$'+s.pnl.toFixed(2),s.confidence+'%'])
+ const [items,setItems]=useState([])
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const apiBase=API_BASE_URL
+ useEffect(()=>{
+  const controller=new AbortController()
+  const load=async()=>{
+   try{
+    setLoading(true)
+    const response=await fetch(apiBase+'/api/v1/signals/history?limit=500',{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok) throw new Error(data.detail||'Signal history request failed.')
+    setItems(Array.isArray(data.items)?data.items:[])
+    setError('')
+   }catch(err){if(err.name!=='AbortError')setError(err.message||'Could not load signal history.')}
+   finally{if(!controller.signal.aborted)setLoading(false)}
+  }
+  load()
+  const timer=setInterval(load,30000)
+  return ()=>{controller.abort();clearInterval(timer)}
+ },[apiBase])
+ const filtered=useMemo(()=>items.filter(s=>{
+  const direction=s.direction||'WAIT'
+  const status=s.outcome||'no_trade'
+  const matchesOutcome=outcome==='All'||status===outcome
+  return (asset==='All'||s.symbol===asset)&&(side==='All'||direction===side)&&matchesOutcome&&(!q||[s.id,s.symbol,s.timeframe,direction,status,s.reason].join(' ').toLowerCase().includes(q.toLowerCase()))
+ }),[items,asset,side,outcome,q])
+ const fmt=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+ const rows=filtered.map(s=>[s.id,new Date(s.candle_time).toLocaleString(),s.symbol,s.timeframe,s.direction,fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),s.outcome.toUpperCase(),s.pnl_points===null?'—':(s.pnl_points>0?'+':'')+fmt(s.pnl_points)+' pts',String(s.confidence)+'%'])
+ const wins=items.filter(s=>s.outcome==='win').length
+ const losses=items.filter(s=>s.outcome==='loss').length
+ const exportRows=[['ID','Candle time','Symbol','Timeframe','Direction','Entry','Stop loss','TP1','Outcome','P/L points','Checklist score'],...rows]
  return <div className="workspace-page">
-  <PageHeading eyebrow="SIGNAL AUDIT TRAIL" title="Signal History" description="Search, filter and inspect previously generated signal records"/>
-  <Metrics items={[[ 'Total Records',journal.length,'Sample journal'],['Targets Hit','3','Illustrative outcomes'],['Stops Hit','1','Illustrative outcomes'],['Sample Net P/L','+$179.40','Not account P/L','green']]}/>
-  <section className="panel page-panel"><div className="history-filters"><label><span>ASSET</span><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}>{['All','XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>DIRECTION</span><select className="dark-select" value={side} onChange={e=>setSide(e.target.value)}>{['All','BUY','SELL'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>OUTCOME</span><select className="dark-select" value={outcome} onChange={e=>setOutcome(e.target.value)}>{['All','TP HIT','SL HIT','OPEN','EXPIRED'].map(x=><option key={x}>{x}</option>)}</select></label><label className="history-search"><span>SEARCH RECORDS</span><div><Search size={14}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Signal ID, symbol..."/></div></label><ExportButton rows={[['ID','Date','Asset','TF','Side','Entry','SL','TP','Outcome','P/L','Confidence'],...rows]} filename="gold-ai-signal-history-demo.csv"/></div><div className="history-result-count">Showing {filtered.length} of {journal.length} sample records</div><DataTable headers={['Signal ID','Date / Time','Asset','TF','Side','Entry','SL','TP','Outcome','P/L','Confidence']} rows={rows.map((r,i)=>[<button className="table-link" onClick={()=>setSelected(filtered[i])}>{r[0]}</button>,...r.slice(1)])}/>{filtered.length===0&&<div className="empty-state"><Search/><strong>No matching signals</strong><p>Adjust your filters to see more records.</p></div>}</section>
-  {selected&&<Panel title={'Signal details · '+selected.id} icon={Target} action={<button className="text-action" onClick={()=>setSelected(null)}>Close</button>}><div className="detail-grid">{[['Asset',selected.asset],['Direction',selected.side],['Timeframe',selected.tf],['Entry',selected.entry],['Stop Loss',selected.sl],['Take Profit',selected.tp],['Outcome',selected.outcome],['Confidence',selected.confidence+'%']].map(x=><div key={x[0]}><span>{x[0]}</span><b>{x[1]}</b></div>)}</div></Panel>}
-  <Disclaimer>History is seeded sample data. Real signal records and outcomes must come from the signal logging service.</Disclaimer>
+  <PageHeading eyebrow="SIGNAL AUDIT TRAIL" title="Signal History" description="Persisted rule-based assessments and TP1/SL outcomes from the backend" tag="LIVE DATABASE"/>
+  <Metrics items={[[ 'Total Assessments',String(items.length),'Saved backend records'],['TP1 Wins',String(wins),'Resolved outcomes'],['SL Losses',String(losses),'Resolved outcomes'],['Pending Setups',String(items.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL']]}/>
+  <section className="panel page-panel">
+   <div className="history-filters">
+    <label><span>ASSET</span><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}>{['All','XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label>
+    <label><span>DIRECTION</span><select className="dark-select" value={side} onChange={e=>setSide(e.target.value)}>{['All','BUY','SELL','WAIT'].map(x=><option key={x}>{x}</option>)}</select></label>
+    <label><span>OUTCOME</span><select className="dark-select" value={outcome} onChange={e=>setOutcome(e.target.value)}>{['All','pending','win','loss','no_trade'].map(x=><option key={x} value={x}>{x==='All'?'All':x.replace('_',' ').toUpperCase()}</option>)}</select></label>
+    <label className="history-search"><span>SEARCH RECORDS</span><div><Search size={14}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="ID, symbol, reason..."/></div></label>
+    <ExportButton rows={exportRows} filename="gold-ai-signal-history.csv"/>
+   </div>
+   <div className="history-result-count">{loading?'Loading saved records…':error?'History unavailable': 'Showing '+filtered.length+' of '+items.length+' saved records'}</div>
+   {error&&<div className="risk-warning">{error} Check that the FastAPI backend is running.</div>}
+   {!loading&&!error&&<><DataTable headers={['Signal ID','Candle Time','Asset','TF','Side','Entry','SL','TP1','Outcome','P/L','Score']} rows={rows.map((r,i)=>[<button key={filtered[i].id} className="table-link" onClick={()=>setSelected(filtered[i])}>{r[0]}</button>,...r.slice(1)])}/>{filtered.length===0&&<div className="empty-state"><Search/><strong>No saved signals match</strong><p>Generate a backend assessment or change your filters.</p></div>}</>}
+  </section>
+  {selected&&<Panel title={'Signal details · #'+selected.id} icon={Target} action={<button className="text-action" onClick={()=>setSelected(null)}>Close</button>}><div className="detail-grid">{[['Asset',selected.symbol],['Direction',selected.direction],['Timeframe',selected.timeframe],['Candle time',new Date(selected.candle_time).toLocaleString()],['Entry',fmt(selected.entry)],['Stop Loss',fmt(selected.stop_loss)],['Take Profit 1',fmt(selected.take_profit_1)],['Outcome',selected.outcome],['P/L points',selected.pnl_points===null?'—':fmt(selected.pnl_points)],['Checklist score',selected.confidence+'%'],['Reason',selected.reason||'—'],['Method',selected.method||'—']].map(x=><div key={x[0]}><span>{x[0]}</span><b>{x[1]}</b></div>)}</div></Panel>}
+  <Disclaimer>Records are read from the local SQLite signal-history database. BUY/SELL setups are technical assessments only; no broker order is placed. P/L is price points, not account-currency money.</Disclaimer>
  </div>
 }
 
 function PerformancePage() {
  const [period,setPeriod]=useState('7D')
  const [asset,setAsset]=useState('All Assets')
- const periodRows=journal.filter(s=>period!=='24H'||s.date==='Today')
- const filtered=periodRows.filter(s=>asset==='All Assets'||s.asset===asset)
- const closed=filtered.filter(s=>s.outcome==='TP HIT'||s.outcome==='SL HIT')
- const wins=closed.filter(s=>s.pnl>0)
- const losses=closed.filter(s=>s.pnl<0)
- const net=closed.reduce((sum,s)=>sum+s.pnl,0)
- const grossProfit=wins.reduce((sum,s)=>sum+s.pnl,0)
- const grossLoss=Math.abs(losses.reduce((sum,s)=>sum+s.pnl,0))
+ const [items,setItems]=useState([])
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const apiBase=API_BASE_URL
+ useEffect(()=>{
+  const controller=new AbortController()
+  const load=async()=>{
+   try{
+    setLoading(true)
+    const response=await fetch(apiBase+'/api/v1/signals/history?limit=500',{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok) throw new Error(data.detail||'Performance history request failed.')
+    setItems(Array.isArray(data.items)?data.items:[])
+    setError('')
+   }catch(err){if(err.name!=='AbortError')setError(err.message||'Could not load performance data.')}
+   finally{if(!controller.signal.aborted)setLoading(false)}
+  }
+  load()
+  const timer=setInterval(load,30000)
+  return ()=>{controller.abort();clearInterval(timer)}
+ },[apiBase])
+ const now=Date.now()
+ const cutoff=period==='24H'?now-86400000:period==='7D'?now-7*86400000:period==='30D'?now-30*86400000:period==='90D'?now-90*86400000:0
+ const periodRows=items.filter(s=>{const time=Date.parse(s.candle_time);return !cutoff||(Number.isFinite(time)&&time>=cutoff)})
+ const filtered=periodRows.filter(s=>asset==='All Assets'||s.symbol===asset)
+ const closed=filtered.filter(s=>s.outcome==='win'||s.outcome==='loss')
+ const wins=closed.filter(s=>s.outcome==='win')
+ const losses=closed.filter(s=>s.outcome==='loss')
+ const net=closed.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
+ const grossProfit=wins.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
+ const grossLoss=Math.abs(losses.reduce((sum,s)=>sum+Number(s.pnl_points||0),0))
  const winRate=closed.length?(wins.length/closed.length)*100:0
  const profitFactor=grossLoss?grossProfit/grossLoss:(grossProfit?null:0)
- const chronological=[...closed].reverse()
- const equity=chronological.reduce((values,s)=>[...values,(values.length?values[values.length-1]:0)+s.pnl],[])
- const maxDrawdown=equity.reduce((state,value)=>{
-  const peak=Math.max(state.peak,value)
-  return {peak,drawdown:Math.max(state.drawdown,peak-value)}
- },{peak:0,drawdown:0}).drawdown
+ const chronological=[...closed].sort((a,b)=>Date.parse(a.candle_time)-Date.parse(b.candle_time))
+ const equity=chronological.reduce((values,s)=>[...values,(values.length?values[values.length-1]:0)+Number(s.pnl_points||0)],[])
+ const maxDrawdown=equity.reduce((state,value)=>{const peak=Math.max(state.peak,value);return {peak,drawdown:Math.max(state.drawdown,peak-value)}},{peak:0,drawdown:0}).drawdown
  const chartValues=[0,...equity]
  const minValue=Math.min(...chartValues),maxValue=Math.max(...chartValues)
  const span=Math.max(1,maxValue-minValue)
  const path=chartValues.map((v,i)=>(i?'L':'M')+(i*600/Math.max(1,chartValues.length-1))+' '+(165-((v-minValue)/span)*130)).join(' ')
- const fmt=value=>(value<0?'-$':'$')+Math.abs(value).toFixed(2)
+ const fmt=value=>(value<0?'-':'')+Math.abs(value).toFixed(2)+' pts'
  const assetRows=['XAUUSD','XAGUSD','USOIL'].filter(x=>asset==='All Assets'||asset===x).map(symbol=>{
-  const rows=filtered.filter(s=>s.asset===symbol)
-  const done=rows.filter(s=>s.outcome==='TP HIT'||s.outcome==='SL HIT')
-  const won=done.filter(s=>s.pnl>0).length
-  const pnl=done.reduce((sum,s)=>sum+s.pnl,0)
+  const rows=filtered.filter(s=>s.symbol===symbol)
+  const done=rows.filter(s=>s.outcome==='win'||s.outcome==='loss')
+  const won=done.filter(s=>s.outcome==='win').length
+  const pnl=done.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
   return [symbol,String(rows.length),done.length?((won/done.length)*100).toFixed(1)+'%':'—',fmt(pnl)]
  })
  return <div className="workspace-page">
-  <PageHeading eyebrow="TRADING PERFORMANCE LAB" title="Performance" description="Review signal outcomes, consistency, drawdown and asset-level statistics"/>
-  <div className="performance-toolbar"><div className="segmented-pills">{['24H','7D','30D','90D','ALL'].map(x=><button key={x} className={period===x?'active':''} onClick={()=>setPeriod(x)}>{x}</button>)}</div><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}><option>All Assets</option><option>XAUUSD</option><option>XAGUSD</option><option>USOIL</option></select><span className="muted">Available demo journal rows · {period}</span></div>
-  <Metrics items={[[ 'Win Rate',winRate.toFixed(1)+'%',wins.length+' wins / '+losses.length+' losses',winRate>=50?'green':''],['Profit Factor',profitFactor===null?'—':profitFactor.toFixed(2),'Gross profit ÷ gross loss'],['Net P/L',fmt(net),'Closed sample outcomes',net>=0?'green':'red'],['Max Drawdown',fmt(-maxDrawdown),'From sample closed outcomes'],['Avg R Multiple','N/A','R-multiple data not stored'],['Total Trades',String(filtered.length),closed.length+' closed · '+(filtered.length-closed.length)+' open/expired']]}/>
-  <div className="page-two-col"><Panel title="Equity Curve · Sample Journal" icon={TrendingUp}><div className="performance-chart">{closed.length?<svg viewBox="0 0 620 190" preserveAspectRatio="none"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#20d18d" stopOpacity=".22"/><stop offset="1" stopColor="#20d18d" stopOpacity="0"/></linearGradient></defs><path d={path+' L600 190 L0 190 Z'} fill="url(#equityFill)"/><path d={path} fill="none" stroke="#2cdb98" strokeWidth="3" vectorEffect="non-scaling-stroke"/></svg>:<div className="empty-state"><Activity size={22}/><strong>No closed outcomes for this filter</strong><p>Choose another asset or period.</p></div>}</div><div className="chart-legend"><span>● Cumulative sample P/L</span><span>● Not broker account equity</span></div></Panel><Panel title="Win / Loss Distribution" icon={BarChart3}>{closed.length?<><div className="winloss-bar"><i style={{width:winRate+'%'}}/><i style={{width:(100-winRate)+'%'}}/></div><div className="data-row"><span>Winning outcomes</span><b className="green">{wins.length} · {winRate.toFixed(1)}%</b></div><div className="data-row"><span>Losing outcomes</span><b className="red">{losses.length} · {(100-winRate).toFixed(1)}%</b></div></>:<div className="empty-state"><strong>No closed outcomes</strong><p>Distribution will appear when closed records exist.</p></div>}<div className="data-row"><span>Open / expired records</span><b>{filtered.length-closed.length}</b></div></Panel></div>
-  <div className="page-two-col"><Panel title="Performance by Asset" icon={Activity}><DataTable headers={['Asset','Signals','Win Rate','Net P/L']} rows={assetRows}/></Panel><Panel title="Risk & Consistency" icon={ShieldCheck}><div className="data-row"><span>Average winning outcome</span><b className="green">{wins.length?fmt(grossProfit/wins.length):'—'}</b></div><div className="data-row"><span>Average losing outcome</span><b className="red">{losses.length?fmt(-grossLoss/losses.length):'—'}</b></div><div className="data-row"><span>Largest win</span><b>{wins.length?fmt(Math.max(...wins.map(s=>s.pnl))):'—'}</b></div><div className="data-row"><span>Largest loss</span><b>{losses.length?fmt(Math.min(...losses.map(s=>s.pnl))):'—'}</b></div><div className="data-row"><span>Consecutive wins</span><b>N/A · sequence not tracked</b></div></Panel></div>
-  <Disclaimer>Calculated from seeded demo journal rows only. 24H uses Today records; 7D, 30D, 90D and ALL show all available sample records because older dated history is not stored. Not live strategy or broker performance.</Disclaimer>
+  <PageHeading eyebrow="TRADING PERFORMANCE LAB" title="Performance" description="Measured TP1/SL outcomes from persisted backend signal assessments" tag="LIVE DATABASE"/>
+  <div className="performance-toolbar"><div className="segmented-pills">{['24H','7D','30D','90D','ALL'].map(x=><button key={x} className={period===x?'active':''} onClick={()=>setPeriod(x)}>{x}</button>)}</div><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}><option>All Assets</option><option>XAUUSD</option><option>XAGUSD</option><option>USOIL</option></select><span className="muted">{loading?'Loading backend records…':error?'Backend unavailable':filtered.length+' assessments · '+period}</span></div>
+  {error&&<div className="risk-warning">{error} Check that the FastAPI backend is running.</div>}
+  <Metrics items={[[ 'Win Rate',closed.length?winRate.toFixed(1)+'%':'—',wins.length+' wins / '+losses.length+' losses',winRate>=50&&closed.length?'green':''],['Profit Factor',profitFactor===null?'—':profitFactor.toFixed(2),'Gross profit ÷ gross loss · points'],['Net P/L',fmt(net),'Closed outcomes · price points',net>=0?'green':'red'],['Max Drawdown',fmt(-maxDrawdown),'From measured closed outcomes'],['Avg R Multiple','N/A','R-multiple data not stored'],['Total Assessments',String(filtered.length),closed.length+' closed · '+filtered.filter(s=>s.outcome==='pending').length+' pending']]}/>
+  <div className="page-two-col"><Panel title="Cumulative Outcome Curve · Price Points" icon={TrendingUp}><div className="performance-chart">{closed.length?<svg viewBox="0 0 620 190" preserveAspectRatio="none"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#20d18d" stopOpacity=".22"/><stop offset="1" stopColor="#20d18d" stopOpacity="0"/></linearGradient></defs><path d={path+' L600 190 L0 190 Z'} fill="url(#equityFill)"/><path d={path} fill="none" stroke="#2cdb98" strokeWidth="3" vectorEffect="non-scaling-stroke"/></svg>:<div className="empty-state"><Activity size={22}/><strong>{loading?'Loading outcomes':'No closed outcomes yet'}</strong><p>Curve appears after later completed MT5 candles hit TP1 or SL.</p></div>}</div><div className="chart-legend"><span>● Cumulative measured price points</span><span>● Not broker account equity</span></div></Panel><Panel title="Win / Loss Distribution" icon={BarChart3}>{closed.length?<><div className="winloss-bar"><i style={{width:winRate+'%'}}/><i style={{width:(100-winRate)+'%'}}/></div><div className="data-row"><span>Winning outcomes</span><b className="green">{wins.length} · {winRate.toFixed(1)}%</b></div><div className="data-row"><span>Losing outcomes</span><b className="red">{losses.length} · {(100-winRate).toFixed(1)}%</b></div></>:<div className="empty-state"><strong>No closed outcomes yet</strong><p>Distribution will appear after TP1 or SL is reached.</p></div>}<div className="data-row"><span>Pending setups</span><b>{filtered.filter(s=>s.outcome==='pending').length}</b></div><div className="data-row"><span>No-trade assessments</span><b>{filtered.filter(s=>s.outcome==='no_trade').length}</b></div></Panel></div>
+  <div className="page-two-col"><Panel title="Performance by Asset" icon={Activity}><DataTable headers={['Asset','Assessments','Win Rate','Net P/L']} rows={assetRows}/></Panel><Panel title="Risk & Consistency" icon={ShieldCheck}><div className="data-row"><span>Average winning outcome</span><b className="green">{wins.length?fmt(grossProfit/wins.length):'—'}</b></div><div className="data-row"><span>Average losing outcome</span><b className="red">{losses.length?fmt(-grossLoss/losses.length):'—'}</b></div><div className="data-row"><span>Largest win</span><b>{wins.length?fmt(Math.max(...wins.map(s=>Number(s.pnl_points||0))):'—'}</b></div><div className="data-row"><span>Largest loss</span><b>{losses.length?fmt(Math.min(...losses.map(s=>Number(s.pnl_points||0))):'—'}</b></div><div className="data-row"><span>Consecutive wins</span><b>N/A · sequence not tracked</b></div></Panel></div>
+  <Disclaimer>{error?'Performance data could not be loaded from the backend.':'Metrics use persisted TP1/SL outcomes from the local SQLite database. P/L is price points, not USD/USDT or broker account equity. No sample trades are included.'}</Disclaimer>
  </div>
 }
 function NewsPage() {
