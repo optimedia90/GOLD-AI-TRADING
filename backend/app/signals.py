@@ -382,7 +382,16 @@ def build_confluence_analysis(
         award("premium_discount", "SELL", 1, "Price is in the premium half of the dealing range")
 
     buy_score, sell_score = scores["BUY"], scores["SELL"]
-    if buy_score >= 5 and buy_score - sell_score >= 2:
+    timeframe_conflict = (
+        higher in {"bullish", "bearish"}
+        and lower in {"bullish", "bearish"}
+        and higher != lower
+    )
+    if timeframe_conflict:
+        direction = "WAIT"
+        reasons["BUY"].append("Higher and lower timeframe biases conflict; setup vetoed")
+        reasons["SELL"].append("Higher and lower timeframe biases conflict; setup vetoed")
+    elif buy_score >= 5 and buy_score - sell_score >= 2:
         direction = "BUY"
     elif sell_score >= 5 and sell_score - buy_score >= 2:
         direction = "SELL"
