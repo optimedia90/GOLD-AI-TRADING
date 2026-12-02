@@ -72,7 +72,9 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    refresh(controller.signal)
+    Promise.resolve().then(() => {
+      if (!controller.signal.aborted) refresh(controller.signal)
+    })
     const timer = setInterval(() => refresh(controller.signal), 30000)
     return () => {
       controller.abort()
