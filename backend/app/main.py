@@ -16,7 +16,7 @@ from app.signal_history import init_db, record_signal, resolve_outcomes, list_hi
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
-from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
+from app.backtesting import run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
 def _cors_origins() -> list[str]:
@@ -417,6 +417,50 @@ async def historical_backtest_run(
     return _run_historical_backtest(symbol, normalized, days, spread_price, slippage_price)
 
 
+
+
+@app.get("/api/v1/backtesting/v2", tags=["backtesting"])
+async def historical_backtest_v2(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    days: int = Query(default=730, ge=1, le=730),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+    commission_price: float = Query(default=0.0, ge=0),
+    break_even: bool = Query(default=True),
+    trailing_stop: bool = Query(default=True),
+) -> dict[str, Any]:
+    """Run scaled TP1/TP2/TP3 management simulation; read-only and never places orders."""
+    normalized = timeframe.upper()
+    if normalized not in {"M5", "M15", "H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Backtesting supports M5, M15, H1 and H4.")
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    market_data = get_historical_candles(symbol, normalized, start, end)
+    if market_data.get("status") != "ok":
+        return {
+            "status": market_data.get("status", "unavailable"),
+            "message": market_data.get("message", "Historical MT5 data is unavailable."),
+            "symbol": symbol, "timeframe": normalized, "days_requested": days,
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+    report = run_backtest_v2(
+        market_data["candles"], symbol=symbol, timeframe=normalized,
+        spread_price=spread_price, slippage_price=slippage_price,
+        commission_price=commission_price, enable_break_even=break_even,
+        enable_trailing_stop=trailing_stop,
+    )
+    report["data_source"] = {
+        "provider": market_data["source"], "timezone": market_data["timezone"],
+        "requested_start": market_data["requested_start"],
+        "requested_end": market_data["requested_end"],
+        "first_candle_time": market_data["first_candle_time"],
+        "last_candle_time": market_data["last_candle_time"],
+        "candles_received": market_data["count"],
+        "history_note": "Only history available from the connected broker/MT5 terminal is returned.",
+    }
+    report["days_requested"] = days
+    return report
 
 
 @app.get("/api/v1/backtesting/validation", tags=["backtesting"])
