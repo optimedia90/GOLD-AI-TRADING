@@ -311,6 +311,100 @@ def analyze_multi_timeframe(
     }
 
 
+
+def build_confluence_analysis(
+    multi_timeframe: dict[str, Any],
+    market_structure: dict[str, Any],
+    liquidity: dict[str, Any],
+    order_blocks_fvg: dict[str, Any],
+    premium_discount: dict[str, Any],
+) -> dict[str, Any]:
+    """Score directional agreement across independent technical context.
+
+    This is a transparent checklist score, not a probability or standalone trade signal.
+    Maximum score per direction is 10.
+    """
+    scores = {"BUY": 0, "SELL": 0}
+    reasons: dict[str, list[str]] = {"BUY": [], "SELL": []}
+    contributions: dict[str, dict[str, int]] = {
+        "higher_timeframe": {"BUY": 0, "SELL": 0},
+        "lower_timeframe": {"BUY": 0, "SELL": 0},
+        "market_structure": {"BUY": 0, "SELL": 0},
+        "break_of_structure": {"BUY": 0, "SELL": 0},
+        "liquidity_sweep": {"BUY": 0, "SELL": 0},
+        "order_block_fvg": {"BUY": 0, "SELL": 0},
+        "premium_discount": {"BUY": 0, "SELL": 0},
+    }
+
+    def award(component: str, direction: str, points: int, reason: str) -> None:
+        scores[direction] += points
+        contributions[component][direction] = points
+        reasons[direction].append(reason)
+
+    higher = multi_timeframe.get("higher_timeframe_bias")
+    lower = multi_timeframe.get("lower_timeframe_bias")
+    if higher in {"bullish", "bearish"}:
+        direction = "BUY" if higher == "bullish" else "SELL"
+        award("higher_timeframe", direction, 2, f"H1/H4 bias is {higher}")
+    if lower in {"bullish", "bearish"}:
+        direction = "BUY" if lower == "bullish" else "SELL"
+        award("lower_timeframe", direction, 1, f"M5/M15 bias is {lower}")
+
+    trend = market_structure.get("trend")
+    if trend in {"bullish", "bearish"}:
+        direction = "BUY" if trend == "bullish" else "SELL"
+        award("market_structure", direction, 2, f"Market structure is {trend}")
+
+    event = market_structure.get("choch") or market_structure.get("bos")
+    if isinstance(event, dict) and event.get("direction") in {"bullish", "bearish"}:
+        direction = "BUY" if event["direction"] == "bullish" else "SELL"
+        label = "CHoCH" if market_structure.get("choch") else "BOS"
+        award("break_of_structure", direction, 1, f"{label} confirms {event['direction']} direction")
+
+    sweep = liquidity.get("liquidity_sweep")
+    if isinstance(sweep, dict):
+        if sweep.get("type") == "sell_side":
+            award("liquidity_sweep", "BUY", 2, "Sell-side liquidity sweep confirmed")
+        elif sweep.get("type") == "buy_side":
+            award("liquidity_sweep", "SELL", 2, "Buy-side liquidity sweep confirmed")
+
+    bullish_zones = order_blocks_fvg.get("bullish_order_blocks", []) + order_blocks_fvg.get("bullish_fvgs", [])
+    bearish_zones = order_blocks_fvg.get("bearish_order_blocks", []) + order_blocks_fvg.get("bearish_fvgs", [])
+    if any(isinstance(zone, dict) and not zone.get("mitigated", False) for zone in bullish_zones):
+        award("order_block_fvg", "BUY", 1, "An unmitigated bullish order-block/FVG candidate exists")
+    if any(isinstance(zone, dict) and not zone.get("mitigated", False) for zone in bearish_zones):
+        award("order_block_fvg", "SELL", 1, "An unmitigated bearish order-block/FVG candidate exists")
+
+    zone = premium_discount.get("zone")
+    if zone == "discount":
+        award("premium_discount", "BUY", 1, "Price is in the discount half of the dealing range")
+    elif zone == "premium":
+        award("premium_discount", "SELL", 1, "Price is in the premium half of the dealing range")
+
+    buy_score, sell_score = scores["BUY"], scores["SELL"]
+    if buy_score >= 5 and buy_score - sell_score >= 2:
+        direction = "BUY"
+    elif sell_score >= 5 and sell_score - buy_score >= 2:
+        direction = "SELL"
+    else:
+        direction = "WAIT"
+
+    winning_score = max(buy_score, sell_score)
+    strength = "strong" if winning_score >= 8 else "moderate" if winning_score >= 5 else "weak"
+    return {
+        "status": "ok",
+        "direction": direction,
+        "scores": scores,
+        "max_score": 10,
+        "strength": strength,
+        "contributions": contributions,
+        "reasons": reasons,
+        "conflict": buy_score > 0 and sell_score > 0,
+        "score_type": "weighted technical checklist, not probability or win-rate",
+        "is_standalone_trade_signal": False,
+    }
+
+
 def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
     # MT5 position 0 is the currently-forming candle. Assess the last completed bar.
     if len(candles) < 30:
