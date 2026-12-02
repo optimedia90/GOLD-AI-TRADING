@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Activity, AlertTriangle, ArrowDownRight, Bell, Bot, Brain, CalendarDays, CandlestickChart,
+  Activity, AlertTriangle, ArrowDownRight, BarChart3, Bell, Bot, Brain, CalendarDays, CandlestickChart,
   Clock3, Crosshair, Gauge, Globe2, Home, Layers3,
   LineChart, Menu, MessageSquare, Settings, ShieldCheck, SlidersHorizontal,
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
@@ -25,6 +25,7 @@ const navItems = [
   { label: 'AI Bots Control', icon: Bot },
   { label: 'Signal History', icon: Clock3 },
   { label: 'Performance', icon: Activity },
+  { label: 'Backtesting', icon: BarChart3 },
   { label: 'News & Calendar', icon: CalendarDays },
   { label: 'Risk Management', icon: ShieldCheck },
   { label: 'AI Assistant', icon: MessageSquare },
@@ -244,6 +245,32 @@ function App() {
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null })
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const refreshConnection = async () => {
+      try {
+        const response = await fetch((import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '') + '/api/v1/system/status', {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        if (!response.ok) throw new Error('System status request failed.')
+        const status = await response.json()
+        if (cancelled) return
+        const market = status.market_data || {}
+        setMarketFeed(previous => ({
+          ...previous,
+          status: market.status === 'connected' ? 'connected' : 'offline',
+          source: market.provider || market.server || previous.source,
+        }))
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') setMarketFeed(previous => ({ ...previous, status: 'offline' }))
+      }
+    }
+    refreshConnection()
+    const timer = setInterval(refreshConnection, 15000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [])
+
   const formattedGoldPrice = Number.isFinite(marketFeed.price) ? '$' + marketFeed.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
