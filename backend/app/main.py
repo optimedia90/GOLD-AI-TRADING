@@ -8,6 +8,7 @@ from fastapi import HTTPException, Query
 
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles
 from app.indicators import calculate_indicators
+from app.signals import generate_signal
 
 
 def _cors_origins() -> list[str]:
@@ -110,6 +111,48 @@ async def market_data_indicators(
         "source": market_data.get("source", "MetaTrader 5 terminal"),
         "latest_candle": market_data["candles"][-1],
         "latest": calculated["indicators"][-1] if calculated["indicators"] else None,
+    }
+
+
+
+@app.get("/api/v1/signals/latest", tags=["signals"])
+async def latest_signal(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+) -> dict[str, Any]:
+    """Assess the last completed MT5 candle with transparent rules; never executes trades."""
+    normalized_timeframe = timeframe.upper()
+    if normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+
+    market_data = get_candles(symbol, normalized_timeframe, 200)
+    if market_data.get("status") != "ok":
+        return {
+            "status": "unavailable",
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "source": market_data.get("source"),
+            "message": market_data.get("message", "MT5 market data is unavailable."),
+            "signal": {
+                "status": "no_trade", "direction": "WAIT",
+                "reason": "Live market data is unavailable.",
+                "entry": None, "stop_loss": None, "take_profits": [],
+                "confidence": 0, "risk_reward": None,
+            },
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+
+    signal = generate_signal(market_data["candles"])
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "timeframe": normalized_timeframe,
+        "source": market_data.get("source", "MetaTrader 5 terminal"),
+        "signal": signal,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
 
 
