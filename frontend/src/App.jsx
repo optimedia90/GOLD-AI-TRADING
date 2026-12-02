@@ -42,75 +42,109 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let chart
     let resizeObserver
     let cancelled = false
+    let requestInFlight = false
+    let initialized = false
+    let candleSeries
+    let volumeSeries
+    let ema9Series
+    let ema21Series
+    let lastIndicatorRefresh = 0
     const controller = new AbortController()
+    const toChartTime = value => Math.floor(new Date(value).getTime() / 1000)
+    const candleParams = count => new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: String(count) })
+    const fetchJson = async (url) => {
+      const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || data.message || 'MT5 market-data request failed.')
+      return data
+    }
+    const validRows = items => items.map(item => ({
+      time: toChartTime(item.time), open: Number(item.open), high: Number(item.high),
+      low: Number(item.low), close: Number(item.close),
+    })).filter(item => Number.isFinite(item.time) && [item.open, item.high, item.low, item.close].every(Number.isFinite))
+    const updateIndicators = async () => {
+      const data = await fetchJson(apiBase + '/api/v1/market-data/indicators?' + candleParams('200'))
+      const items = Array.isArray(data.indicators) ? data.indicators : []
+      const ema9 = items.filter(item => Number.isFinite(item.ema_9)).map(item => ({ time: toChartTime(item.time), value: Number(item.ema_9) }))
+      const ema21 = items.filter(item => Number.isFinite(item.ema_21)).map(item => ({ time: toChartTime(item.time), value: Number(item.ema_21) }))
+      if (ema9Series && ema9.length) ema9Series.setData(ema9)
+      if (ema21Series && ema21.length) ema21Series.setData(ema21)
+      lastIndicatorRefresh = Date.now()
+    }
 
     const loadChart = async () => {
+      if (requestInFlight || cancelled) return
+      requestInFlight = true
       try {
-        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: '120' })
-        const indicatorParams = new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: '200' })
-        const [candleResponse, indicatorResponse] = await Promise.all([
-          fetch(apiBase + '/api/v1/market-data/candles?' + params, { signal: controller.signal, headers: { Accept: 'application/json' } }),
-          fetch(apiBase + '/api/v1/market-data/indicators?' + indicatorParams, { signal: controller.signal, headers: { Accept: 'application/json' } }),
-        ])
-        const candleData = await candleResponse.json()
-        const indicatorData = await indicatorResponse.json()
-        if (!candleResponse.ok || candleData.status !== 'ok' || !Array.isArray(candleData.candles) || !candleData.candles.length) {
+        const count = initialized ? 2 : 120
+        const candleData = await fetchJson(apiBase + '/api/v1/market-data/candles?' + candleParams(count))
+        if (candleData.status !== 'ok' || !Array.isArray(candleData.candles) || !candleData.candles.length) {
           throw new Error(candleData.message || 'MT5 candle feed is unavailable.')
         }
         if (cancelled) return
-        const toChartTime = value => Math.floor(new Date(value).getTime() / 1000)
-        const rows = candleData.candles.map(item => ({
-          time: toChartTime(item.time), open: Number(item.open), high: Number(item.high),
-          low: Number(item.low), close: Number(item.close),
-        })).filter(item => Number.isFinite(item.time) && [item.open, item.high, item.low, item.close].every(Number.isFinite))
-        if (!rows.length) throw new Error('MT5 returned candles with invalid time or price data.')
+        const rows = validRows(candleData.candles)
+        if (!rows.length) throw new Error('MT5 returned invalid candle data.')
         const latestCandle = candleData.candles[candleData.candles.length - 1]
+        const latestRow = rows[rows.length - 1]
+        if (!initialized) {
+          chart = createChart(chartRef.current, {
+            width: chartRef.current.clientWidth, height: 340,
+            layout: { background: { color: '#07111d' }, textColor: '#9aa9bb', fontFamily: 'Inter, Segoe UI, sans-serif' },
+            grid: { vertLines: { color: 'rgba(111,139,166,.10)' }, horzLines: { color: 'rgba(111,139,166,.10)' } },
+            rightPriceScale: { borderColor: 'rgba(129,155,180,.18)' },
+            timeScale: { borderColor: 'rgba(129,155,180,.18)' , timeVisible: true },
+            crosshair: { vertLine: { color: '#d5ad50', labelBackgroundColor: '#8a6724' }, horzLine: { color: '#d5ad50', labelBackgroundColor: '#8a6724' } },
+            handleScroll: true, handleScale: true,
+          })
+          candleSeries = chart.addSeries(CandlestickSeries, {
+            upColor: '#19c889', downColor: '#f05e68', borderUpColor: '#19c889',
+            borderDownColor: '#f05e68', wickUpColor: '#19c889', wickDownColor: '#f05e68',
+          })
+          candleSeries.setData(rows)
+          volumeSeries = chart.addSeries(HistogramSeries, {
+            priceFormat: { type: 'volume' }, priceScaleId: '', color: 'rgba(25,200,137,.45)',
+          })
+          volumeSeries.setData(candleData.candles.map((item, index) => ({
+            time: rows[index]?.time, value: Number(item.tick_volume) || 0,
+            color: Number(item.close) >= Number(item.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
+          })).filter(item => item.time !== undefined))
+          ema9Series = chart.addSeries(LineSeries, { color: '#26a7ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
+          ema21Series = chart.addSeries(LineSeries, { color: '#e6b84f', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
+          await updateIndicators()
+          chart.timeScale().fitContent()
+          resizeObserver = new ResizeObserver(() => chart?.applyOptions({ width: chartRef.current?.clientWidth || 700 }))
+          resizeObserver.observe(chartRef.current)
+          initialized = true
+        } else {
+          // Update only the newest bar; keep the chart instance and viewport intact.
+          candleSeries.update(latestRow)
+          volumeSeries.update({
+            time: latestRow.time,
+            value: Number(latestCandle.tick_volume) || 0,
+            color: Number(latestCandle.close) >= Number(latestCandle.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
+          })
+          if (Date.now() - lastIndicatorRefresh >= 15000) {
+            try { await updateIndicators() } catch (error) {
+              if (error.name !== 'AbortError') console.warn('Indicator refresh failed:', error)
+            }
+          }
+        }
         onFeedUpdate({ status: 'connected', price: Number(latestCandle.close), time: latestCandle.time, source: candleData.source || 'MetaTrader 5 terminal' })
-
-        resizeObserver?.disconnect()
-        chart?.remove()
-        chart = createChart(chartRef.current, {
-          width: chartRef.current.clientWidth, height: 340,
-          layout: { background: { color: '#07111d' }, textColor: '#9aa9bb', fontFamily: 'Inter, Segoe UI, sans-serif' },
-          grid: { vertLines: { color: 'rgba(111,139,166,.10)' }, horzLines: { color: 'rgba(111,139,166,.10)' } },
-          rightPriceScale: { borderColor: 'rgba(129,155,180,.18)' },
-          timeScale: { borderColor: 'rgba(129,155,180,.18)', timeVisible: true },
-          crosshair: { vertLine: { color: '#d5ad50', labelBackgroundColor: '#8a6724' }, horzLine: { color: '#d5ad50', labelBackgroundColor: '#8a6724' } },
-          handleScroll: true, handleScale: true,
-        })
-        const candleSeries = chart.addSeries(CandlestickSeries, {
-          upColor: '#19c889', downColor: '#f05e68', borderUpColor: '#19c889',
-          borderDownColor: '#f05e68', wickUpColor: '#19c889', wickDownColor: '#f05e68',
-        })
-        candleSeries.setData(rows)
-        const volume = chart.addSeries(HistogramSeries, {
-          priceFormat: { type: 'volume' }, priceScaleId: '', color: 'rgba(25,200,137,.45)',
-        })
-        volume.setData(candleData.candles.map((item, index) => ({
-          time: rows[index]?.time, value: Number(item.tick_volume) || 0,
-          color: Number(item.close) >= Number(item.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
-        })).filter(item => item.time !== undefined))
-
-        const indicators = Array.isArray(indicatorData.indicators) ? indicatorData.indicators : []
-        const ema9 = indicators.filter(item => Number.isFinite(item.ema_9)).map(item => ({ time: toChartTime(item.time), value: item.ema_9 }))
-        const ema21 = indicators.filter(item => Number.isFinite(item.ema_21)).map(item => ({ time: toChartTime(item.time), value: item.ema_21 }))
-        if (ema9.length) chart.addSeries(LineSeries, { color: '#26a7ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false }).setData(ema9)
-        if (ema21.length) chart.addSeries(LineSeries, { color: '#e6b84f', lineWidth: 2, priceLineVisible: false, lastValueVisible: false }).setData(ema21)
-        chart.timeScale().fitContent()
-        resizeObserver = new ResizeObserver(() => chart?.applyOptions({ width: chartRef.current?.clientWidth || 700 }))
-        resizeObserver.observe(chartRef.current)
+        chartRef.current?.setAttribute('data-feed-status', 'connected')
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
           onFeedUpdate({ status: 'offline', error: error.message })
           chartRef.current?.setAttribute('data-feed-status', 'offline')
           chartRef.current?.setAttribute('aria-label', error.message)
         }
+      } finally {
+        requestInFlight = false
       }
     }
 
     chartRef.current.setAttribute('data-feed-status', 'loading')
     loadChart()
-    const refreshTimer = setInterval(loadChart, 15000)
+    const refreshTimer = setInterval(loadChart, 500)
     return () => {
       cancelled = true
       controller.abort()
