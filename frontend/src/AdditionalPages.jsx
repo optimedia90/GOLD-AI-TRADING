@@ -500,6 +500,8 @@ function BacktestingPage() {
  const [validationDays,setValidationDays]=useState('90')
  const [validation,setValidation]=useState(null)
  const [validationLoading,setValidationLoading]=useState(false)
+ const [costReport,setCostReport]=useState(null)
+ const [costLoading,setCostLoading]=useState(false)
  const runValidation=async()=>{
   setValidationLoading(true);setError('');setValidation(null)
   try {
@@ -511,6 +513,17 @@ function BacktestingPage() {
    setValidation(data)
   } catch(e) { setError(e.message||'Could not validate strategy.') }
   finally { setValidationLoading(false) }
+ }
+ const runCostSensitivity=async()=>{
+  setCostLoading(true);setError('');setCostReport(null)
+  try{
+   const query=new URLSearchParams({symbol,days:String(validationDays)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/cost-sensitivity?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Cost sensitivity test failed.')
+   setCostReport(data)
+  }catch(e){setError(e.message||'Could not run cost sensitivity test.')}
+  finally{setCostLoading(false)}
  }
  const params=()=>new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage)})
  const run=async()=>{
@@ -563,6 +576,10 @@ function BacktestingPage() {
     <div className="backtest-validation-notes">{['M5','M15','H1','H4'].map(tf=>{const item=validation.timeframes?.[tf];return <div key={tf}><strong>{tf}</strong><span>{item?.status==='ok'?('OOS expectancy '+fmt(item.out_of_sample.expectancy_r)+'R · PF '+fmt(item.out_of_sample.profit_factor_r)):item?.message||'No data returned'}</span></div>})}</div>
     <p className="muted-paragraph">Validation is descriptive, not an optimizer. Small out-of-sample samples are flagged and should not be treated as proof of an edge.</p>
    </>}
+  </Panel>
+  <Panel title="M15 Cost Sensitivity · Stress Scenarios" icon={Gauge}>
+   <div className="backtest-validation-controls"><p className="muted-paragraph">Uses the selected validation period. Scenario costs are illustrative XAUUSD price-unit stress tests, not your broker's measured spread.</p><button className="gold-action" onClick={runCostSensitivity} disabled={costLoading}>{costLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {costLoading?'Testing costs…':'Run cost sensitivity'}</button></div>
+   {costReport&&<><p className="muted-paragraph">{costReport.scenario_note} · {costReport.candle_count} M15 candles</p><DataTable headers={['Spread','Slippage','Closed','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)']} rows={costReport.scenarios.map(s=>[fmt(s.spread_price,2),fmt(s.slippage_price,2),s.closed_trades,pct(s.win_rate_percent),fmt(s.net_r)+'R',fmt(s.expectancy_r)+'R',fmt(s.profit_factor_r),fmt(s.max_drawdown_r)+'R'])}/><p className="muted-paragraph">Monthly zero-cost breakdown</p><DataTable headers={['Month','Trades','Wins','Losses','Win rate','Net R','Net points']} rows={costReport.monthly_performance.map(m=>[m.month,m.trades,m.wins,m.losses,pct(m.win_rate_percent),fmt(m.net_r)+'R',fmt(m.net_points)])}/></>}
   </Panel>
   {report&&<>
    <div className="backtest-report-heading"><div><strong>{report.symbol} · {report.timeframe} · {report.days_requested} days</strong><small>{report.data_source?.first_candle_time||'—'} to {report.data_source?.last_candle_time||'—'} · {report.data_source?.candles_received??report.candle_count??0} candles</small></div><button className="signal-export" onClick={exportCsv}><Download size={14}/> Export trade ledger</button></div>
