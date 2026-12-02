@@ -17,6 +17,7 @@ function formatPrice(value) {
 export default function AISignalsPage() {
   const [asset, setAsset] = useState('XAUUSD')
   const [timeframe, setTimeframe] = useState('M15')
+  const [strategyProfile, setStrategyProfile] = useState('balanced')
   const [payload, setPayload] = useState(null)
   const [feedState, setFeedState] = useState('loading')
   const [error, setError] = useState('')
@@ -28,7 +29,7 @@ export default function AISignalsPage() {
 
     const loadSignal = async () => {
       try {
-        const params = new URLSearchParams({ symbol: asset, timeframe })
+        const params = new URLSearchParams({ symbol: asset, timeframe, strategy_profile: strategyProfile })
         const response = await fetch(API_BASE + '/api/v1/signals/latest?' + params, {
           signal: controller.signal,
           headers: { Accept: 'application/json' },
@@ -63,7 +64,7 @@ export default function AISignalsPage() {
       controller.abort()
       clearInterval(timer)
     }
-  }, [asset, timeframe])
+  }, [asset, timeframe, strategyProfile])
 
   const signal = payload?.signal
   const direction = signal?.direction || 'WAIT'
@@ -114,6 +115,7 @@ export default function AISignalsPage() {
     <section className="panel signal-filterbar">
       <div className="signal-assets"><span>ASSET</span><button className={asset === 'XAUUSD' ? 'active' : ''} onClick={() => setAsset('XAUUSD')}>XAUUSD</button></div>
       <label>TIMEFRAME<select value={timeframe} onChange={event => setTimeframe(event.target.value)}>{TIMEFRAMES.map(value => <option key={value}>{value}</option>)}</select></label>
+      <label>STRATEGY PROFILE<select value={strategyProfile} onChange={event => setStrategyProfile(event.target.value)}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select></label>
       <button className="signal-filter-reset" onClick={() => { setAsset('XAUUSD'); setTimeframe('M15') }}><Filter size={14}/> Reset</button>
     </section>
 
@@ -173,6 +175,29 @@ export default function AISignalsPage() {
         <Metric label="News Risk" value={signal?.strategy_context?.news_risk?.risk || 'unknown'} detail="Economic calendar not connected"/>
       </div>
       <p className="signals-note">{signal?.strategy_context?.news_risk?.reason || 'News risk cannot be assessed without an economic calendar feed.'} Session windows use fixed UTC hours and do not adjust for daylight saving. These context fields do not block or change BUY/SELL/WAIT.</p>
+    </section>
+
+    <section className="panel confluence-panel">
+      <div className="panel-heading">
+        <div className="heading-label"><span className="gold-icon"><ShieldCheck size={16}/></span> Configurable Strategy Profile</div>
+        <span className="confluence-mode">ADVISORY CHECKLIST · NO ORDERS</span>
+      </div>
+      {signal?.strategy_profile ? <>
+        <div className="confluence-meta">
+          <span>Profile: <b>{signal.strategy_profile.label}</b></span>
+          <span>Assessment: <b>{(signal.strategy_profile.status || '').replaceAll('_', ' ')}</b></span>
+          <span>Checks passed: <b>{signal.strategy_profile.passed_checks}/{signal.strategy_profile.total_checks}</b></span>
+          <span>News gate: <b>{signal.strategy_profile.news_gate?.status || 'unknown'}</b></span>
+        </div>
+        <div className="confluence-reasons-grid">
+          {signal.strategy_profile.checks.map(check => <div className="confluence-reason-card" key={check.name}>
+            <strong>{check.name.replaceAll('_', ' ')}</strong>
+            <small>{check.passed ? 'PASS' : 'NOT MET'} · Actual: {Array.isArray(check.actual) ? check.actual.join(', ') : (check.actual ?? 'unknown')}</small>
+            <small>Required: {Array.isArray(check.required) ? check.required.join(', ') : check.required}</small>
+          </div>)}
+        </div>
+        <p className="signals-note">{signal.strategy_profile.disclaimer} {signal.strategy_profile.news_gate?.blocks_clearance ? 'News review is still required because no calendar provider is connected.' : ''}</p>
+      </> : <p className="muted">Profile assessment unavailable.</p>}
     </section>
 
     <section className="panel confluence-panel">
