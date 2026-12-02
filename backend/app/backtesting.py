@@ -109,6 +109,22 @@ def run_backtest(
         peak = max(peak, cumulative)
         drawdown = max(drawdown, peak - cumulative)
 
+    monthly: dict[str, dict[str, float | int]] = {}
+    for trade in closed:
+        stamp = trade.get("exit_time") or trade.get("entry_time") or trade.get("signal_time")
+        month = str(stamp)[:7] if stamp else "unknown"
+        bucket = monthly.setdefault(month, {"trades": 0, "wins": 0, "losses": 0, "net_r": 0.0, "net_points": 0.0})
+        bucket["trades"] += 1
+        bucket["wins"] += int(trade["outcome"] == "win")
+        bucket["losses"] += int(trade["outcome"] == "loss")
+        bucket["net_r"] += float(trade["r_multiple"] or 0.0)
+        bucket["net_points"] += float(trade["pnl_points"] or 0.0)
+    monthly_performance = [
+        {**values, "month": month, "net_r": round(float(values["net_r"]), 5), "net_points": round(float(values["net_points"]), 5),
+         "win_rate_percent": round(int(values["wins"]) / int(values["trades"]) * 100, 2) if values["trades"] else None}
+        for month, values in sorted(monthly.items())
+    ]
+
     metrics = {
         "total_signals": len(trades),
         "closed_trades": len(closed),
@@ -130,7 +146,7 @@ def run_backtest(
         "last_candle_time": candles[-1].get("time"),
         "execution_model": "signal on completed candle; next candle open entry; adverse spread/slippage; SL checked before TP",
         "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
-        "trades": trades, "metrics": metrics,
+        "trades": trades, "metrics": metrics, "monthly_performance": monthly_performance,
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_simulation_only"},
     }
 
