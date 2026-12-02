@@ -114,7 +114,7 @@ def resolve_outcomes(symbol: str, timeframe: str, completed_candles: list[dict[s
     conservatively count the stop loss first because intrabar order is unknown.
     """
     resolved = 0
-    with _connect() as connection:
+    with _database() as connection:
         rows = connection.execute("""
             SELECT * FROM signal_history
             WHERE symbol=? AND timeframe=? AND outcome='pending'
@@ -159,7 +159,7 @@ def list_history(symbol: str | None = None, timeframe: str | None = None, limit:
         clauses.append("timeframe=?")
         params.append(timeframe)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    with _connect() as connection:
+    with _database() as connection:
         rows = connection.execute(
             "SELECT * FROM signal_history" + where + " ORDER BY candle_time DESC LIMIT ?",
             (*params, max(1, min(int(limit), 500))),
@@ -181,7 +181,7 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
         clauses.append("timeframe=?")
         params.append(timeframe)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    with _connect() as connection:
+    with _database() as connection:
         row = connection.execute("""
             SELECT
                 COUNT(*) AS total,
