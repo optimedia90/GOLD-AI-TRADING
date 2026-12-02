@@ -466,3 +466,29 @@ def test_market_data_tick_endpoint_rejects_invalid_symbol():
 
     assert response.status_code == 422
 
+
+
+
+def test_symbol_specification_endpoint_returns_broker_contract_values(monkeypatch):
+    import app.main as main
+
+    expected = {
+        "status": "ok", "symbol": "XAUUSD", "point": 0.01,
+        "trade_tick_size": 0.01, "trade_tick_value": 1.0,
+        "value_per_point_per_lot": 1.0, "volume_min": 0.01,
+        "volume_max": 100.0, "volume_step": 0.01, "currency_profit": "USD",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    }
+    monkeypatch.setattr(main, "get_symbol_specification", lambda symbol: {**expected, "symbol": symbol})
+    response = client.get("/api/v1/market-data/symbol-specification?symbol=XAUUSD")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["value_per_point_per_lot"] == 1.0
+    assert payload["volume_step"] == 0.01
+    assert payload["currency_profit"] == "USD"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_symbol_specification_endpoint_rejects_invalid_symbol():
+    response = client.get("/api/v1/market-data/symbol-specification?symbol=!!")
+    assert response.status_code == 422
