@@ -101,6 +101,36 @@ def test_market_structure_flags_bullish_break_of_structure():
     assert result["bos"] == {"direction": "bullish", "level": 107.0}
 
 
+def test_bos_validation_marks_single_close_as_weak():
+    from app.signals import detect_market_structure
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 106.0, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+        last_close=108.0,
+    )
+    result = detect_market_structure(candles)
+
+    assert result["bos_validation"]["status"] == "weak"
+    assert result["bos_validation"]["confirmation_closes"] == 1
+
+
+def test_bos_validation_requires_two_closes_and_strong_close_location():
+    from app.signals import detect_market_structure
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 106.0, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+        last_close=108.0,
+    )
+    candles[-2].update({"open": 107.2, "high": 108.5, "low": 107.1, "close": 108.0})
+    candles[-1].update({"open": 107.3, "high": 108.6, "low": 107.2, "close": 108.4})
+    result = detect_market_structure(candles)
+
+    assert result["bos_validation"]["status"] == "confirmed"
+    assert result["bos_validation"]["confirmation_closes"] == 2
+
+
 def test_market_structure_requires_enough_candles():
     from app.signals import detect_market_structure
 
