@@ -378,7 +378,9 @@ function RiskPage() {
  const validDaily=Number.isFinite(dailyLimit)&&dailyLimit>0&&dailyLimit<=100
  const validPositions=Number.isInteger(maxPositions)&&maxPositions>=1&&maxPositions<=20
  const riskCash=validBalance&&validRisk?balance*riskPct/100:0
- const perLotRisk=validStop&&validPointValue?stopDistance*pointValue:0
+ const pointSize=Number(symbolSpec?.point)||1
+ const stopPoints=symbolSpec?stopDistance/pointSize:stopDistance
+ const perLotRisk=validStop&&validPointValue?stopPoints*pointValue:0
  const lots=perLotRisk>0?riskCash/perLotRisk:0
  const volumeStep=Number(symbolSpec?.volume_step)||0
  const volumeMin=Number(symbolSpec?.volume_min)||0
@@ -399,7 +401,7 @@ function RiskPage() {
    <label className="field-label">Account balance<input type="number" min="0.01" step="any" value={inputs.balance} onChange={e=>update('balance',e.target.value)}/></label>
    <label className="field-label">Account currency<select value={inputs.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label>
    <label className="field-label">Risk per trade (%)<input type="number" min="0.01" max="100" step=".1" value={inputs.risk} onChange={e=>update('risk',e.target.value)}/></label>
-   <label className="field-label">Stop distance (points)<input type="number" min="0.01" step="any" value={inputs.stop} onChange={e=>update('stop',e.target.value)}/></label>
+   <label className="field-label">Stop distance (price units)<input type="number" min="0.01" step="any" value={inputs.stop} onChange={e=>update('stop',e.target.value)}/></label>
    <label className="field-label">Value per point per lot<input type="number" min="0.000001" step="any" value={inputs.tickValue} onChange={e=>update('tickValue',e.target.value)}/></label>
   </div>
   <div className="backtest-validation-controls"><button className="gold-action" onClick={loadSymbolSpec} disabled={specLoading}>{specLoading?<RefreshCw size={14} className="spin"/>:<RefreshCw size={14}/>} {specLoading?'Reading MT5 specs…':'Load XAUUSD contract specs from MT5'}</button>{symbolSpec&&<span className="muted">MT5 specs loaded · {symbolSpec.currency_profit||'profit currency'} · volume step {symbolSpec.volume_step}</span>}</div>
@@ -409,7 +411,7 @@ function RiskPage() {
   <div className="risk-result"><span>Maximum planned loss</span><strong>{validBalance&&validRisk?fmt(riskCash):'—'}</strong></div>
   <div className="risk-result"><span>Indicative lot size (unrounded)</span><strong>{validBalance&&validRisk&&validStop&&validPointValue?lots.toFixed(4):'—'}</strong></div>
   {symbolSpec&&<><div className="risk-result"><span>Broker-step lot size (rounded down)</span><strong>{brokerLotValid?brokerLots.toFixed(lotDigits)+' lots':'Below broker minimum / invalid'}</strong></div><div className="risk-result"><span>Estimated risk at broker-step size</span><strong>{brokerLotValid?fmt(estimatedRoundedRisk):'—'}</strong></div></>}
-  <p className="muted-paragraph">Formula: risk budget ÷ (stop distance in broker points × value per point per lot). When MT5 specifications are loaded, the calculator rounds volume down to the broker step so planned risk is not increased by rounding. Check that account currency matches the broker's profit-currency conversion; the calculator does not fetch your account balance or convert currencies.</p>
+  <p className="muted-paragraph">Formula: risk budget ÷ ((stop distance in price units ÷ MT5 point size) × value per point per lot). When MT5 specifications are loaded, the calculator rounds volume down to the broker step so planned risk is not increased by rounding. Check that account currency matches the broker's profit-currency conversion; the calculator does not fetch your account balance or convert currencies.</p>
   <button className="gold-action" onClick={saveInputs}><CheckCircle2 size={14}/> Save calculator inputs</button>{saved&&<span className="save-confirm">Inputs saved in this browser on this device.</span>}
   </Panel>
    <Panel title="Account Protection Rules" icon={ShieldCheck}>
