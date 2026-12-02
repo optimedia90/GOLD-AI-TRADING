@@ -181,6 +181,34 @@ export default function AISignalsPage() {
 
     <section className="panel confluence-panel">
       <div className="panel-heading">
+        <div className="heading-label"><span className="gold-icon"><Gauge size={16}/></span> Order Blocks & Fair Value Gaps</div>
+        <span className="confluence-mode">ZONE MONITOR · COMPLETED CANDLES</span>
+      </div>
+      {signal?.order_blocks_fvg ? <>
+        <div className="signal-kpi-grid">
+          <Metric label="Bullish OB" value={signal.order_blocks_fvg.bullish_order_blocks?.filter(zone => !zone.invalidated && !zone.mitigated).length ?? 0} detail="Active unfilled candidates"/>
+          <Metric label="Bearish OB" value={signal.order_blocks_fvg.bearish_order_blocks?.filter(zone => !zone.invalidated && !zone.mitigated).length ?? 0} detail="Active unfilled candidates"/>
+          <Metric label="Bullish FVG" value={signal.order_blocks_fvg.bullish_fvgs?.filter(zone => !zone.invalidated && !zone.mitigated).length ?? 0} detail="Active unfilled gaps"/>
+          <Metric label="Bearish FVG" value={signal.order_blocks_fvg.bearish_fvgs?.filter(zone => !zone.invalidated && !zone.mitigated).length ?? 0} detail="Active unfilled gaps"/>
+        </div>
+        <div className="confluence-reasons-grid">
+          {[
+            ...((signal.order_blocks_fvg.bullish_order_blocks || []).map(zone => ({...zone, kind: 'Bullish OB'}))),
+            ...((signal.order_blocks_fvg.bearish_order_blocks || []).map(zone => ({...zone, kind: 'Bearish OB'}))),
+            ...((signal.order_blocks_fvg.bullish_fvgs || []).map(zone => ({...zone, kind: 'Bullish FVG'}))),
+            ...((signal.order_blocks_fvg.bearish_fvgs || []).map(zone => ({...zone, kind: 'Bearish FVG'}))),
+          ].slice(-8).map((zone, index) => <div className="confluence-reason-card" key={zone.kind + zone.index + index}>
+            <strong>{zone.kind} · {formatPrice(zone.low)}–{formatPrice(zone.high)}</strong>
+            <small>{zone.invalidated ? 'INVALIDATED' : zone.mitigated ? 'FULLY MITIGATED' : zone.partially_mitigated ? 'PARTIAL RETEST' : 'FRESH / UNRETESTED'}</small>
+            <small>Mitigation: {zone.mitigation_percent ?? 0}% · Age: {zone.age_bars ?? 0} bars</small>
+          </div>)}
+        </div>
+        <p className="signals-note">OB displacement is ATR-checked when sufficient history exists. Zone status is based only on candles after creation; candidate zones are not proof of institutional activity.</p>
+      </> : <p className="muted">OB/FVG zone details unavailable.</p>}
+    </section>
+
+    <section className="panel confluence-panel">
+      <div className="panel-heading">
         <div className="heading-label"><span className="gold-icon"><ShieldCheck size={16}/></span> Configurable Strategy Profile</div>
         <span className="confluence-mode">ADVISORY CHECKLIST · NO ORDERS</span>
       </div>
