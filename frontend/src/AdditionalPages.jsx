@@ -65,6 +65,8 @@ function LiveChartPage({timeframe,setTimeframe}) {
  const [indicators,setIndicators]=useState({ema:false,volume:true,rsi:false,bb:false})
  const [showSettings,setShowSettings]=useState(false)
  const [candles,setCandles]=useState([])
+ const [indicatorRows,setIndicatorRows]=useState([])
+ const [indicatorStatus,setIndicatorStatus]=useState('loading')
  const [feedStatus,setFeedStatus]=useState('loading')
  const [feedMessage,setFeedMessage]=useState('Connecting to local MT5 bridge…')
  const [lastUpdated,setLastUpdated]=useState(null)
@@ -77,17 +79,30 @@ function LiveChartPage({timeframe,setTimeframe}) {
    setFeedMessage('Reading candles from MetaTrader 5…')
    try{
     const params=new URLSearchParams({symbol:asset,timeframe,count:'60'})
-    const response=await fetch(apiBase+'/api/v1/market-data/candles?'+params.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
+    const [response,indicatorResponse]=await Promise.all([
+     fetch(apiBase+'/api/v1/market-data/candles?'+params.toString(),{signal:controller.signal,headers:{Accept:'application/json'}}),
+     fetch(apiBase+'/api/v1/market-data/indicators?'+params.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
+    ])
     const data=await response.json()
+    const indicatorData=await indicatorResponse.json()
     if(!response.ok) throw new Error(data.detail||'Market data request failed (HTTP '+response.status+').')
     if(data.status!=='ok'||!Array.isArray(data.candles)||!data.candles.length) throw new Error(data.message||'No candles returned by MT5.')
     setCandles(data.candles)
+    if(indicatorResponse.ok&&Array.isArray(indicatorData.indicators)){
+     setIndicatorRows(indicatorData.indicators)
+     setIndicatorStatus(indicatorData.status||'insufficient_data')
+    }else{
+     setIndicatorRows([])
+     setIndicatorStatus('unavailable')
+    }
     setFeedStatus('live')
     setFeedMessage('Live historical candles from '+(data.source||'MetaTrader 5 terminal'))
     setLastUpdated(new Date().toLocaleTimeString())
    }catch(error){
     if(error.name!=='AbortError'){
      setCandles([])
+     setIndicatorRows([])
+     setIndicatorStatus('unavailable')
      setFeedStatus('offline')
      setFeedMessage(error.message||'Could not read MT5 candles.')
     }
@@ -102,6 +117,8 @@ function LiveChartPage({timeframe,setTimeframe}) {
  const min=values.length?Math.min(...values.map(x=>x.low)):0
  const range=Math.max(max-min,0.00001)
  const latest=values[values.length-1]
+ const latestIndicators=indicatorRows[indicatorRows.length-1]
+ const indicatorPath=key=>indicatorRows.map((row,index)=>({value:row[key],index})).filter(point=>Number.isFinite(point.value)&&values[point.index]).map(point=>{const step=840/Math.max(values.length,1);return (30+point.index*step+step/2)+','+(300-(point.value-min)/range*260)}).join(' ')
  const y=v=>300-(v-min)/range*260
  const price=v=>Number(v).toFixed(2)
  return <div className="workspace-page live-chart-page">
@@ -110,9 +127,10 @@ function LiveChartPage({timeframe,setTimeframe}) {
   <Panel title="Advanced Chart Workspace" icon={LineChart} action={<button className="signal-filter-reset" onClick={()=>setShowSettings(v=>!v)}><SlidersHorizontal size={14}/> Chart settings</button>}>
    <div className="chart-page-toolbar"><div className="signal-assets"><span>SYMBOL</span>{['XAUUSD','XAGUSD','USOIL'].map(x=><button key={x} className={asset===x?'active':''} onClick={()=>setAsset(x)}>{x}</button>)}</div><div className="timeframes">{MT5_SUPPORTED_TIMEFRAMES.map(t=><button key={t} className={timeframe===t?'selected':''} onClick={()=>setTimeframe(t)}>{t}</button>)}</div><span className="feed-state"><i/> {feedStatus==='live'?'MT5 LIVE':feedStatus==='loading'?'CONNECTING':'MT5 OFFLINE'}</span></div>
    <div className="chart-caption"><strong>{asset} · {timeframe} · {feedStatus==='live'?'LIVE MT5':'NO LIVE FEED'}</strong><span>{feedMessage}{lastUpdated?' · Updated '+lastUpdated:''}</span></div>
-   <div className="chart-placeholder"><div className="chart-y-axis">{values.length? <><span>{price(max)}</span><span>{price((max+min)/2)}</span><span>{price(min)}</span></>:<span>Waiting for MT5 data</span>}</div><svg viewBox="0 0 900 330" preserveAspectRatio="none" role="img" aria-label={feedStatus==='live'?'Live MetaTrader 5 candlestick chart':'No live market data available'}><defs><pattern id="chartGridLive" width="90" height="55" patternUnits="userSpaceOnUse"><path d="M 90 0 L 0 0 0 55" fill="none" stroke="rgba(128,153,178,.17)" strokeWidth="1"/></pattern></defs><rect width="900" height="330" fill="url(#chartGridLive)"/>{values.map((c,i)=>{const step=840/Math.max(values.length,1);const x=30+i*step;const up=c.close>=c.open;return <g key={c.time} stroke={up?'#20ce8a':'#f16d76'}><line x1={x+step/2} x2={x+step/2} y1={y(c.high)} y2={y(c.low)} strokeWidth="1.5"/><rect x={x+step*.2} y={Math.min(y(c.open),y(c.close))} width={Math.max(3,step*.6)} height={Math.max(2,Math.abs(y(c.open)-y(c.close)))} fill={up?'#20ce8a':'#f16d76'} opacity=".9"/></g>})}</svg><div className="chart-x-axis">{values.length? [values[0],values[Math.floor(values.length*.25)],values[Math.floor(values.length*.5)],values[Math.floor(values.length*.75)],values[values.length-1]].filter(Boolean).map((c,i)=><span key={c.time+'-'+i}>{new Date(c.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>):<span>Chart will appear when MT5 data is available</span>}</div></div>
+   <div className="chart-placeholder"><div className="chart-y-axis">{values.length? <><span>{price(max)}</span><span>{price((max+min)/2)}</span><span>{price(min)}</span></>:<span>Waiting for MT5 data</span>}</div><svg viewBox="0 0 900 330" preserveAspectRatio="none" role="img" aria-label={feedStatus==='live'?'Live MetaTrader 5 candlestick chart':'No live market data available'}><defs><pattern id="chartGridLive" width="90" height="55" patternUnits="userSpaceOnUse"><path d="M 90 0 L 0 0 0 55" fill="none" stroke="rgba(128,153,178,.17)" strokeWidth="1"/></pattern></defs><rect width="900" height="330" fill="url(#chartGridLive)"/>{values.map((c,i)=>{const step=840/Math.max(values.length,1);const x=30+i*step;const up=c.close>=c.open;return <g key={c.time} stroke={up?'#20ce8a':'#f16d76'}><line x1={x+step/2} x2={x+step/2} y1={y(c.high)} y2={y(c.low)} strokeWidth="1.5"/><rect x={x+step*.2} y={Math.min(y(c.open),y(c.close))} width={Math.max(3,step*.6)} height={Math.max(2,Math.abs(y(c.open)-y(c.close)))} fill={up?'#20ce8a':'#f16d76'} opacity=".9"/></g>})}{indicators.ema&&<><polyline points={indicatorPath('ema_9')} fill="none" stroke="#f3c969" strokeWidth="2"/><polyline points={indicatorPath('ema_21')} fill="none" stroke="#61b9ff" strokeWidth="2"/></>}{indicators.bb&&<><polyline points={indicatorPath('bb_upper')} fill="none" stroke="#ad8bdb" strokeWidth="1.3" strokeDasharray="4 3"/><polyline points={indicatorPath('bb_middle')} fill="none" stroke="#ad8bdb" strokeWidth="1" opacity=".65"/><polyline points={indicatorPath('bb_lower')} fill="none" stroke="#ad8bdb" strokeWidth="1.3" strokeDasharray="4 3"/></>}</svg><div className="chart-x-axis">{values.length? [values[0],values[Math.floor(values.length*.25)],values[Math.floor(values.length*.5)],values[Math.floor(values.length*.75)],values[values.length-1]].filter(Boolean).map((c,i)=><span key={c.time+'-'+i}>{new Date(c.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>):<span>Chart will appear when MT5 data is available</span>}</div></div>
    {indicators.volume&&values.length>0&&<div className="volume-bars"><span>TICK VOLUME · MT5</span>{values.slice(-40).map(c=><i key={c.time} style={{height:(12+Math.min(58,c.tick_volume/Math.max(...values.slice(-40).map(x=>x.tick_volume),1)*58))+'px',background:c.close>=c.open?'#20b982':'#b75c65'}}/>)}</div>}
-   {indicators.rsi&&<div className="chart-indicator-row"><span>RSI (14)</span><b>Not calculated yet</b><div><i/></div><small>Indicator calculation will be added in the analysis engine</small></div>}
+   {indicators.rsi&&<div className="chart-indicator-row"><span>RSI (14)</span><b>{Number.isFinite(latestIndicators?.rsi_14)?latestIndicators.rsi_14.toFixed(2):'Warming up / unavailable'}</b><div><i style={{width:(Number.isFinite(latestIndicators?.rsi_14)?latestIndicators.rsi_14:0)+'%'}}/></div><small>{indicatorStatus==='ok'?'Calculated from MT5 candles · Wilder RSI':'Waiting for sufficient MT5 history'}</small></div>}
+   {(indicators.ema||indicators.bb)&&<div className="chart-indicator-row"><span>Latest technical values</span><b>{indicatorStatus==='ok'?'MT5 calculated':'Indicators warming up'}</b><small>EMA 9: {Number.isFinite(latestIndicators?.ema_9)?price(latestIndicators.ema_9):'—'} · EMA 21: {Number.isFinite(latestIndicators?.ema_21)?price(latestIndicators.ema_21):'—'}</small><small>ATR 14: {Number.isFinite(latestIndicators?.atr_14)?price(latestIndicators.atr_14):'—'} · BB upper/lower: {Number.isFinite(latestIndicators?.bb_upper)?price(latestIndicators.bb_upper)+' / '+price(latestIndicators.bb_lower):'—'}</small></div>}
    {showSettings&&<div className="chart-settings-grid">{Object.entries({ema:'EMA 9 / EMA 21',volume:'Tick Volume',rsi:'RSI (14)',bb:'Bollinger Bands'}).map(([key,label])=><div className="setting-row" key={key}><strong>{label}</strong><Switch label={label} value={indicators[key]} onChange={v=>setIndicators(old=>({...old,[key]:v}))}/></div>)}</div>}
   </Panel>
   <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='live'?'MetaTrader 5':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='live'?'Connected':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 15 seconds</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
