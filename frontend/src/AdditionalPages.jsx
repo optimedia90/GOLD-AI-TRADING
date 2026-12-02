@@ -545,7 +545,7 @@ function BacktestingPage() {
     ['Closed trades',metrics.closed_trades??report.closed_trades??'—','Completed TP1 / SL outcomes'],
     ['Open trades',metrics.open_trades??report.open_trades??'—','Still open at end of data'],
     ['Win rate',pct(metrics.win_rate_percent??report.win_rate_percent),'Closed trades only','green'],
-    ['Net P/L',fmt(metrics.net_pnl_points??report.net_pnl_points)+' pts','Price points, not account currency'],
+    ['Net P/L',fmt(metrics.net_points??report.net_points)+' pts','Price points, not account currency'],
     ['Net R',fmt(metrics.net_r??report.net_r)+'R','Sum of trade R multiples'],
     ['Profit factor (R)',fmt(metrics.profit_factor_r??report.profit_factor_r),'Gross wins ÷ gross losses'],
     ['Max drawdown (R)',fmt(metrics.max_drawdown_r??report.max_drawdown_r)+'R','Peak-to-trough R decline']
