@@ -6,10 +6,11 @@ This is the first backend foundation for the Gold AI Trading workspace.
 
 - FastAPI application with a liveness endpoint.
 - Explicit system integration status.
+- Read-only MetaTrader 5 connection status and historical candle endpoint.
 - Local frontend CORS allowlist.
 - Broker execution remains disabled. No trading or broker credentials are accepted.
 
-The API does **not** provide live prices, signals, account balances, news, AI analysis, or database persistence yet. The status endpoint reports these integrations as disconnected until they are genuinely implemented and tested.
+The API can read historical candles only when the Windows machine has the MetaTrader 5 desktop terminal installed, signed in to the broker, and the `MetaTrader5` Python package installed in the backend virtual environment. It does not provide generated signals, account balances, news, AI analysis, or database persistence yet. The status endpoint reports these integrations as disconnected until they are genuinely implemented and tested.
 
 ## Run locally (Windows PowerShell)
 
@@ -37,6 +38,21 @@ If PowerShell blocks virtual-environment activation, run the server with:
 - API docs: http://127.0.0.1:8000/docs
 
 Expected: API online; market data, database, AI inference and news disconnected; broker execution disabled.
+
+## Read-only MT5 market data
+
+Keep the Vantage MT5 desktop terminal open and signed in. Install dependencies after pulling the latest changes:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+Endpoints:
+
+- `GET /api/v1/system/status` — reports the current terminal connection state.
+- `GET /api/v1/market-data/candles?symbol=XAUUSD&timeframe=M15&count=100` — reads up to 500 historical candles. Supported timeframes: M1, M5, M15, H1, H4.
+
+If the broker uses a symbol suffix (for example, `XAUUSD.` or `XAUUSDm`), use the exact symbol shown in MT5 Market Watch. The API does not log in with credentials or submit orders.
 
 ## Safety boundary
 
