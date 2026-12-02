@@ -1,0 +1,127 @@
+"""Deterministic historical simulator for the existing rule-based signal engine.
+
+Uses completed candles only, enters at the next candle open, and resolves a
+same-candle TP/SL collision conservatively as a stop loss. No broker orders.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.signals import generate_signal
+
+
+def run_backtest(
+    candles: list[dict[str, Any]],
+    symbol: str = "XAUUSD",
+    timeframe: str = "M15",
+    spread_price: float = 0.0,
+    slippage_price: float = 0.0,
+) -> dict[str, Any]:
+    if spread_price < 0 or slippage_price < 0:
+        raise ValueError("spread_price and slippage_price cannot be negative")
+    if len(candles) < 32:
+        return {
+            "status": "insufficient_data", "symbol": symbol, "timeframe": timeframe,
+            "candles": len(candles), "trades": [], "metrics": {},
+            "message": "At least 32 candles are required.",
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+
+    trades: list[dict[str, Any]] = []
+    next_available_index = 0
+    for signal_index in range(29, len(candles) - 1):
+        if signal_index < next_available_index:
+            continue
+
+        # The final element is treated as the forming candle by generate_signal.
+        # Thus the signal can see data only through signal_index.
+        signal = generate_signal(candles[:signal_index + 2])
+        direction = signal.get("direction")
+        if direction not in {"BUY", "SELL"}:
+            continue
+
+        signal_close = float(candles[signal_index]["close"])
+        raw_entry = float(candles[signal_index + 1]["open"])
+        adverse_cost = spread_price / 2.0 + slippage_price
+        entry = raw_entry + adverse_cost if direction == "BUY" else raw_entry - adverse_cost
+        original_sl = float(signal["stop_loss"])
+        original_tp = float(signal["take_profits"][0]["price"])
+        risk = abs(signal_close - original_sl)
+        reward = abs(original_tp - signal_close)
+        if risk <= 0 or reward <= 0:
+            continue
+
+        sign = 1.0 if direction == "BUY" else -1.0
+        stop_loss = entry - sign * risk
+        take_profit = entry + sign * reward
+        exit_price = None
+        exit_time = None
+        outcome = "open"
+        exit_index = len(candles) - 1
+
+        for index in range(signal_index + 1, len(candles)):
+            candle = candles[index]
+            high, low = float(candle["high"]), float(candle["low"])
+            if direction == "BUY":
+                hit_sl, hit_tp = low <= stop_loss, high >= take_profit
+            else:
+                hit_sl, hit_tp = high >= stop_loss, low <= take_profit
+
+            if hit_sl:
+                outcome, exit_price, exit_index = "loss", stop_loss, index
+                exit_time = candle.get("time")
+                break
+            if hit_tp:
+                outcome, exit_price, exit_index = "win", take_profit, index
+                exit_time = candle.get("time")
+                break
+
+        pnl = (exit_price - entry) * sign if exit_price is not None else None
+        r_multiple = pnl / risk if pnl is not None else None
+        trades.append({
+            "symbol": symbol, "timeframe": timeframe, "direction": direction,
+            "signal_time": signal.get("candle_time"), "entry_time": candles[signal_index + 1].get("time"),
+            "exit_time": exit_time, "entry": round(entry, 5),
+            "stop_loss": round(stop_loss, 5), "take_profit": round(take_profit, 5),
+            "exit_price": round(exit_price, 5) if exit_price is not None else None,
+            "outcome": outcome, "pnl_points": round(pnl, 5) if pnl is not None else None,
+            "risk_points": round(risk, 5), "r_multiple": round(r_multiple, 5) if r_multiple is not None else None,
+            "spread_price": spread_price, "slippage_price": slippage_price,
+        })
+        next_available_index = exit_index + 1
+
+    closed = [trade for trade in trades if trade["outcome"] in {"win", "loss"}]
+    r_values = [float(trade["r_multiple"]) for trade in closed]
+    wins = sum(value > 0 for value in r_values)
+    gross_profit = sum(value for value in r_values if value > 0)
+    gross_loss = abs(sum(value for value in r_values if value < 0))
+    cumulative = peak = drawdown = 0.0
+    for value in r_values:
+        cumulative += value
+        peak = max(peak, cumulative)
+        drawdown = max(drawdown, peak - cumulative)
+
+    metrics = {
+        "total_signals": len(trades),
+        "closed_trades": len(closed),
+        "open_trades": sum(trade["outcome"] == "open" for trade in trades),
+        "wins": wins,
+        "losses": len(closed) - wins,
+        "win_rate_percent": round(wins / len(closed) * 100, 2) if closed else None,
+        "net_points": round(sum(float(t["pnl_points"]) for t in closed), 5),
+        "net_r": round(sum(r_values), 5),
+        "expectancy_r": round(sum(r_values) / len(r_values), 5) if r_values else None,
+        "profit_factor_r": round(gross_profit / gross_loss, 5) if gross_loss else (None if not gross_profit else "infinite"),
+        "max_drawdown_r": round(drawdown, 5),
+        "metrics_basis": "closed simulated trades; TP1 target; one position at a time",
+    }
+    return {
+        "status": "ok", "symbol": symbol, "timeframe": timeframe,
+        "candle_count": len(candles),
+        "first_candle_time": candles[0].get("time"),
+        "last_candle_time": candles[-1].get("time"),
+        "execution_model": "signal on completed candle; next candle open entry; adverse spread/slippage; SL checked before TP",
+        "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
+        "trades": trades, "metrics": metrics,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_simulation_only"},
+    }
