@@ -264,9 +264,25 @@ function HistoryPage() {
  const averageSetupQuality=ratedItems.length? ratedItems.reduce((sum,s)=>sum+s.setup_quality,0)/ratedItems.length:null
  const exportRows=[['ID','Candle time','Symbol','Timeframe','Direction','Entry','Stop loss','TP1','Outcome','P/L points','Checklist score','Setup quality','Journal notes','Entry review','Exit review'],...filtered.map(s=>[s.id,s.candle_time,s.symbol,s.timeframe,s.direction,s.entry??'',s.stop_loss??'',s.take_profit_1??'',s.outcome,s.pnl_points??'',s.confidence??'',s.setup_quality??'',s.journal_notes||'',s.entry_review||'',s.exit_review||''])]
  const journalExportRows=[['Signal ID','Candle time','Symbol','Timeframe','Direction','Outcome','Setup quality','Journal notes','Entry review','Exit review'],...filtered.filter(s=>s.journal_notes||s.entry_review||s.exit_review||s.setup_quality!=null).map(s=>[s.id,s.candle_time,s.symbol,s.timeframe,s.direction,s.outcome,s.setup_quality??'',s.journal_notes||'',s.entry_review||'',s.exit_review||''])]
+ const qualityRows=[1,2,3,4,5].map(rating=>{
+  const group=ratedItems.filter(s=>s.setup_quality===rating)
+  const done=group.filter(s=>s.outcome==='win'||s.outcome==='loss')
+  const won=done.filter(s=>s.outcome==='win').length
+  const netPoints=done.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
+  const rs=done.map(s=>{const risk=Math.abs(Number(s.entry)-Number(s.stop_loss));return risk>0?Number(s.pnl_points)/risk:null}).filter(value=>value!==null&&Number.isFinite(value))
+  return [rating+'/5',String(group.length),String(done.length),done.length?(won/done.length*100).toFixed(1)+'%':'—',fmt(netPoints),rs.length?(rs.reduce((sum,value)=>sum+value,0)).toFixed(2)+'R':'—']
+ })
+ const bestQuality=[...qualityRows].filter(row=>Number(row[2])>0).sort((a,b)=>Number(b[3].replace('%','')||0)-Number(a[3].replace('%','')||0))
+ const qualityBest=bestQuality.length?bestQuality[0][0]:'—'
  return <div className="workspace-page">
   <PageHeading eyebrow="SIGNAL AUDIT TRAIL" title="Signal History" description="Persisted rule-based assessments and TP1/SL outcomes from the backend" tag="LIVE DATABASE"/>
   <Metrics items={[[ 'Filtered Assessments',String(filtered.length),'Matching saved records'],['TP1 Wins',String(wins),'Resolved outcomes'],['SL Losses',String(losses),'Resolved outcomes'],['Pending Setups',String(filtered.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL'],['Rated Setups',String(ratedItems.length),'Journal quality ratings'],['Average Setup Quality',averageSetupQuality===null?'—':averageSetupQuality.toFixed(2)+'/5','Rated signals only']]}/>
+  <Panel title="Setup Quality Analysis" icon={BarChart3}>
+   <p className="muted-paragraph">Compares manually rated setups with their recorded TP1/SL outcomes. Descriptive only; small samples can be misleading.</p>
+   <div className="data-row"><span>Highest win-rate rating (closed outcomes)</span><b>{qualityBest}</b></div>
+   <DataTable headers={['Rating','Rated','Closed','Win Rate','Net P/L','Net R']} rows={qualityRows}/>
+   {ratedItems.length===0&&<div className="empty-state">Rate setups in the journal editor to build this analysis.</div>}
+  </Panel>
   <section className="panel page-panel">
    <div className="history-filters">
     <label><span>PERIOD</span><select className="dark-select" value={period} onChange={e=>setPeriod(e.target.value)}>{['24H','7D','30D','90D','ALL'].map(x=><option key={x}>{x}</option>)}</select></label>
