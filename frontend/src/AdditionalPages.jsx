@@ -187,6 +187,13 @@ function HistoryPage() {
  const [q,setQ]=useState('')
  const [now,setNow]=useState(0)
  const [selected,setSelected]=useState(null)
+ const [journalNotes,setJournalNotes]=useState('')
+ const [setupQuality,setSetupQuality]=useState('')
+ const [entryReview,setEntryReview]=useState('')
+ const [exitReview,setExitReview]=useState('')
+ const [journalSaving,setJournalSaving]=useState(false)
+ const [journalMessage,setJournalMessage]=useState('')
+ const [journalError,setJournalError]=useState('')
  const [items,setItems]=useState([])
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
@@ -209,6 +216,37 @@ function HistoryPage() {
   const timer=setInterval(load,30000)
   return ()=>{controller.abort();clearInterval(timer)}
  },[apiBase])
+ const openSignal=signal=>{
+  setSelected(signal)
+  setJournalNotes(signal.journal_notes||'')
+  setSetupQuality(signal.setup_quality==null?'':String(signal.setup_quality))
+  setEntryReview(signal.entry_review||'')
+  setExitReview(signal.exit_review||'')
+  setJournalMessage('')
+  setJournalError('')
+ }
+ const saveJournal=async()=>{
+  if(!selected)return
+  setJournalSaving(true);setJournalMessage('');setJournalError('')
+  try{
+   const response=await fetch(apiBase+'/api/v1/signals/history/'+selected.id+'/journal',{
+    method:'PATCH',
+    headers:{'Content-Type':'application/json',Accept:'application/json'},
+    body:JSON.stringify({
+     journal_notes:journalNotes,
+     setup_quality:setupQuality===''?null:Number(setupQuality),
+     entry_review:entryReview,
+     exit_review:exitReview
+    })
+   })
+   const data=await response.json()
+   if(!response.ok)throw new Error(data.detail||'Could not save journal entry.')
+   setSelected(data.item)
+   setItems(previous=>previous.map(item=>item.id===data.item.id?data.item:item))
+   setJournalMessage('Journal entry saved successfully.')
+  }catch(err){setJournalError(err.message||'Journal save failed.')}
+  finally{setJournalSaving(false)}
+ }
  const cutoff=period==='24H'?now-86400000:period==='7D'?now-7*86400000:period==='30D'?now-30*86400000:period==='90D'?now-90*86400000:0
  const filtered=useMemo(()=>items.filter(s=>{
   const direction=s.direction||'WAIT'
@@ -238,9 +276,23 @@ function HistoryPage() {
    </div>
    <div className="history-result-count">{loading?'Loading saved records…':error?'History unavailable': 'Showing '+filtered.length+' of '+items.length+' saved records'}</div>
    {error&&<div className="risk-warning">{error} Check that the FastAPI backend is running.</div>}
-   {!loading&&!error&&<><DataTable headers={['Signal ID','Candle Time','Asset','TF','Side','Entry','SL','TP1','Outcome','P/L','Score']} rows={rows.map((r,i)=>[<button key={filtered[i].id} className="table-link" onClick={()=>setSelected(filtered[i])}>{r[0]}</button>,...r.slice(1)])}/>{filtered.length===0&&<div className="empty-state"><Search/><strong>No saved signals match</strong><p>Generate a backend assessment or change your filters.</p></div>}</>}
+   {!loading&&!error&&<><DataTable headers={['Signal ID','Candle Time','Asset','TF','Side','Entry','SL','TP1','Outcome','P/L','Score']} rows={rows.map((r,i)=>[<button key={filtered[i].id} className="table-link" onClick={()=>openSignal(filtered[i])}>{r[0]}</button>,...r.slice(1)])}/>{filtered.length===0&&<div className="empty-state"><Search/><strong>No saved signals match</strong><p>Generate a backend assessment or change your filters.</p></div>}</>}
   </section>
   {selected&&<Panel title={'Signal details · #'+selected.id} icon={Target} action={<button className="text-action" onClick={()=>setSelected(null)}>Close</button>}><div className="detail-grid">{[['Asset',selected.symbol],['Direction',selected.direction],['Timeframe',selected.timeframe],['Candle time',new Date(selected.candle_time).toLocaleString()],['Entry',fmt(selected.entry)],['Stop Loss',fmt(selected.stop_loss)],['Take Profit 1',fmt(selected.take_profit_1)],['Exit price',fmt(selected.exit_price)],['Resolved candle',selected.resolved_candle_time?new Date(selected.resolved_candle_time).toLocaleString():'—'],['Outcome',selected.outcome],['P/L points',selected.pnl_points===null?'—':fmt(selected.pnl_points)],['R multiple',selected.entry!=null&&selected.stop_loss!=null&&Number(selected.entry)!==Number(selected.stop_loss)&&selected.pnl_points!=null?(Number(selected.pnl_points)/Math.abs(Number(selected.entry)-Number(selected.stop_loss))).toFixed(2)+'R':'—'],['Checklist score',selected.confidence+'%'],['Reason',selected.reason||'—'],['Method',selected.method||'—'],['Indicators',JSON.stringify(selected.indicators||{})]].map(x=><div key={x[0]}><span>{x[0]}</span><b>{x[1]}</b></div>)}</div></Panel>}
+  {selected&&<Panel title="Trade Journal · Personal Review" icon={Target}>
+   <p className="muted-paragraph">Record your observations for this signal. These notes do not change the recorded TP1/SL outcome or place broker orders.</p>
+   <div className="backtest-controls">
+    <label className="field-label">Setup quality<select className="dark-select" value={setupQuality} onChange={e=>setSetupQuality(e.target.value)}><option value="">Not rated</option>{[1,2,3,4,5].map(value=><option key={value} value={value}>{value} / 5</option>)}</select></label>
+   </div>
+   <label className="field-label">Journal notes<textarea className="journal-textarea" rows="3" maxLength="2000" value={journalNotes} onChange={e=>setJournalNotes(e.target.value)} placeholder="What did you observe before and during this setup?"/></label>
+   <div className="page-two-col">
+    <label className="field-label">Entry review<textarea className="journal-textarea" rows="3" maxLength="1000" value={entryReview} onChange={e=>setEntryReview(e.target.value)} placeholder="Was the entry aligned with your plan?"/></label>
+    <label className="field-label">Exit review<textarea className="journal-textarea" rows="3" maxLength="1000" value={exitReview} onChange={e=>setExitReview(e.target.value)} placeholder="What went well or what would you improve?"/></label>
+   </div>
+   <div className="panel-heading"><span className="muted">{journalNotes.length}/2000 notes · entry/exit reviews up to 1000 characters each</span><button className="gold-action" onClick={saveJournal} disabled={journalSaving}>{journalSaving?'Saving…':'Save journal entry'}</button></div>
+   {journalError&&<div className="risk-warning">{journalError}</div>}
+   {journalMessage&&<div className="risk-success">{journalMessage}</div>}
+  </Panel>}
   <Disclaimer>Records are read from the local SQLite signal-history database. BUY/SELL setups are technical assessments only; no broker order is placed. P/L is price points, not account-currency money.</Disclaimer>
  </div>
 }
