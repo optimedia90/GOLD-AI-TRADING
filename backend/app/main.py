@@ -13,7 +13,7 @@ from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
-from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report
+from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics
 
 
 def _cors_origins() -> list[str]:
@@ -321,6 +321,43 @@ async def historical_strategy_validation(
     }
     return report
 
+
+
+
+@app.get("/api/v1/backtesting/diagnostics", tags=["backtesting"])
+async def historical_strategy_diagnostics(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    days: int = Query(default=90, ge=7, le=365),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+) -> dict[str, Any]:
+    """Break down historical simulated outcomes by direction, UTC session and regime."""
+    normalized = timeframe.upper()
+    if normalized not in {"M5", "M15", "H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Diagnostics supports M5, M15, H1 and H4.")
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    market_data = get_historical_candles(symbol, normalized, start, end)
+    if market_data.get("status") != "ok":
+        return {
+            "status": market_data.get("status", "unavailable"),
+            "message": market_data.get("message", "Historical MT5 data is unavailable."),
+            "symbol": symbol, "timeframe": normalized,
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+    report = build_strategy_diagnostics(
+        market_data["candles"], symbol=symbol, timeframe=normalized,
+        spread_price=spread_price, slippage_price=slippage_price,
+    )
+    report["days_requested"] = days
+    report["data_source"] = {
+        "provider": market_data.get("source"),
+        "count": market_data.get("count", 0),
+        "first_candle_time": market_data.get("first_candle_time"),
+        "last_candle_time": market_data.get("last_candle_time"),
+    }
+    return report
 
 @app.get("/api/v1/backtesting/walk-forward", tags=["backtesting"])
 async def historical_walk_forward(
