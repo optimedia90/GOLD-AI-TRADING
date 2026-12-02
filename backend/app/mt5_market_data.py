@@ -275,3 +275,62 @@ def get_tick(symbol: str) -> dict[str, Any]:
         except Exception as exc:
             return {"status": "error", "message": str(exc)}
 
+
+
+def get_account_snapshot() -> dict[str, Any]:
+    """Read account balance/equity/margin from the active MT5 session; never trades."""
+    mt5 = _load_mt5()
+    if mt5 is None:
+        return {
+            "status": "unavailable",
+            "message": "MetaTrader5 package is not installed.",
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+        }
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {
+                    "status": "not_connected", "message": str(mt5.last_error()),
+                    "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+                }
+            account = mt5.account_info()
+            if account is None:
+                return {
+                    "status": "account_unavailable", "message": str(mt5.last_error()),
+                    "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+                }
+
+            def number(name: str) -> float | None:
+                value = getattr(account, name, None)
+                try:
+                    return float(value) if value is not None else None
+                except (TypeError, ValueError):
+                    return None
+
+            balance = number("balance")
+            equity = number("equity")
+            floating_profit = number("profit")
+            margin = number("margin")
+            margin_free = number("margin_free")
+            margin_level = number("margin_level")
+            return {
+                "status": "ok",
+                "source": "MetaTrader 5 account_info",
+                "currency": getattr(account, "currency", None),
+                "server": getattr(account, "server", None),
+                "balance": balance,
+                "equity": equity,
+                "floating_profit": floating_profit,
+                "margin_used": margin,
+                "free_margin": margin_free,
+                "margin_level_percent": margin_level,
+                "leverage": int(getattr(account, "leverage", 0) or 0) or None,
+                "snapshot_time": datetime.now(timezone.utc).isoformat(),
+                "data_note": "Live account snapshot. Floating P/L is broker-reported account-currency value.",
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+            }
+        except Exception as exc:
+            return {
+                "status": "error", "message": str(exc),
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+            }
