@@ -158,11 +158,25 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         const requestStartedAt = performance.now()
         const tick = await fetchJson(apiBase + '/api/v1/market-data/tick?symbol=XAUUSD')
         const requestRttMs = Math.round(performance.now() - requestStartedAt)
-        if (cancelled || tick.status !== 'ok') return
+        if (cancelled) return
+        if (tick.status !== 'ok') {
+          onFeedUpdate({ status: 'offline', error: tick.message || 'MT5 tick feed is unavailable.', roundTripMs: requestRttMs })
+          return
+        }
         const tickTime = tick.time_msc ? Math.floor(Number(tick.time_msc) / 1000) : toChartTime(tick.time)
         const tickTimeMsc = Number(tick.time_msc) || tickTime * 1000
         const price = Number(tick.price)
-        if (!Number.isFinite(tickTime) || !Number.isFinite(price) || price <= 0 || tickTimeMsc <= lastTickTimeMsc) return
+        if (!Number.isFinite(tickTime) || !Number.isFinite(price) || price <= 0) {
+          onFeedUpdate({ status: 'offline', error: 'MT5 returned an invalid tick.', roundTripMs: requestRttMs })
+          return
+        }
+        const tickAgeMs = Math.max(0, Date.now() - tickTimeMsc)
+        onFeedUpdate({
+          status: tickAgeMs > 5000 ? 'stale' : 'connected',
+          price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal',
+          roundTripMs: requestRttMs, tickAgeMs,
+        })
+        if (tickTimeMsc <= lastTickTimeMsc) return
         lastTickTimeMsc = tickTimeMsc
         const tickBarTime = Math.floor(tickTime / periodSeconds) * periodSeconds
         if (tickBarTime > latestBar.time) {
@@ -178,9 +192,11 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           close: price,
         }
         candleSeries.update(latestBar)
-        onFeedUpdate({ status: 'connected', price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal', roundTripMs: requestRttMs, tickAgeMs: Math.max(0, Date.now() - tickTimeMsc) })
       } catch (error) {
-        if (!cancelled && error.name !== 'AbortError') console.warn('MT5 tick refresh failed:', error)
+        if (!cancelled && error.name !== 'AbortError') {
+          onFeedUpdate({ status: 'offline', error: error.message || 'MT5 tick request failed.' })
+          console.warn('MT5 tick refresh failed:', error)
+        }
       } finally {
         tickRequestInFlight = false
       }
@@ -404,8 +420,8 @@ function App() {
             <div className="market-price-card">
               <div className="gold-stack">▰<br/>▰</div>
               <div><strong>XAUUSD <span>(Gold)</span></strong><small>Spot Gold vs US Dollar</small></div>
-              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' ? 'MT5 quote · ' + new Date(marketFeed.time).toLocaleTimeString() : 'Waiting for MT5 quote'}</small>
-              {marketFeed.status === 'connected' && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.roundTripMs < 150 ? 'green' : marketFeed.roundTripMs < 400 ? 'wait' : 'red'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}</small>}</div>
+              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 QUOTE · ' : 'MT5 quote · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : 'Waiting for MT5 quote'}</small>
+              {(marketFeed.status === 'connected' || marketFeed.status === 'stale') && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.status === 'stale' || marketFeed.roundTripMs >= 400 ? 'red' : marketFeed.roundTripMs < 150 ? 'green' : 'wait'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}{marketFeed.status === 'stale' ? ' · FEED STALE' : ''}</small>}</div>
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="green">BULLISH</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong>82% <span className="green">Bullish</span></strong></div></div>
