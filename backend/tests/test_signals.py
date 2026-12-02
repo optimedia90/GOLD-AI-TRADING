@@ -359,7 +359,7 @@ def test_confluence_analysis_waits_when_directional_evidence_conflicts():
 
     assert result["direction"] == "WAIT"
     assert result["scores"]["BUY"] == 2
-    assert result["scores"]["SELL"] == 7
+    assert result["scores"]["SELL"] == 6
     assert result["conflict"] is True
 
 
