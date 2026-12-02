@@ -13,7 +13,7 @@ from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
-from app.backtesting import run_backtest
+from app.backtesting import run_backtest, build_validation_report
 
 
 def _cors_origins() -> list[str]:
@@ -277,6 +277,49 @@ async def historical_backtest_run(
     if normalized not in {"M5", "M15", "H1", "H4"}:
         raise HTTPException(status_code=422, detail="Backtesting supports M5, M15, H1 and H4.")
     return _run_historical_backtest(symbol, normalized, days, spread_price, slippage_price)
+
+
+
+
+@app.get("/api/v1/backtesting/validation", tags=["backtesting"])
+async def historical_strategy_validation(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    days: int = Query(default=90, ge=30, le=365),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+) -> dict[str, Any]:
+    """Compare M5/M15/H1/H4 and chronological out-of-sample results; read-only."""
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    timeframes = ("M5", "M15", "H1", "H4")
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    sources: dict[str, Any] = {}
+    for timeframe in timeframes:
+        market_data = get_historical_candles(symbol, timeframe, start, end)
+        sources[timeframe] = {
+            "status": market_data.get("status"),
+            "provider": market_data.get("source"),
+            "count": market_data.get("count", 0),
+            "first_candle_time": market_data.get("first_candle_time"),
+            "last_candle_time": market_data.get("last_candle_time"),
+            "message": market_data.get("message"),
+        }
+        candles_by_timeframe[timeframe] = (
+            market_data.get("candles", []) if market_data.get("status") == "ok" else []
+        )
+    report = build_validation_report(
+        candles_by_timeframe, symbol=symbol,
+        spread_price=spread_price, slippage_price=slippage_price,
+    )
+    report["days_requested"] = days
+    report["data_sources"] = sources
+    report["validation_method"] = {
+        "split": "70% chronological in-sample / 30% out-of-sample",
+        "timeframes": list(timeframes),
+        "direction_breakdown": ["BUY", "SELL"],
+        "minimum_validation_candles": 64,
+    }
+    return report
 
 
 @app.get("/api/v1/backtesting/export", tags=["backtesting"])
