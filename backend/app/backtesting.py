@@ -432,3 +432,119 @@ def build_strategy_diagnostics(
         "cost_model": report.get("cost_model"),
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_diagnostics_only"},
     }
+
+
+def build_strategy_comparison(
+    candles: list[dict[str, Any]],
+    symbol: str = "XAUUSD",
+    timeframe: str = "M15",
+    spread_price: float = 0.0,
+    slippage_price: float = 0.0,
+    commission_price: float = 0.0,
+) -> dict[str, Any]:
+    """Compare fixed, predeclared trade filters; does not optimize or alter live signals.
+
+    commission_price is a round-turn commission converted to the same XAUUSD
+    price-unit equivalent used by pnl_points. Broker-specific conversion must
+    be supplied by the caller; zero is not a claim that commission is absent.
+    """
+    from datetime import datetime
+    from statistics import median
+    from app.indicators import calculate_indicators
+
+    if min(spread_price, slippage_price, commission_price) < 0:
+        raise ValueError("Cost inputs cannot be negative")
+    report = run_backtest(
+        candles, symbol=symbol, timeframe=timeframe,
+        spread_price=spread_price, slippage_price=slippage_price,
+    )
+    if report.get("status") != "ok":
+        return {
+            "status": report.get("status", "insufficient_data"),
+            "message": report.get("message", "Insufficient candles for comparison."),
+            "symbol": symbol, "timeframe": timeframe,
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+
+    indicator_rows = calculate_indicators(candles).get("indicators", [])
+    atr_values = [float(row["atr_14"]) if row.get("atr_14") is not None else None for row in indicator_rows]
+    enriched = []
+    for trade in report["trades"]:
+        if trade.get("outcome") not in {"win", "loss"}:
+            continue
+        entry_time = trade.get("entry_time")
+        index = next((i for i, candle in enumerate(candles) if candle.get("time") == entry_time), None)
+        if index is None:
+            continue
+        try:
+            hour = datetime.fromisoformat(str(entry_time).replace("Z", "+00:00")).hour
+            session = "Asia" if hour < 7 else "London" if hour < 13 else "New York" if hour < 21 else "Rollover"
+        except (TypeError, ValueError):
+            session = "unknown"
+        row = indicator_rows[index] if index < len(indicator_rows) else {}
+        ema9, ema21, atr = row.get("ema_9"), row.get("ema_21"), row.get("atr_14")
+        recent_atr = [v for v in atr_values[max(0, index - 50):index] if v is not None]
+        if atr is not None and recent_atr and float(atr) > median(recent_atr) * 1.5:
+            regime = "high_volatility"
+        elif ema9 is not None and ema21 is not None and atr and abs(float(ema9) - float(ema21)) >= 0.15 * float(atr):
+            regime = "trending_up" if float(ema9) > float(ema21) else "trending_down"
+        else:
+            regime = "ranging_or_unclear"
+        net_points = float(trade.get("pnl_points") or 0.0) - commission_price
+        risk_points = float(trade.get("risk_points") or 0.0)
+        net_trade = {
+            **trade,
+            "session_utc": session,
+            "market_regime": regime,
+            "gross_pnl_points": trade.get("pnl_points"),
+            "commission_price_equivalent": commission_price,
+            "pnl_points": round(net_points, 5),
+            "r_multiple": round(net_points / risk_points, 5) if risk_points > 0 else None,
+        }
+        enriched.append(net_trade)
+
+    scenarios = [
+        ("baseline", "All baseline trades", lambda t: True),
+        ("sell_only", "SELL signals only", lambda t: t["direction"] == "SELL"),
+        ("buy_only", "BUY signals only", lambda t: t["direction"] == "BUY"),
+        ("new_york_only", "New York UTC session only", lambda t: t["session_utc"] == "New York"),
+        ("trending_down_only", "Trending-down regime only", lambda t: t["market_regime"] == "trending_down"),
+        ("sell_trending_down", "SELL + trending-down", lambda t: t["direction"] == "SELL" and t["market_regime"] == "trending_down"),
+        ("exclude_high_volatility", "Exclude high-volatility trades", lambda t: t["market_regime"] != "high_volatility"),
+        ("sell_new_york", "SELL + New York session", lambda t: t["direction"] == "SELL" and t["session_utc"] == "New York"),
+    ]
+    results = []
+    for key, label, predicate in scenarios:
+        selected = [trade for trade in enriched if predicate(trade)]
+        values = [float(t["r_multiple"]) for t in selected if t.get("r_multiple") is not None]
+        summary = _trade_summary(selected)
+        cumulative = peak = drawdown = 0.0
+        for value in values:
+            cumulative += value
+            peak = max(peak, cumulative)
+            drawdown = max(drawdown, peak - cumulative)
+        summary.update({
+            "scenario": key,
+            "label": label,
+            "max_drawdown_r": round(drawdown, 5),
+            "minimum_sample_met": len(values) >= 30,
+            "sample_warning": "Fewer than 30 closed trades; do not compare as reliable evidence." if len(values) < 30 else None,
+        })
+        results.append(summary)
+
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "candle_count": len(candles),
+        "trades_analyzed": len(enriched),
+        "scenarios": results,
+        "comparison_policy": "Predeclared fixed filters only; no parameter search, no automatic strategy change, and no claim of future profitability.",
+        "cost_model": {
+            "spread_price": spread_price,
+            "slippage_price": slippage_price,
+            "commission_price_equivalent_round_turn": commission_price,
+            "commission_note": "Commission is applied only when supplied in XAUUSD price-unit equivalent. Confirm broker lot-size and account-currency conversion before using a non-zero value.",
+        },
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "offline_strategy_comparison_only"},
+    }
