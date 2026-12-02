@@ -110,8 +110,6 @@ function LiveChartPage({timeframe,setTimeframe}) {
     requestInFlight=false
    }
   }
-  setFeedStatus('loading')
-  setFeedMessage('Connecting to MetaTrader 5…')
   loadCandles()
   const interval=setInterval(loadCandles,500)
   return ()=>{controller.abort();clearInterval(interval)}
