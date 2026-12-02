@@ -1022,25 +1022,25 @@ function IntelligencePage() {
  const [profile,setProfile]=useState('balanced')
  const apiBaseRaw=import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000'
  const apiBase=apiBaseRaw.endsWith('/')?apiBaseRaw.slice(0,-1):apiBaseRaw
- const load=async()=>{
-  setLoading(true);setError('')
+ const load=useCallback(async(signal)=>{
   try{
    const params=new URLSearchParams({symbol:'XAUUSD',timeframe,strategy_profile:profile,history_limit:'250'})
-   const response=await fetch(apiBase+'/api/v1/intelligence/insights?'+params)
+   const response=await fetch(apiBase+'/api/v1/intelligence/insights?'+params,{signal})
    const data=await response.json()
    if(!response.ok) throw new Error(data.detail||data.message||'Unable to load intelligence report.')
    if(data.status!=='ok') throw new Error(data.message||'Market assessment is unavailable.')
-   setReport(data)
-  }catch(e){setError(e.message||'Intelligence request failed.')}
+   setReport(data);setError('')
+  }catch(e){if(e.name!=='AbortError')setError(e.message||'Intelligence request failed.')}
   finally{setLoading(false)}
- }
- useEffect(()=>{load()},[timeframe,profile])
+ },[apiBase,timeframe,profile])
+ useEffect(()=>{const controller=new AbortController();load(controller.signal);return()=>controller.abort()},[load])
+ const handleRefresh=()=>{setLoading(true);load() }
  const assessment=report?.current_assessment
  const history=report?.historical_outcomes
  return <div className="workspace-page">
   <PageHeading eyebrow="EXPLAINABLE ENGINE" title="AI Intelligence" description="Rule-by-rule market assessment with descriptive diagnostics from your recorded signal history." tag="READ ONLY"/>
   <div className="panel page-panel">
-   <div className="panel-heading"><b><Brain size={15} className="gold-text"/>Assessment controls</b><button className="signal-export" onClick={load} disabled={loading}><RefreshCw size={14}/>{loading?'Loading…':'Refresh'}</button></div>
+   <div className="panel-heading"><b><Brain size={15} className="gold-text"/>Assessment controls</b><button className="signal-export" onClick={handleRefresh} disabled={loading}><RefreshCw size={14}/>{loading?'Loading…':'Refresh'}</button></div>
    <div className="control-row"><label>Timeframe <select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{MT5_SUPPORTED_TIMEFRAMES.map(tf=><option key={tf}>{tf}</option>)}</select></label><label>Strategy profile <select value={profile} onChange={e=>setProfile(e.target.value)}>{['conservative','balanced','aggressive'].map(x=><option key={x}>{x}</option>)}</select></label></div>
   </div>
   {error&&<div className="empty-state">{error}</div>}
