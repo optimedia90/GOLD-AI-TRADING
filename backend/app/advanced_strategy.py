@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.news_calendar import assess_news_risk
+from app.strategy_context import analyze_strategy_context
 from app.signals import (
     detect_market_structure,
     detect_support_resistance_and_liquidity,
@@ -113,6 +114,7 @@ def analyze_advanced_strategy(
     confluence = build_confluence_analysis(multi, structure, liquidity, zones, premium_discount)
     news = assess_news_risk(candle_time)
     session = assess_session_strategy(candle_time)
+    context = analyze_strategy_context(candles, candle_time)
 
     choch = structure.get("choch")
     choch_validation = {
@@ -155,7 +157,8 @@ def analyze_advanced_strategy(
             "multi_timeframe": multi,
             "confluence": confluence,
             "trend_strength_volatility_news": {
-                **({"trend_strength": "provided_by_strategy_context"} if True else {}),
+                "trend_strength": context.get("trend_strength", {}),
+                "volatility_regime": context.get("volatility_regime", {}),
                 "news_risk": news,
             },
             "session_strategy": session,
