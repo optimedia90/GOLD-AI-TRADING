@@ -80,3 +80,30 @@ def test_mt5_session_is_reused_between_market_requests(monkeypatch):
     mt5_market_data._shutdown_mt5()
     assert calls["shutdown"] == 1
 
+
+
+
+def test_symbol_specification_derives_conservative_point_value(monkeypatch):
+    info = SimpleNamespace(
+        point=0.01, trade_tick_size=0.01, trade_tick_value=1.0,
+        trade_tick_value_profit=1.0, trade_tick_value_loss=1.2,
+        digits=2, volume_min=0.01, volume_max=100.0, volume_step=0.01,
+        trade_contract_size=100.0, currency_base="XAU", currency_profit="USD",
+        currency_margin="USD", trade_mode=4,
+    )
+    fake = SimpleNamespace(
+        initialize=lambda: True, symbol_select=lambda symbol, enabled: True,
+        symbol_info=lambda symbol: info, last_error=lambda: (0, "ok"), shutdown=lambda: None,
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_symbol_specification("XAUUSD")
+
+    assert result["status"] == "ok"
+    assert result["value_per_point_per_lot"] == 1.2
+    assert result["volume_step"] == 0.01
+    assert result["currency_profit"] == "USD"
+    assert result["broker_execution"]["orders_enabled"] is False
+    mt5_market_data._shutdown_mt5()
