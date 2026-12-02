@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -28,8 +29,21 @@ def _connect() -> sqlite3.Connection:
     return connection
 
 
+@contextmanager
+def _database():
+    connection = _connect()
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
 def init_db() -> None:
-    with _connect() as connection:
+    with _database() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS signal_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,7 +87,7 @@ def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | 
     is_trade_setup = direction in {"BUY", "SELL"} and signal.get("entry") is not None and signal.get("stop_loss") is not None and tp1 is not None
     outcome = "pending" if is_trade_setup else "no_trade"
 
-    with _connect() as connection:
+    with _database() as connection:
         connection.execute("""
             INSERT INTO signal_history (
                 symbol, timeframe, candle_time, direction, signal_status,
