@@ -306,12 +306,14 @@ async def risk_monitor(
     risk_per_trade_percent: float = Query(default=1.0, gt=0, le=10),
     daily_loss_limit_percent: float = Query(default=3.0, gt=0, le=100),
     max_drawdown_limit_r: float = Query(default=10.0, gt=0, le=1000),
+    max_consecutive_losses: int = Query(default=3, ge=1, le=20),
 ) -> dict[str, Any]:
     """Report estimated guardrail status from closed signal outcomes; no enforcement."""
     return risk_monitor_stats(
         risk_per_trade_percent=risk_per_trade_percent,
         daily_loss_limit_percent=daily_loss_limit_percent,
         max_drawdown_limit_r=max_drawdown_limit_r,
+        max_consecutive_losses=max_consecutive_losses,
     )
 
 @app.get("/api/v1/intelligence/insights", tags=["intelligence"])
