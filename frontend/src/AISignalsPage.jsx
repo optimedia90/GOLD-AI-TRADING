@@ -131,6 +131,51 @@ export default function AISignalsPage() {
       </aside>
     </div>
 
+    <section className="panel confluence-panel">
+      <div className="panel-heading">
+        <div className="heading-label"><span className="gold-icon"><Gauge size={16}/></span> Technical Confluence Engine</div>
+        <span className="confluence-mode">SHADOW MODE · NOT FILTERING SIGNALS</span>
+      </div>
+      {signal?.confluence ? <>
+        <div className="confluence-summary">
+          <div className="confluence-direction">
+            <span>Confluence assessment</span>
+            <strong className={signal.confluence.direction.toLowerCase()}>{signal.confluence.direction}</strong>
+            <small>{signal.confluence.strength || 'weak'} · {signal.confluence.scores?.[signal.confluence.direction] ?? 0}/10 directional points</small>
+          </div>
+          <div className="confluence-score-list">
+            {['BUY', 'SELL'].map(side => <div className="confluence-score-row" key={side}>
+              <span>{side}</span><div className="confluence-track"><i className={side.toLowerCase()} style={{ width: ((signal.confluence.scores?.[side] || 0) / 10 * 100) + '%' }}/></div><b>{signal.confluence.scores?.[side] ?? 0}/10</b>
+            </div>)}
+          </div>
+        </div>
+        <div className="confluence-mtf-grid">
+          {['M5', 'M15', 'H1', 'H4'].map(tf => {
+            const item = signal.multi_timeframe?.timeframes?.[tf]
+            return <div className="confluence-mtf-card" key={tf}>
+              <span>{tf}</span><b className={item?.trend || 'unknown'}>{(item?.trend || 'unknown').toUpperCase()}</b>
+              <small>EMA: {item?.ema_bias || 'unknown'} · Structure: {item?.structure_trend || 'unknown'}</small>
+            </div>
+          })}
+        </div>
+        <div className="confluence-meta">
+          <span>Higher TF: <b>{signal.multi_timeframe?.higher_timeframe_bias || 'unknown'}</b></span>
+          <span>Lower TF: <b>{signal.multi_timeframe?.lower_timeframe_bias || 'unknown'}</b></span>
+          <span>Alignment: <b className={signal.multi_timeframe?.alignment === 'aligned' ? 'aligned' : 'conflict'}>{signal.multi_timeframe?.alignment || 'unknown'}</b></span>
+          <span>Conflict: <b>{signal.confluence.conflict ? 'Detected' : 'No'}</b></span>
+        </div>
+        <div className="confluence-reasons-grid">
+          {['BUY', 'SELL'].map(side => <div className="confluence-reason-card" key={side}>
+            <strong>{side} evidence</strong>
+            {(signal.confluence.reasons?.[side] || []).length
+              ? <ul>{signal.confluence.reasons[side].map((reason, index) => <li key={side + index}>{reason}</li>)}</ul>
+              : <small>No supporting evidence currently available.</small>}
+          </div>)}
+        </div>
+        <p className="confluence-disclaimer"><AlertTriangle size={13}/> Weighted technical checklist only—not probability, win rate, or trade advice. This assessment does not override the live signal while shadow mode is active.</p>
+      </> : <div className="empty-state"><Clock3 size={20}/><strong>Confluence data unavailable</strong><p>It will appear after the backend returns multi-timeframe and confluence analysis.</p></div>}
+    </section>
+
     <section className="panel signal-history-panel">
       <div className="signal-history-toolbar"><div className="signal-tabs"><button className="active">Latest Assessment</button></div><div className="signal-history-actions"><button className="signal-export" onClick={exportSnapshot}><Download size={14}/> Export Current Signal</button></div></div>
       <div className="empty-state"><Clock3 size={23}/><strong>Signal history is not connected yet</strong><p>Historical signals, win rate and P/L will appear after persistent signal logging is implemented. No sample trade records are shown.</p></div>
