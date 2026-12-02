@@ -173,6 +173,7 @@ def list_history(symbol: str | None = None, timeframe: str | None = None, limit:
 
 
 def history_stats(symbol: str | None = None, timeframe: str | None = None) -> dict[str, Any]:
+    """Return measured TP1/SL performance; R metrics use initial entry-to-stop risk."""
     clauses, params = [], []
     if symbol:
         clauses.append("symbol=?")
@@ -192,8 +193,51 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
                 COALESCE(SUM(CASE WHEN outcome IN ('win','loss') THEN pnl_points ELSE 0 END), 0) AS net_points
             FROM signal_history
         """ + where, params).fetchone()
+        trades = connection.execute("""
+            SELECT direction, entry, stop_loss, pnl_points, candle_time
+            FROM signal_history
+        """ + where + " AND outcome IN ('win','loss')" if where else """
+            SELECT direction, entry, stop_loss, pnl_points, candle_time
+            FROM signal_history WHERE outcome IN ('win','loss')
+        """ + " ORDER BY candle_time ASC", params).fetchall()
     wins, losses = int(row["wins"] or 0), int(row["losses"] or 0)
     closed = wins + losses
+    r_values: list[float] = []
+    r_by_direction = {"BUY": [], "SELL": []}
+    for trade in trades:
+        risk = abs(float(trade["entry"]) - float(trade["stop_loss"]))
+        if risk <= 0 or trade["pnl_points"] is None:
+            continue
+        r_multiple = float(trade["pnl_points"]) / risk
+        r_values.append(r_multiple)
+        if trade["direction"] in r_by_direction:
+            r_by_direction[trade["direction"]].append(r_multiple)
+
+    cumulative_r = 0.0
+    peak_r = 0.0
+    max_drawdown_r = 0.0
+    for value in r_values:
+        cumulative_r += value
+        peak_r = max(peak_r, cumulative_r)
+        max_drawdown_r = max(max_drawdown_r, peak_r - cumulative_r)
+
+    gross_profit_r = sum(value for value in r_values if value > 0)
+    gross_loss_r = abs(sum(value for value in r_values if value < 0))
+    profit_factor = (
+        round(gross_profit_r / gross_loss_r, 4)
+        if gross_loss_r > 0 else (None if gross_profit_r == 0 else "infinite")
+    )
+
+    def direction_stats(values: list[float]) -> dict[str, Any]:
+        direction_wins = sum(value > 0 for value in values)
+        return {
+            "closed_trades": len(values),
+            "wins": direction_wins,
+            "losses": sum(value < 0 for value in values),
+            "win_rate_percent": round(direction_wins / len(values) * 100, 2) if values else None,
+            "average_r": round(sum(values) / len(values), 4) if values else None,
+        }
+
     return {
         "total_assessments": int(row["total"] or 0),
         "wins": wins,
@@ -204,4 +248,15 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
         "win_rate_percent": round(wins / closed * 100, 2) if closed else None,
         "net_points": round(float(row["net_points"] or 0), 5),
         "pnl_unit": "price_points_not_account_currency",
+        "r_metrics": {
+            "valid_closed_trades": len(r_values),
+            "average_r": round(sum(r_values) / len(r_values), 4) if r_values else None,
+            "profit_factor": profit_factor,
+            "max_drawdown_r": round(max_drawdown_r, 4),
+            "net_r": round(sum(r_values), 4),
+            "buy": direction_stats(r_by_direction["BUY"]),
+            "sell": direction_stats(r_by_direction["SELL"]),
+            "drawdown_basis": "chronological_closed_trade_r_multiples",
+        },
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
