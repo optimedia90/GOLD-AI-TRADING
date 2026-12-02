@@ -9,6 +9,7 @@ from fastapi import HTTPException, Query
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles
 from app.indicators import calculate_indicators
 from app.signals import generate_signal
+from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
 
 
 def _cors_origins() -> list[str]:
@@ -23,12 +24,14 @@ app = FastAPI(
     title="Gold AI Trading API",
     version="0.1.0",
     description=(
-        "Local development API foundation. Market data, AI inference, "
-        "database and broker execution are intentionally not connected."
+        "Local development API. Read-only MT5 market data, rule-based signals, "
+        "SQLite signal history and outcome tracking. Broker execution is disabled."
     ),
     docs_url="/docs",
     redoc_url=None,
 )
+
+init_db()
 
 app.add_middleware(
     CORSMiddleware,
@@ -51,7 +54,7 @@ async def system_status() -> dict[str, Any]:
     return {
         "api": {"status": "online", "version": "0.1.0"},
         "market_data": connection_status(),
-        "database": {"status": "not_configured"},
+        "database": {"status": "connected", "engine": "SQLite", "purpose": "signal_history"},
         "ai_inference": {"status": "not_connected", "provider": None},
         "news": {"status": "not_connected", "provider": None},
         "broker_execution": {
@@ -145,15 +148,56 @@ async def latest_signal(
             "broker_execution": {"enabled": False, "orders_enabled": False},
         }
 
+    # MT5 candle position 0 is still forming; only completed candles can resolve outcomes.
+    completed_candles = market_data["candles"][:-1]
+    resolve_outcomes(symbol, normalized_timeframe, completed_candles)
     signal = generate_signal(market_data["candles"])
+    history_id = record_signal(symbol, normalized_timeframe, signal)
     return {
         "status": "ok",
         "symbol": symbol,
         "timeframe": normalized_timeframe,
         "source": market_data.get("source", "MetaTrader 5 terminal"),
         "signal": signal,
+        "history_id": history_id,
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
+
+
+
+@app.get("/api/v1/signals/history", tags=["signals"])
+async def signals_history(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, Any]:
+    """Return persisted signal assessments and their TP1/SL outcome state."""
+    normalized_timeframe = timeframe.upper() if timeframe else None
+    if normalized_timeframe and normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+    return {
+        "status": "ok",
+        "items": list_history(symbol=symbol, timeframe=normalized_timeframe, limit=limit),
+        "count": len(list_history(symbol=symbol, timeframe=normalized_timeframe, limit=limit)),
+    }
+
+
+@app.get("/api/v1/signals/stats", tags=["signals"])
+async def signals_stats(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Return measured outcomes. Net P/L is price points, not account currency."""
+    normalized_timeframe = timeframe.upper() if timeframe else None
+    if normalized_timeframe and normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+    return {"status": "ok", **history_stats(symbol=symbol, timeframe=normalized_timeframe)}
 
 
 @app.get("/", include_in_schema=False)
