@@ -203,3 +203,45 @@ def test_backtest_csv_export_returns_csv(monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
     assert "symbol,timeframe,direction" in response.text
+
+
+def test_strategy_validation_endpoint_compares_timeframes_and_reports_sources(monkeypatch):
+    import app.main as main
+
+    candles = []
+    price = 2300.0
+    for index in range(120):
+        previous = price
+        price += 0.2 if index % 2 == 0 else -0.1
+        candles.append({
+            "time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": previous, "high": max(previous, price) + 0.5,
+            "low": min(previous, price) - 0.5, "close": price,
+        })
+
+    def fake_history(symbol, timeframe, start, end):
+        rows = candles if timeframe in {"M5", "M15", "H1", "H4"} else []
+        return {
+            "status": "ok" if rows else "unavailable", "source": "test MT5",
+            "count": len(rows), "candles": rows,
+            "first_candle_time": rows[0]["time"] if rows else None,
+            "last_candle_time": rows[-1]["time"] if rows else None,
+        }
+
+    monkeypatch.setattr(main, "get_historical_candles", fake_history)
+    response = client.get("/api/v1/backtesting/validation?days=30&spread_price=0.1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert set(payload["timeframes"]) == {"M5", "M15", "H1", "H4"}
+    assert payload["data_sources"]["M15"]["provider"] == "test MT5"
+    assert payload["validation_method"]["split"].startswith("70% chronological")
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_strategy_validation_endpoint_rejects_days_outside_supported_range():
+    response = client.get("/api/v1/backtesting/validation?days=10")
+
+    assert response.status_code == 422
+
