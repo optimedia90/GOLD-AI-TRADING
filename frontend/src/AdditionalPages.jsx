@@ -359,6 +359,21 @@ function RiskPage() {
  const [riskMonitor,setRiskMonitor]=useState(null)
  const [monitorLoading,setMonitorLoading]=useState(false)
  const [monitorError,setMonitorError]=useState('')
+ const [accountSnapshot,setAccountSnapshot]=useState(null)
+ const [accountLoading,setAccountLoading]=useState(false)
+ const [accountError,setAccountError]=useState('')
+ const loadAccountSnapshot=async()=>{
+  setAccountLoading(true);setAccountError('')
+  try{
+   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+   const response=await fetch(base+'/api/v1/account/snapshot',{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok) throw new Error(data.detail||'Account snapshot request failed.')
+   if(data.status!=='ok') throw new Error(data.message||'MT5 account data is unavailable.')
+   setAccountSnapshot(data)
+  }catch(error){setAccountError(error.message||'Could not load MT5 account snapshot.')}
+  finally{setAccountLoading(false)}
+ }
  const loadRiskMonitor=async()=>{
   setMonitorLoading(true);setMonitorError('')
   try{
@@ -438,6 +453,19 @@ function RiskPage() {
     <SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/>
     <SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/>
    </Panel></div>
+  <Panel title="Live MT5 Account Snapshot · Read Only" icon={Activity}>
+   <div className="backtest-validation-controls"><p className="muted-paragraph">Fetch balance, equity, floating P/L and margin directly from the currently connected MetaTrader 5 account.</p><button className="gold-action" onClick={loadAccountSnapshot} disabled={accountLoading}>{accountLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {accountLoading?'Reading MT5…':'Refresh live account'}</button></div>
+   {accountError&&<p className="risk-warning">{accountError}</p>}
+   {accountSnapshot&&<>
+    <div className="risk-result"><span>Account balance</span><strong>{accountSnapshot.currency||''} {Number(accountSnapshot.balance).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
+    <div className="risk-result"><span>Account equity</span><strong>{accountSnapshot.currency||''} {Number(accountSnapshot.equity).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
+    <div className="risk-result"><span>Floating P/L</span><strong className={Number(accountSnapshot.floating_profit)>=0?'green':'red'}>{accountSnapshot.currency||''} {Number(accountSnapshot.floating_profit).toFixed(2)}</strong></div>
+    <div className="risk-result"><span>Used / free margin</span><strong>{Number(accountSnapshot.margin_used).toFixed(2)} / {Number(accountSnapshot.free_margin).toFixed(2)} {accountSnapshot.currency||''}</strong></div>
+    <div className="risk-result"><span>Margin level / leverage</span><strong>{accountSnapshot.margin_level_percent==null?'—':Number(accountSnapshot.margin_level_percent).toFixed(2)+'%'} / {accountSnapshot.leverage?('1:'+accountSnapshot.leverage):'—'}</strong></div>
+    <p className="muted-paragraph">Server: {accountSnapshot.server||'Not supplied'} · Snapshot: {new Date(accountSnapshot.snapshot_time).toLocaleString()} · {accountSnapshot.data_note}</p>
+   </>}
+   <p className="muted-paragraph">Read-only account information. This panel does not expose account login identifiers and cannot place, modify or close orders.</p>
+  </Panel>
   <Panel title="Risk Monitor · Closed Signal Outcomes" icon={ShieldCheck}>
    <div className="backtest-validation-controls"><p className="muted-paragraph">Estimate daily loss and historical drawdown from resolved signal outcomes using your configured risk assumptions.</p><button className="gold-action" onClick={loadRiskMonitor} disabled={monitorLoading}>{monitorLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {monitorLoading?'Checking…':'Refresh risk monitor'}</button></div>
    {monitorError&&<p className="risk-warning">{monitorError}</p>}
