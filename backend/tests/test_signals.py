@@ -200,6 +200,20 @@ def test_sell_side_liquidity_sweep_requires_wick_below_and_close_above():
     assert result["liquidity_sweep"]["level"] == 96.0
 
 
+def test_liquidity_sweep_with_weak_rejection_is_not_scored_as_confirmed():
+    from app.signals import detect_support_resistance_and_liquidity
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 106.0, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+    )
+    candles[-1].update({"high": 108.0, "low": 99.0, "close": 106.8})
+    result = detect_support_resistance_and_liquidity(candles)
+
+    assert result["liquidity_sweep"]["type"] == "buy_side"
+    assert result["sweep_validation"]["status"] == "weak"
+
+
 def test_liquidity_sweep_is_not_confirmed_if_close_stays_beyond_level():
     from app.signals import detect_support_resistance_and_liquidity
 
