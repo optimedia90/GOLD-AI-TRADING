@@ -101,3 +101,11 @@ def test_backtest_bounds_signal_history_for_large_datasets(monkeypatch):
     assert observed_lengths
     assert max(observed_lengths) <= backtesting.MAX_SIGNAL_LOOKBACK_CANDLES + 1
     assert len(observed_lengths) == len(rows) - 30
+
+
+def test_backtest_returns_monthly_closed_trade_summary():
+    rows = _candles(120)
+    result = run_backtest(rows)
+
+    assert "monthly_performance" in result
+    assert all("month" in item and "net_r" in item for item in result["monthly_performance"])
