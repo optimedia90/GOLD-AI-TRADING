@@ -147,8 +147,10 @@ function PerformancePage() {
  const chronological=[...closed].reverse()
  let running=0
  const equity=chronological.map(s=>(running+=s.pnl))
- let peak=0
- const maxDrawdown=equity.reduce((max,value)=>{peak=Math.max(peak,value);return Math.max(max,peak-value)},0)
+ const maxDrawdown=equity.reduce((state,value)=>{
+  const peak=Math.max(state.peak,value)
+  return {peak,drawdown:Math.max(state.drawdown,peak-value)}
+ },{peak:0,drawdown:0}).drawdown
  const chartValues=[0,...equity]
  const minValue=Math.min(...chartValues),maxValue=Math.max(...chartValues)
  const span=Math.max(1,maxValue-minValue)
