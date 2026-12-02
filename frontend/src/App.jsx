@@ -44,6 +44,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let cancelled = false
     let candleRequestInFlight = false
     let tickRequestInFlight = false
+    let indicatorRequestInFlight = false
     let initialized = false
     let candleSeries
     let volumeSeries
@@ -68,13 +69,19 @@ function GoldChart({ timeframe, onFeedUpdate }) {
       low: Number(item.low), close: Number(item.close),
     })).filter(item => Number.isFinite(item.time) && [item.open, item.high, item.low, item.close].every(Number.isFinite))
     const updateIndicators = async () => {
-      const data = await fetchJson(apiBase + '/api/v1/market-data/indicators?' + candleParams('200'))
-      const items = Array.isArray(data.indicators) ? data.indicators : []
-      const ema9 = items.filter(item => Number.isFinite(item.ema_9)).map(item => ({ time: toChartTime(item.time), value: Number(item.ema_9) }))
-      const ema21 = items.filter(item => Number.isFinite(item.ema_21)).map(item => ({ time: toChartTime(item.time), value: Number(item.ema_21) }))
-      if (ema9Series && ema9.length) ema9Series.setData(ema9)
-      if (ema21Series && ema21.length) ema21Series.setData(ema21)
-      lastIndicatorRefresh = Date.now()
+      if (indicatorRequestInFlight || cancelled) return
+      indicatorRequestInFlight = true
+      try {
+        const data = await fetchJson(apiBase + '/api/v1/market-data/indicators?' + candleParams('200'))
+        const items = Array.isArray(data.indicators) ? data.indicators : []
+        const ema9 = items.filter(item => Number.isFinite(item.ema_9)).map(item => ({ time: toChartTime(item.time), value: Number(item.ema_9) }))
+        const ema21 = items.filter(item => Number.isFinite(item.ema_21)).map(item => ({ time: toChartTime(item.time), value: Number(item.ema_21) }))
+        if (ema9Series && ema9.length) ema9Series.setData(ema9)
+        if (ema21Series && ema21.length) ema21Series.setData(ema21)
+        lastIndicatorRefresh = Date.now()
+      } finally {
+        indicatorRequestInFlight = false
+      }
     }
 
     const loadChart = async () => {
@@ -132,11 +139,6 @@ function GoldChart({ timeframe, onFeedUpdate }) {
             color: Number(latestCandle.close) >= Number(latestCandle.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
           })
           latestBar = { ...latestRow }
-          if (Date.now() - lastIndicatorRefresh >= 15000) {
-            try { await updateIndicators() } catch (error) {
-              if (error.name !== 'AbortError') console.warn('Indicator refresh failed:', error)
-            }
-          }
         }
         onFeedUpdate({ status: 'connected', price: Number(latestCandle.close), time: latestCandle.time, source: candleData.source || 'MetaTrader 5 terminal' })
         chartRef.current?.setAttribute('data-feed-status', 'connected')
@@ -204,13 +206,19 @@ function GoldChart({ timeframe, onFeedUpdate }) {
 
     chartRef.current.setAttribute('data-feed-status', 'loading')
     void loadChart()
-    const candleTimer = setInterval(loadChart, 2000)
     const tickTimer = setInterval(loadTick, 250)
+    const indicatorTimer = setInterval(() => {
+      if (initialized && Date.now() - lastIndicatorRefresh >= 15000) {
+        void updateIndicators().catch(error => {
+          if (!cancelled && error.name !== 'AbortError') console.warn('Indicator refresh failed:', error)
+        })
+      }
+    }, 15000)
     return () => {
       cancelled = true
       controller.abort()
-      clearInterval(candleTimer)
       clearInterval(tickTimer)
+      clearInterval(indicatorTimer)
       resizeObserver?.disconnect()
       chart?.remove()
     }
