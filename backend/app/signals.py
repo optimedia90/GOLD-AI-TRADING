@@ -139,6 +139,90 @@ def detect_support_resistance_and_liquidity(
     }
 
 
+def detect_order_blocks_and_fvg(
+    candles: list[dict[str, Any]],
+    lookback: int = 50,
+) -> dict[str, Any]:
+    """Detect simple displacement-backed order blocks and three-candle FVGs.
+
+    These are rule-based candidate zones, not institutional order-flow proof.
+    Only supplied (completed) candles are evaluated. A zone is marked mitigated
+    when a later candle trades into its price range.
+    """
+    if lookback < 3:
+        raise ValueError("lookback must be at least 3")
+    data = candles[-lookback:]
+    if len(data) < 3:
+        return {"status": "insufficient_data", "bullish_order_blocks": [],
+                "bearish_order_blocks": [], "bullish_fvgs": [], "bearish_fvgs": []}
+
+    def body(c: dict[str, Any]) -> float:
+        return abs(float(c["close"]) - float(c["open"]))
+
+    bullish_obs: list[dict[str, Any]] = []
+    bearish_obs: list[dict[str, Any]] = []
+    bullish_fvgs: list[dict[str, Any]] = []
+    bearish_fvgs: list[dict[str, Any]] = []
+
+    for i in range(1, len(data)):
+        previous, impulse = data[i - 1], data[i]
+        prev_open, prev_close = float(previous["open"]), float(previous["close"])
+        imp_open, imp_close = float(impulse["open"]), float(impulse["close"])
+        # Opposite candle followed by a decisive close beyond its full range.
+        if prev_close < prev_open and imp_close > imp_open and imp_close > float(previous["high"]):
+            bullish_obs.append({
+                "time": previous.get("time"), "low": round(float(previous["low"]), 5),
+                "high": round(float(previous["high"]), 5), "index": i - 1,
+                "mitigated": any(
+                    float(c["low"]) <= float(previous["high"])
+                    and float(c["high"]) >= float(previous["low"])
+                    for c in data[i + 1:]
+                ),
+            })
+        elif prev_close > prev_open and imp_close < imp_open and imp_close < float(previous["low"]):
+            bearish_obs.append({
+                "time": previous.get("time"), "low": round(float(previous["low"]), 5),
+                "high": round(float(previous["high"]), 5), "index": i - 1,
+                "mitigated": any(
+                    float(c["low"]) <= float(previous["high"])
+                    and float(c["high"]) >= float(previous["low"])
+                    for c in data[i + 1:]
+                ),
+            })
+
+    for i in range(2, len(data)):
+        first, middle, third = data[i - 2], data[i - 1], data[i]
+        first_high, first_low = float(first["high"]), float(first["low"])
+        third_high, third_low = float(third["high"]), float(third["low"])
+        if third_low > first_high:
+            bullish_fvgs.append({
+                "time": third.get("time), "low": round(first_high, 5),
+                "high": round(third_low, 5), "index": i,
+                "mitigated": any(
+                    float(c["low"]) <= third_low and float(c["high"]) >= first_high
+                    for c in data[i + 1:]
+                ),
+            })
+        elif third_high < first_low:
+            bearish_fvgs.append({
+                "time": third.get("time), "low": round(third_high, 5),
+                "high": round(first_low, 5), "index": i,
+                "mitigated": any(
+                    float(c["low"]) <= first_low and float(c["high"]) >= third_high
+                    for c in data[i + 1:]
+                ),
+            })
+
+    return {
+        "status": "ok",
+        "bullish_order_blocks": bullish_obs[-5:],
+        "bearish_order_blocks": bearish_obs[-5:],
+        "bullish_fvgs": bullish_fvgs[-5:],
+        "bearish_fvgs": bearish_fvgs[-5:],
+        "method": "Opposite-candle displacement zones and three-candle price gaps",
+    }
+
+
 def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
     # MT5 position 0 is the currently-forming candle. Assess the last completed bar.
     if len(candles) < 30:
@@ -195,6 +279,7 @@ def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "market_structure": detect_market_structure(completed),
         "support_resistance_liquidity": detect_support_resistance_and_liquidity(completed),
+        "order_blocks_fvg": detect_order_blocks_and_fvg(completed),
         "method": "Rule-based EMA(9/21) + RSI(14) + Bollinger(20,2) + ATR(14) + confirmed swing structure",
         "is_ai_prediction": False,
         "is_trade_recommendation": False,
