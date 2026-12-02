@@ -102,7 +102,7 @@ async def market_data_tick(
 async def account_snapshot() -> dict[str, Any]:
     """Read current MT5 account equity, balance and floating P/L; never trades."""
     return get_account_snapshot()
-\n@app.get("/api/v1/market-data/symbol-specification", tags=["market-data"])
+@app.get("/api/v1/market-data/symbol-specification", tags=["market-data"])
 async def market_data_symbol_specification(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
 ) -> dict[str, Any]:
