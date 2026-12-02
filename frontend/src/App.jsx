@@ -142,26 +142,29 @@ function BotsPanel() {
 
 const APP_SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
 
-function getSavedTimeframe() {
+function getSavedAppSettings() {
   try {
     const settings = JSON.parse(window.localStorage.getItem(APP_SETTINGS_STORAGE_KEY) || 'null')
-    return ['M1', 'M5', 'M15', 'H1', 'H4', 'D1'].includes(settings?.timeframe)
-      ? settings.timeframe
-      : 'H1'
+    return {
+      timeframe: ['M1', 'M5', 'M15', 'H1', 'H4', 'D1'].includes(settings?.timeframe) ? settings.timeframe : 'H1',
+      notifications: typeof settings?.notifications === 'boolean' ? settings.notifications : true,
+      compact: typeof settings?.compact === 'boolean' ? settings.compact : false,
+    }
   } catch {
-    return 'H1'
+    return { timeframe: 'H1', notifications: true, compact: false }
   }
 }
 
 function App() {
   const [activeNav, setActiveNav] = useState('Dashboard')
-  const [timeframe, setTimeframe] = useState(getSavedTimeframe)
+  const [savedAppSettings] = useState(getSavedAppSettings)
+  const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
 
   return (
-    <div className="app-shell">
+    <div className={'app-shell ' + (savedAppSettings.compact ? 'compact-ui' : '')}>
       <header className="topbar">
         <button className="mobile-menu" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle navigation" aria-expanded={mobileMenu}><Menu size={20} /></button>
         <div className="brand">
@@ -173,10 +176,10 @@ function App() {
         <div className="system-online"><i /> UI Preview</div>
         <div className="top-chip"><Activity size={15} /> Demo Feed</div>
         <div className="top-chip broker-chip"><Wallet size={15} /> MT5 Offline <AlertTriangle size={14} className="red" /></div>
-        <button className="icon-button notification-button" aria-label="Notifications" onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} /><i /></button>
+        <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
         <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
         {showProfile && <div className="notification-popover profile-popover"><strong>Demo Operator</strong><p>Gold AI workspace</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
-        {showNotifications && <div className="notification-popover"><strong>Notifications</strong><p>No live alerts connected yet.</p><small>Notification service will be added in a later phase.</small></div>}
+        {showNotifications && <div className="notification-popover"><strong>Notifications</strong>{savedAppSettings.notifications ? <><p>No live alerts connected yet.</p><small>Notification preference is enabled; live alert delivery is not connected.</small></> : <><p>Notifications are turned off.</p><small>Enable Signal notifications in Settings to show alert status here.</small></>}</div>}
       </header>
 
       <div className="workspace">
