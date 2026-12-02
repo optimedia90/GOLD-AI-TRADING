@@ -318,3 +318,117 @@ def build_walk_forward_report(
         "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "walk_forward_simulation_only"},
     }
+
+
+
+def _diagnostic_group_summary(trades: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for trade in trades:
+        label = str(trade.get(key) or "unknown")
+        groups.setdefault(label, []).append(trade)
+    rows = []
+    for label, items in sorted(groups.items()):
+        summary = _trade_summary(items)
+        values = [float(t["r_multiple"]) for t in items if t.get("outcome") in {"win", "loss"} and t.get("r_multiple") is not None]
+        cumulative = peak = drawdown = 0.0
+        current_streak = max_loss_streak = 0
+        for value in values:
+            cumulative += value
+            peak = max(peak, cumulative)
+            drawdown = max(drawdown, peak - cumulative)
+            if value < 0:
+                current_streak += 1
+                max_loss_streak = max(max_loss_streak, current_streak)
+            else:
+                current_streak = 0
+        rows.append({
+            "group": label,
+            **summary,
+            "max_drawdown_r": round(drawdown, 5),
+            "max_consecutive_losses": max_loss_streak,
+        })
+    return rows
+
+
+def build_strategy_diagnostics(
+    candles: list[dict[str, Any]],
+    symbol: str = "XAUUSD",
+    timeframe: str = "M15",
+    spread_price: float = 0.0,
+    slippage_price: float = 0.0,
+) -> dict[str, Any]:
+    """Describe historical outcomes by side, UTC session and simple volatility/trend regime."""
+    from datetime import datetime
+    from statistics import median
+    from app.indicators import calculate_indicators
+
+    report = run_backtest(
+        candles, symbol=symbol, timeframe=timeframe,
+        spread_price=spread_price, slippage_price=slippage_price,
+    )
+    if report.get("status") != "ok":
+        return {
+            "status": report.get("status", "insufficient_data"),
+            "symbol": symbol, "timeframe": timeframe,
+            "message": report.get("message", "Insufficient candles for diagnostics."),
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+
+    indicator_rows = calculate_indicators(candles).get("indicators", [])
+    atr_values = [float(row["atr_14"]) if row.get("atr_14") is not None else None for row in indicator_rows]
+    enriched = []
+    for trade in report["trades"]:
+        entry_time = trade.get("entry_time")
+        candle_index = next((i for i, candle in enumerate(candles) if candle.get("time") == entry_time), None)
+        if candle_index is None:
+            continue
+        candle = candles[candle_index]
+        try:
+            stamp = datetime.fromisoformat(str(entry_time).replace("Z", "+00:00"))
+            hour = stamp.hour
+            session = "Asia" if 0 <= hour < 7 else "London" if 7 <= hour < 13 else "New York" if 13 <= hour < 21 else "Rollover"
+        except (TypeError, ValueError):
+            session = "unknown"
+
+        row = indicator_rows[candle_index] if candle_index < len(indicator_rows) else {}
+        ema9, ema21, atr = row.get("ema_9"), row.get("ema_21"), row.get("atr_14")
+        recent_atr = [value for value in atr_values[max(0, candle_index - 50):candle_index] if value is not None]
+        high_volatility = bool(atr is not None and recent_atr and float(atr) > median(recent_atr) * 1.5)
+        if high_volatility:
+            regime = "high_volatility"
+        elif ema9 is not None and ema21 is not None and atr and abs(float(ema9) - float(ema21)) >= 0.15 * float(atr):
+            regime = "trending_up" if float(ema9) > float(ema21) else "trending_down"
+        else:
+            regime = "ranging_or_unclear"
+
+        enriched.append({
+            **trade,
+            "session_utc": session,
+            "market_regime": regime,
+        })
+
+    closed = [trade for trade in enriched if trade.get("outcome") in {"win", "loss"}]
+    values = [float(t["r_multiple"]) for t in closed if t.get("r_multiple") is not None]
+    losing_streak = current = 0
+    for value in values:
+        if value < 0:
+            current += 1
+            losing_streak = max(losing_streak, current)
+        else:
+            current = 0
+
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "metrics": _trade_summary(enriched),
+        "by_direction": _diagnostic_group_summary(enriched, "direction"),
+        "by_session_utc": _diagnostic_group_summary(enriched, "session_utc"),
+        "by_market_regime": _diagnostic_group_summary(enriched, "market_regime"),
+        "max_consecutive_losses": losing_streak,
+        "trades_analyzed": len(enriched),
+        "session_note": "Sessions are approximate UTC hour buckets (Asia 00–07, London 07–13, New York 13–21, Rollover 21–24); daylight-saving changes are not applied.",
+        "regime_note": "Regime is a descriptive EMA(9/21)-to-ATR and ATR-median heuristic, not a formal ADX or volatility model.",
+        "cost_model": report.get("cost_model"),
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_diagnostics_only"},
+    }
