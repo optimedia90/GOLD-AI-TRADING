@@ -8,7 +8,7 @@ from fastapi import HTTPException, Query
 
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles
 from app.indicators import calculate_indicators
-from app.signals import generate_signal
+from app.signals import generate_signal, analyze_multi_timeframe
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
 
 
@@ -116,6 +116,27 @@ async def market_data_indicators(
         "latest": calculated["indicators"][-1] if calculated["indicators"] else None,
     }
 
+
+
+@app.get("/api/v1/market-data/multi-timeframe", tags=["market-data"])
+async def market_data_multi_timeframe(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+) -> dict[str, Any]:
+    """Compare M5/M15/H1/H4 biases using completed MT5 candles; read-only."""
+    timeframes = ("M5", "M15", "H1", "H4")
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    sources: dict[str, str | None] = {}
+    for timeframe in timeframes:
+        market_data = get_candles(symbol, timeframe, 200)
+        sources[timeframe] = market_data.get("source")
+        candles_by_timeframe[timeframe] = (
+            market_data.get("candles", []) if market_data.get("status") == "ok" else []
+        )
+    analysis = analyze_multi_timeframe(candles_by_timeframe, timeframes)
+    return {
+        **analysis, "symbol": symbol, "source_by_timeframe": sources,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
 
 
 @app.get("/api/v1/signals/latest", tags=["signals"])
