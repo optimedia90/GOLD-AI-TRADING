@@ -353,7 +353,22 @@ function loadRiskInputs() {
 function RiskPage() {
  const [inputs,setInputs]=useState(loadRiskInputs)
  const [saved,setSaved]=useState(false)
+ const [symbolSpec,setSymbolSpec]=useState(null)
+ const [specLoading,setSpecLoading]=useState(false)
+ const [specError,setSpecError]=useState('')
  const update=(key,value)=>{setInputs(old=>({...old,[key]:value}));setSaved(false)}
+ const loadSymbolSpec=async()=>{
+  setSpecLoading(true);setSpecError('')
+  try{
+   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+   const response=await fetch(base+'/api/v1/market-data/symbol-specification?symbol=XAUUSD',{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok'||!Number.isFinite(Number(data.value_per_point_per_lot))) throw new Error(data.message||'Broker contract specifications are incomplete.')
+   setSymbolSpec(data)
+   update('tickValue',String(data.value_per_point_per_lot))
+  }catch(error){setSpecError(error.message||'Could not load MT5 contract specifications.')}
+  finally{setSpecLoading(false)}
+ }
  const balance=Number(inputs.balance),riskPct=Number(inputs.risk),stopDistance=Number(inputs.stop),pointValue=Number(inputs.tickValue)
  const dailyLimit=Number(inputs.dailyLimit),maxPositions=Number(inputs.maxPositions)
  const validBalance=Number.isFinite(balance)&&balance>0
@@ -365,6 +380,13 @@ function RiskPage() {
  const riskCash=validBalance&&validRisk?balance*riskPct/100:0
  const perLotRisk=validStop&&validPointValue?stopDistance*pointValue:0
  const lots=perLotRisk>0?riskCash/perLotRisk:0
+ const volumeStep=Number(symbolSpec?.volume_step)||0
+ const volumeMin=Number(symbolSpec?.volume_min)||0
+ const volumeMax=Number(symbolSpec?.volume_max)||0
+ const brokerLots=volumeStep>0?Math.floor((lots+1e-10)/volumeStep)*volumeStep:0
+ const lotDigits=volumeStep>0?Math.min(8,Math.max(0,(String(volumeStep).split('.')[1]||'').length)):2
+ const brokerLotValid=Boolean(symbolSpec)&&brokerLots>=volumeMin&&(!volumeMax||brokerLots<=volumeMax)
+ const estimatedRoundedRisk=brokerLotValid?brokerLots*perLotRisk:0
  const fmt=value=>inputs.currency+' '+value.toFixed(2)
  const saveInputs=()=>{
   try {window.localStorage.setItem(RISK_STORAGE_KEY,JSON.stringify(inputs));setSaved(true)}
@@ -380,10 +402,14 @@ function RiskPage() {
    <label className="field-label">Stop distance (points)<input type="number" min="0.01" step="any" value={inputs.stop} onChange={e=>update('stop',e.target.value)}/></label>
    <label className="field-label">Value per point per lot<input type="number" min="0.000001" step="any" value={inputs.tickValue} onChange={e=>update('tickValue',e.target.value)}/></label>
   </div>
+  <div className="backtest-validation-controls"><button className="gold-action" onClick={loadSymbolSpec} disabled={specLoading}>{specLoading?<RefreshCw size={14} className="spin"/>:<RefreshCw size={14}/>} {specLoading?'Reading MT5 specs…':'Load XAUUSD contract specs from MT5'}</button>{symbolSpec&&<span className="muted">MT5 specs loaded · {symbolSpec.currency_profit||'profit currency'} · volume step {symbolSpec.volume_step}</span>}</div>
+  {specError&&<p className="risk-warning">{specError}</p>}
+  {symbolSpec&&<p className="muted-paragraph">Broker specification: point {symbolSpec.point} · tick size {symbolSpec.trade_tick_size} · tick value {symbolSpec.trade_tick_value} · contract {symbolSpec.contract_size} · volume {symbolSpec.volume_min}–{symbolSpec.volume_max} step {symbolSpec.volume_step}. Profit currency: {symbolSpec.currency_profit||'not supplied'}.</p>}
   {(!validBalance||!validRisk||!validStop||!validPointValue)&&<p className="risk-warning">Enter a positive balance, risk percentage (up to 100%), stop distance and point value to calculate a position size.</p>}
   <div className="risk-result"><span>Maximum planned loss</span><strong>{validBalance&&validRisk?fmt(riskCash):'—'}</strong></div>
   <div className="risk-result"><span>Indicative lot size (unrounded)</span><strong>{validBalance&&validRisk&&validStop&&validPointValue?lots.toFixed(4):'—'}</strong></div>
-  <p className="muted-paragraph">Formula: risk budget ÷ (stop distance × value per point per lot). The result is theoretical and is not rounded to your broker's lot step. Confirm tick size, tick value, contract size, quote currency, conversion rate and symbol specification with Vantage MT5 before using it.</p>
+  {symbolSpec&&<><div className="risk-result"><span>Broker-step lot size (rounded down)</span><strong>{brokerLotValid?brokerLots.toFixed(lotDigits)+' lots':'Below broker minimum / invalid'}</strong></div><div className="risk-result"><span>Estimated risk at broker-step size</span><strong>{brokerLotValid?fmt(estimatedRoundedRisk):'—'}</strong></div></>}
+  <p className="muted-paragraph">Formula: risk budget ÷ (stop distance in broker points × value per point per lot). When MT5 specifications are loaded, the calculator rounds volume down to the broker step so planned risk is not increased by rounding. Check that account currency matches the broker's profit-currency conversion; the calculator does not fetch your account balance or convert currencies.</p>
   <button className="gold-action" onClick={saveInputs}><CheckCircle2 size={14}/> Save calculator inputs</button>{saved&&<span className="save-confirm">Inputs saved in this browser on this device.</span>}
   </Panel>
    <Panel title="Account Protection Rules" icon={ShieldCheck}>
