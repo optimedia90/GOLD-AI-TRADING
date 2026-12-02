@@ -180,9 +180,12 @@ function BotsPage() {
 
 function HistoryPage() {
  const [asset,setAsset]=useState('All')
+ const [timeframe,setTimeframe]=useState('All')
+ const [period,setPeriod]=useState('ALL')
  const [side,setSide]=useState('All')
  const [outcome,setOutcome]=useState('All')
  const [q,setQ]=useState('')
+ const [now,setNow]=useState(Date.now())
  const [selected,setSelected]=useState(null)
  const [items,setItems]=useState([])
  const [loading,setLoading]=useState(true)
@@ -197,6 +200,7 @@ function HistoryPage() {
     const data=await response.json()
     if(!response.ok) throw new Error(data.detail||'Signal history request failed.')
     setItems(Array.isArray(data.items)?data.items:[])
+    setNow(Date.now())
     setError('')
    }catch(err){if(err.name!=='AbortError')setError(err.message||'Could not load signal history.')}
    finally{if(!controller.signal.aborted)setLoading(false)}
@@ -205,22 +209,27 @@ function HistoryPage() {
   const timer=setInterval(load,30000)
   return ()=>{controller.abort();clearInterval(timer)}
  },[apiBase])
+ const cutoff=period==='24H'?now-86400000:period==='7D'?now-7*86400000:period==='30D'?now-30*86400000:period==='90D'?now-90*86400000:0
  const filtered=useMemo(()=>items.filter(s=>{
   const direction=s.direction||'WAIT'
   const status=s.outcome||'no_trade'
+  const stamp=Date.parse(s.candle_time)
+  const matchesPeriod=!cutoff||(Number.isFinite(stamp)&&stamp>=cutoff)
   const matchesOutcome=outcome==='All'||status===outcome
-  return (asset==='All'||s.symbol===asset)&&(side==='All'||direction===side)&&matchesOutcome&&(!q||[s.id,s.symbol,s.timeframe,direction,status,s.reason].join(' ').toLowerCase().includes(q.toLowerCase()))
- }),[items,asset,side,outcome,q])
+  return matchesPeriod&&(asset==='All'||s.symbol===asset)&&(timeframe==='All'||s.timeframe===timeframe)&&(side==='All'||direction===side)&&matchesOutcome&&(!q||[s.id,s.symbol,s.timeframe,direction,status,s.reason].join(' ').toLowerCase().includes(q.toLowerCase()))
+ }),[items,asset,timeframe,period,cutoff,side,outcome,q])
  const fmt=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
  const rows=filtered.map(s=>[s.id,new Date(s.candle_time).toLocaleString(),s.symbol,s.timeframe,s.direction,fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),s.outcome.toUpperCase(),s.pnl_points===null?'—':(s.pnl_points>0?'+':'')+fmt(s.pnl_points)+' pts',String(s.confidence)+'%'])
- const wins=items.filter(s=>s.outcome==='win').length
- const losses=items.filter(s=>s.outcome==='loss').length
+ const wins=filtered.filter(s=>s.outcome==='win').length
+ const losses=filtered.filter(s=>s.outcome==='loss').length
  const exportRows=[['ID','Candle time','Symbol','Timeframe','Direction','Entry','Stop loss','TP1','Outcome','P/L points','Checklist score'],...rows]
  return <div className="workspace-page">
   <PageHeading eyebrow="SIGNAL AUDIT TRAIL" title="Signal History" description="Persisted rule-based assessments and TP1/SL outcomes from the backend" tag="LIVE DATABASE"/>
-  <Metrics items={[[ 'Total Assessments',String(items.length),'Saved backend records'],['TP1 Wins',String(wins),'Resolved outcomes'],['SL Losses',String(losses),'Resolved outcomes'],['Pending Setups',String(items.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL']]}/>
+  <Metrics items={[[ 'Filtered Assessments',String(filtered.length),'Matching saved records'],['TP1 Wins',String(wins),'Resolved outcomes'],['SL Losses',String(losses),'Resolved outcomes'],['Pending Setups',String(filtered.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL']]}/>
   <section className="panel page-panel">
    <div className="history-filters">
+    <label><span>PERIOD</span><select className="dark-select" value={period} onChange={e=>setPeriod(e.target.value)}>{['24H','7D','30D','90D','ALL'].map(x=><option key={x}>{x}</option>)}</select></label>
+    <label><span>TIMEFRAME</span><select className="dark-select" value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{['All','M1','M5','M15','H1','H4'].map(x=><option key={x}>{x}</option>)}</select></label>
     <label><span>ASSET</span><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}>{['All','XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label>
     <label><span>DIRECTION</span><select className="dark-select" value={side} onChange={e=>setSide(e.target.value)}>{['All','BUY','SELL','WAIT'].map(x=><option key={x}>{x}</option>)}</select></label>
     <label><span>OUTCOME</span><select className="dark-select" value={outcome} onChange={e=>setOutcome(e.target.value)}>{['All','pending','win','loss','no_trade'].map(x=><option key={x} value={x}>{x==='All'?'All':x.replace('_',' ').toUpperCase()}</option>)}</select></label>
@@ -231,7 +240,7 @@ function HistoryPage() {
    {error&&<div className="risk-warning">{error} Check that the FastAPI backend is running.</div>}
    {!loading&&!error&&<><DataTable headers={['Signal ID','Candle Time','Asset','TF','Side','Entry','SL','TP1','Outcome','P/L','Score']} rows={rows.map((r,i)=>[<button key={filtered[i].id} className="table-link" onClick={()=>setSelected(filtered[i])}>{r[0]}</button>,...r.slice(1)])}/>{filtered.length===0&&<div className="empty-state"><Search/><strong>No saved signals match</strong><p>Generate a backend assessment or change your filters.</p></div>}</>}
   </section>
-  {selected&&<Panel title={'Signal details · #'+selected.id} icon={Target} action={<button className="text-action" onClick={()=>setSelected(null)}>Close</button>}><div className="detail-grid">{[['Asset',selected.symbol],['Direction',selected.direction],['Timeframe',selected.timeframe],['Candle time',new Date(selected.candle_time).toLocaleString()],['Entry',fmt(selected.entry)],['Stop Loss',fmt(selected.stop_loss)],['Take Profit 1',fmt(selected.take_profit_1)],['Outcome',selected.outcome],['P/L points',selected.pnl_points===null?'—':fmt(selected.pnl_points)],['Checklist score',selected.confidence+'%'],['Reason',selected.reason||'—'],['Method',selected.method||'—']].map(x=><div key={x[0]}><span>{x[0]}</span><b>{x[1]}</b></div>)}</div></Panel>}
+  {selected&&<Panel title={'Signal details · #'+selected.id} icon={Target} action={<button className="text-action" onClick={()=>setSelected(null)}>Close</button>}><div className="detail-grid">{[['Asset',selected.symbol],['Direction',selected.direction],['Timeframe',selected.timeframe],['Candle time',new Date(selected.candle_time).toLocaleString()],['Entry',fmt(selected.entry)],['Stop Loss',fmt(selected.stop_loss)],['Take Profit 1',fmt(selected.take_profit_1)],['Exit price',fmt(selected.exit_price)],['Resolved candle',selected.resolved_candle_time?new Date(selected.resolved_candle_time).toLocaleString():'—'],['Outcome',selected.outcome],['P/L points',selected.pnl_points===null?'—':fmt(selected.pnl_points)],['R multiple',selected.entry!=null&&selected.stop_loss!=null&&Number(selected.entry)!==Number(selected.stop_loss)&&selected.pnl_points!=null?(Number(selected.pnl_points)/Math.abs(Number(selected.entry)-Number(selected.stop_loss))).toFixed(2)+'R':'—'],['Checklist score',selected.confidence+'%'],['Reason',selected.reason||'—'],['Method',selected.method||'—'],['Indicators',JSON.stringify(selected.indicators||{})]].map(x=><div key={x[0]}><span>{x[0]}</span><b>{x[1]}</b></div>)}</div></Panel>}
   <Disclaimer>Records are read from the local SQLite signal-history database. BUY/SELL setups are technical assessments only; no broker order is placed. P/L is price points, not account-currency money.</Disclaimer>
  </div>
 }
