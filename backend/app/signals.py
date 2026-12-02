@@ -142,22 +142,64 @@ def detect_support_resistance_and_liquidity(
 def detect_order_blocks_and_fvg(
     candles: list[dict[str, Any]],
     lookback: int = 50,
+    displacement_atr_multiple: float = 0.8,
 ) -> dict[str, Any]:
-    """Detect simple displacement-backed order blocks and three-candle FVGs.
+    """Detect displacement-backed OB/FVG candidates with freshness and invalidation.
 
-    These are rule-based candidate zones, not institutional order-flow proof.
-    Only supplied (completed) candles are evaluated. A zone is marked mitigated
-    when a later candle trades into its price range.
+    Mitigation is measured from candles after zone creation. A partial revisit
+    records penetration; a full mitigation traverses the entire zone. OBs are
+    invalidated by a completed close beyond the far edge. These are technical
+    candidate zones, not proof of institutional order flow.
     """
     if lookback < 3:
         raise ValueError("lookback must be at least 3")
+    if displacement_atr_multiple < 0:
+        raise ValueError("displacement_atr_multiple cannot be negative")
     data = candles[-lookback:]
     if len(data) < 3:
         return {"status": "insufficient_data", "bullish_order_blocks": [],
                 "bearish_order_blocks": [], "bullish_fvgs": [], "bearish_fvgs": []}
 
-    def body(c: dict[str, Any]) -> float:
-        return abs(float(c["close"]) - float(c["open"]))
+    def true_range(index: int) -> float:
+        candle = data[index]
+        previous_close = float(data[index - 1]["close"]) if index else float(candle["close"])
+        high, low = float(candle["high"]), float(candle["low"])
+        return max(high - low, abs(high - previous_close), abs(low - previous_close))
+
+    def atr_before(index: int, period: int = 14) -> float | None:
+        if index < period:
+            return None
+        values = [true_range(pos) for pos in range(index - period, index)]
+        return sum(values) / len(values) if values else None
+
+    def zone_state(low: float, high: float, later: list[dict[str, Any]], bullish: bool,
+                   kind: str) -> dict[str, Any]:
+        penetration = 0.0
+        first_touch = None
+        invalidated = False
+        for candle in later:
+            candle_low, candle_high = float(candle["low"]), float(candle["high"])
+            overlap = max(0.0, min(high, candle_high) - max(low, candle_low))
+            if overlap > 0:
+                if first_touch is None:
+                    first_touch = candle.get("time")
+                penetration = max(penetration, min(1.0, overlap / max(high - low, 1e-12)))
+            close = float(candle["close"])
+            if kind == "ob":
+                if (bullish and close < low) or (not bullish and close > high):
+                    invalidated = True
+            else:
+                if (bullish and close <= low) or (not bullish and close >= high):
+                    invalidated = True
+        fully_mitigated = penetration >= 0.999
+        return {
+            "mitigated": fully_mitigated,
+            "partially_mitigated": penetration > 0 and not fully_mitigated,
+            "mitigation_percent": round(penetration * 100, 1),
+            "first_retest_time": first_touch,
+            "invalidated": invalidated,
+            "fresh": penetration == 0 and not invalidated,
+        }
 
     bullish_obs: list[dict[str, Any]] = []
     bearish_obs: list[dict[str, Any]] = []
@@ -168,49 +210,57 @@ def detect_order_blocks_and_fvg(
         previous, impulse = data[i - 1], data[i]
         prev_open, prev_close = float(previous["open"]), float(previous["close"])
         imp_open, imp_close = float(impulse["open"]), float(impulse["close"])
-        # Opposite candle followed by a decisive close beyond its full range.
-        if prev_close < prev_open and imp_close > imp_open and imp_close > float(previous["high"]):
+        impulse_body = abs(imp_close - imp_open)
+        atr_value = atr_before(i)
+        displacement_valid = (
+            atr_value is None or impulse_body >= atr_value * displacement_atr_multiple
+        )
+        if (prev_close < prev_open and imp_close > imp_open
+                and imp_close > float(previous["high"]) and displacement_valid):
+            low, high = float(previous["low"]), float(previous["high"])
+            state = zone_state(low, high, data[i + 1:], True, "ob")
             bullish_obs.append({
-                "time": previous.get("time"), "low": round(float(previous["low"]), 5),
-                "high": round(float(previous["high"]), 5), "index": i - 1,
-                "mitigated": any(
-                    float(c["low"]) <= float(previous["high"])
-                    and float(c["high"]) >= float(previous["low"])
-                    for c in data[i + 1:]
-                ),
+                "time": previous.get("time"), "low": round(low, 5),
+                "high": round(high, 5), "index": i - 1,
+                "age_bars": len(data) - 1 - (i - 1),
+                "displacement_body": round(impulse_body, 5),
+                "displacement_atr": round(impulse_body / atr_value, 2) if atr_value else None,
+                "displacement_validation": "passed" if atr_value else "not_scored_insufficient_history",
+                **state,
             })
-        elif prev_close > prev_open and imp_close < imp_open and imp_close < float(previous["low"]):
+        elif (prev_close > prev_open and imp_close < imp_open
+              and imp_close < float(previous["low"]) and displacement_valid):
+            low, high = float(previous["low"]), float(previous["high"])
+            state = zone_state(low, high, data[i + 1:], False, "ob")
             bearish_obs.append({
-                "time": previous.get("time"), "low": round(float(previous["low"]), 5),
-                "high": round(float(previous["high"]), 5), "index": i - 1,
-                "mitigated": any(
-                    float(c["low"]) <= float(previous["high"])
-                    and float(c["high"]) >= float(previous["low"])
-                    for c in data[i + 1:]
-                ),
+                "time": previous.get("time"), "low": round(low, 5),
+                "high": round(high, 5), "index": i - 1,
+                "age_bars": len(data) - 1 - (i - 1),
+                "displacement_body": round(impulse_body, 5),
+                "displacement_atr": round(impulse_body / atr_value, 2) if atr_value else None,
+                "displacement_validation": "passed" if atr_value else "not_scored_insufficient_history",
+                **state,
             })
 
     for i in range(2, len(data)):
-        first, middle, third = data[i - 2], data[i - 1], data[i]
+        first, third = data[i - 2], data[i]
         first_high, first_low = float(first["high"]), float(first["low"])
         third_high, third_low = float(third["high"]), float(third["low"])
         if third_low > first_high:
+            low, high = first_high, third_low
+            state = zone_state(low, high, data[i + 1:], True, "fvg")
             bullish_fvgs.append({
-                "time": third.get("time"), "low": round(first_high, 5),
-                "high": round(third_low, 5), "index": i,
-                "mitigated": any(
-                    float(c["low"]) <= third_low and float(c["high"]) >= first_high
-                    for c in data[i + 1:]
-                ),
+                "time": third.get("time"), "low": round(low, 5),
+                "high": round(high, 5), "index": i,
+                "age_bars": len(data) - 1 - i, **state,
             })
         elif third_high < first_low:
+            low, high = third_high, first_low
+            state = zone_state(low, high, data[i + 1:], False, "fvg")
             bearish_fvgs.append({
-                "time": third.get("time"), "low": round(third_high, 5),
-                "high": round(first_low, 5), "index": i,
-                "mitigated": any(
-                    float(c["low"]) <= first_low and float(c["high"]) >= third_high
-                    for c in data[i + 1:]
-                ),
+                "time": third.get("time"), "low": round(low, 5),
+                "high": round(high, 5), "index": i,
+                "age_bars": len(data) - 1 - i, **state,
             })
 
     return {
@@ -219,7 +269,8 @@ def detect_order_blocks_and_fvg(
         "bearish_order_blocks": bearish_obs[-5:],
         "bullish_fvgs": bullish_fvgs[-5:],
         "bearish_fvgs": bearish_fvgs[-5:],
-        "method": "Opposite-candle displacement zones and three-candle price gaps",
+        "parameters": {"lookback": len(data), "displacement_atr_multiple": displacement_atr_multiple},
+        "method": "Opposing-candle break with ATR displacement check when history permits; three-candle FVG; post-creation mitigation and close invalidation",
     }
 
 
