@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Activity, AlertTriangle, RefreshCw, ShieldAlert, ShieldCheck,
 } from 'lucide-react'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 const TIMEFRAMES = ['M5', 'M15', 'H1', 'H4']
+const EMPTY_OBJECT = Object.freeze({})
 
 function label(value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -50,7 +51,6 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
 
 
   const refresh = useCallback(async (signal) => {
-    setFeedState(previous => previous === 'connected' ? 'refreshing' : 'loading')
     try {
       const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe: selectedTimeframe })
       const response = await fetch(API_BASE + '/api/v1/strategy/advanced?' + params, {
@@ -80,7 +80,7 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
     }
   }, [refresh])
 
-  const components = payload?.components || {}
+  const components = payload?.components || EMPTY_OBJECT
   const structure = components.market_structure || {}
   const liquidity = components.liquidity || {}
   const zones = components.order_blocks_fvg || {}
@@ -92,13 +92,11 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
   const news = context.news_risk || {}
   const readiness = payload?.readiness || {}
 
-  const timeframeRows = useMemo(() => {
-    const source = mtf.timeframes || mtf.trends || mtf
-    return TIMEFRAMES.map(tf => {
-      const item = source?.[tf] || {}
-      return { timeframe: tf, trend: item.trend || item.bias || item.direction || (typeof item === 'string' ? item : 'unknown'), detail: item.reason || item.structure || '' }
-    })
-  }, [mtf])
+  const source = mtf.timeframes || mtf.trends || mtf
+  const timeframeRows = TIMEFRAMES.map(tf => {
+    const item = source?.[tf] || {}
+    return { timeframe: tf, trend: item.trend || item.bias || item.direction || (typeof item === 'string' ? item : 'unknown'), detail: item.reason || item.structure || '' }
+  })
 
   const orderBlockCount = (zones.bullish_order_blocks?.length || 0) + (zones.bearish_order_blocks?.length || 0)
   const fvgCount = (zones.bullish_fvgs?.length || 0) + (zones.bearish_fvgs?.length || 0)
