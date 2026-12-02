@@ -191,3 +191,41 @@ def get_historical_candles(
             }
         except Exception as exc:
             return {"status": "error", "message": str(exc), "candles": []}
+
+def get_tick(symbol: str) -> dict[str, Any]:
+    """Return the latest broker quote using the persistent read-only MT5 session."""
+    mt5 = _load_mt5()
+    if mt5 is None:
+        return {"status": "unavailable", "message": "MetaTrader5 package is not installed."}
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error())}
+            if not mt5.symbol_select(symbol, True):
+                return {
+                    "status": "symbol_unavailable",
+                    "message": f"Symbol {symbol} is not available in Market Watch.",
+                }
+            tick = mt5.symbol_info_tick(symbol)
+            if tick is None:
+                return {"status": "data_unavailable", "message": str(mt5.last_error())}
+            bid = float(tick.bid or 0.0)
+            ask = float(tick.ask or 0.0)
+            last = float(getattr(tick, "last", 0.0) or 0.0)
+            # OTC FX/metal feeds commonly leave last=0; use the bid as the chart price.
+            price = last if last > 0 else bid
+            if price <= 0:
+                return {"status": "data_unavailable", "message": "MT5 returned an empty bid/ask quote."}
+            time_msc = int(getattr(tick, "time_msc", 0) or 0)
+            timestamp = time_msc / 1000 if time_msc > 0 else int(tick.time)
+            return {
+                "status": "ok", "symbol": symbol, "price": price,
+                "bid": bid, "ask": ask, "spread": round(ask - bid, 10) if bid and ask else None,
+                "time": datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat(),
+                "time_msc": time_msc or None,
+                "source": "MetaTrader 5 terminal",
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+            }
+        except Exception as exc:
+            return {"status": "error", "message": str(exc)}
+
