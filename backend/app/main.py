@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi import HTTPException, Query
 
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles
+from app.indicators import calculate_indicators
 
 
 def _cors_origins() -> list[str]:
@@ -74,6 +75,42 @@ async def market_data_candles(
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
     return get_candles(symbol, normalized_timeframe, count)
+
+
+@app.get("/api/v1/market-data/indicators", tags=["market-data"])
+async def market_data_indicators(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    count: int = Query(default=200, ge=30, le=500),
+) -> dict[str, Any]:
+    """Calculate technical indicators from real MT5 candles; this endpoint never trades."""
+    normalized_timeframe = timeframe.upper()
+    if normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+
+    market_data = get_candles(symbol, normalized_timeframe, count)
+    if market_data.get("status") != "ok":
+        return {
+            "status": market_data.get("status", "unavailable"),
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "message": market_data.get("message", "MT5 market data is unavailable."),
+            "count": 0,
+            "indicators": [],
+        }
+
+    calculated = calculate_indicators(market_data["candles"])
+    return {
+        **calculated,
+        "symbol": symbol,
+        "timeframe": normalized_timeframe,
+        "source": market_data.get("source", "MetaTrader 5 terminal"),
+        "latest_candle": market_data["candles"][-1],
+        "latest": calculated["indicators"][-1] if calculated["indicators"] else None,
+    }
 
 
 @app.get("/", include_in_schema=False)
