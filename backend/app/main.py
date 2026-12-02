@@ -14,7 +14,7 @@ from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
-from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile
+from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -242,6 +242,9 @@ async def latest_signal(
     signal["confluence"] = confluence
     signal["strategy_profile"] = evaluate_strategy_profile(
         strategy_profile, confluence, multi_timeframe, signal.get("strategy_context", {})
+    )
+    signal["strategy_profile_comparison"] = compare_strategy_profiles(
+        confluence, multi_timeframe, signal.get("strategy_context", {})
     )
     signal["confluence_filter_mode"] = "shadow"
     signal["confluence_filter_applied"] = False
