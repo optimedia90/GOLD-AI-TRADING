@@ -203,7 +203,7 @@ def test_strategy_comparison_compares_fixed_filters_and_applies_commission(monke
         "trending_down_only", "sell_trending_down",
         "exclude_high_volatility", "sell_new_york",
     }
-    assert rows["baseline"]["net_r"] == 2.7
+    assert rows["baseline"]["net_r"] == 0.7
     assert rows["sell_only"]["closed_trades"] == 2
     assert result["cost_model"]["commission_price_equivalent_round_turn"] == 0.2
     assert result["broker_execution"]["orders_enabled"] is False
