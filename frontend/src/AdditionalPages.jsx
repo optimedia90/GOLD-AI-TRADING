@@ -512,6 +512,8 @@ function BacktestingPage() {
  const [comparison,setComparison]=useState(null)
  const [comparisonLoading,setComparisonLoading]=useState(false)
  const [commissionPrice,setCommissionPrice]=useState('0')
+ const [walkComparison,setWalkComparison]=useState(null)
+ const [walkComparisonLoading,setWalkComparisonLoading]=useState(false)
  const runValidation=async()=>{
   setValidationLoading(true);setError('');setValidation(null)
   try {
@@ -567,6 +569,17 @@ function BacktestingPage() {
    setComparison(data)
   }catch(e){setError(e.message||'Could not run strategy comparison.')}
   finally{setComparisonLoading(false)}
+ }
+ const runWalkForwardComparison=async()=>{
+  setWalkComparisonLoading(true);setError('');setWalkComparison(null)
+  try{
+   const query=new URLSearchParams({symbol,timeframe:diagnosticsTimeframe,days:String(walkForwardDays),folds:String(walkForwardFolds),spread_price:String(spread),slippage_price:String(slippage),commission_price:String(commissionPrice)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/strategy-comparison/walk-forward?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||!['ok','insufficient_data'].includes(data.status)) throw new Error(data.detail||data.message||'Walk-forward comparison failed.')
+   setWalkComparison(data)
+  }catch(e){setError(e.message||'Could not run walk-forward strategy comparison.')}
+  finally{setWalkComparisonLoading(false)}
  }
  const params=()=>new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage)})
  const run=async()=>{
@@ -634,6 +647,21 @@ function BacktestingPage() {
     <div className="backtest-report-heading"><strong>{comparison.symbol} · {comparison.timeframe} · {comparison.trades_analyzed} closed trades analyzed</strong><span>{comparison.days_requested} days · {comparison.data_source?.provider||'MT5'}</span></div>
     <DataTable headers={['Scenario','Closed','Win rate','Net R after costs','Expectancy R','PF (R)','Max DD (R)','Sample']} rows={(comparison.scenarios||[]).map(x=>[x.label,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—',fmt(x.max_drawdown_r)+'R',x.minimum_sample_met?'30+ trades':'Small sample'])}/>
     <p className="muted-paragraph">{comparison.comparison_policy} {comparison.cost_model?.commission_note}</p>
+   </>}
+  </Panel>
+  <Panel title="Walk-Forward Strategy Comparison · Fixed Filters" icon={TrendingUp}>
+   <div className="backtest-validation-controls">
+    <button className="gold-action" onClick={runWalkForwardComparison} disabled={walkComparisonLoading}>{walkComparisonLoading?<RefreshCw size={14} className="spin"/>:<TrendingUp size={14}/>} {walkComparisonLoading?'Testing OOS folds…':'Run walk-forward comparison'}</button>
+   </div>
+   <p className="muted-paragraph">Runs all eight predeclared filters independently in sequential unseen folds. Uses the selected timeframe, period, fold count, spread, slippage and commission above. No strategy is changed or activated.</p>
+   {walkComparison&&<>
+    <div className="backtest-report-heading"><strong>{walkComparison.symbol} · {walkComparison.timeframe} · {walkComparison.days_requested} days</strong><span>{walkComparison.fold_count} folds · {walkComparison.data_source?.provider||'MT5'}</span></div>
+    <p className="muted-paragraph">{walkComparison.method} · {walkComparison.interpretation_note}</p>
+    <p className="muted-paragraph">Combined out-of-sample results</p>
+    <DataTable headers={['Scenario','Closed','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)','Positive folds','Consistency']} rows={(walkComparison.combined_out_of_sample||[]).map(x=>[x.label,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—',fmt(x.max_drawdown_r)+'R',x.positive_folds+'/'+x.tested_folds,pct(x.fold_consistency_percent)])}/>
+    <p className="muted-paragraph">Per-fold breakdown</p>
+    <DataTable headers={['Fold','Scenario','Closed','Win rate','Net R','Expectancy R','PF (R)']} rows={(walkComparison.folds||[]).flatMap(f=>(f.scenarios||[]).map(x=>['Fold '+f.fold,x.label,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—']))}/>
+    <p className="muted-paragraph">Only the historical out-of-sample windows are included in combined results. Minimum 30 trades is a basic sample warning, not statistical proof. Use measured broker costs; commission is supplied in XAUUSD price-unit equivalent.</p>
    </>}
   </Panel>
   <Panel title="Strategy Diagnostics · Market Behaviour Breakdown" icon={Activity}>
