@@ -49,3 +49,34 @@ def test_historical_loader_sorts_and_deduplicates_mt5_rates(monkeypatch):
     assert result["candles"][0]["close"] == 1.6
     assert result["candles"][0]["time"] < result["candles"][1]["time"]
     assert result["timezone"] == "UTC"
+
+def test_mt5_session_is_reused_between_market_requests(monkeypatch):
+    calls = {"initialize": 0, "shutdown": 0, "candles": 0}
+    rates = [{
+        "time": 1735689600, "open": 1, "high": 2, "low": 0,
+        "close": 1.5, "tick_volume": 10, "spread": 8, "real_volume": 0,
+    }]
+    fake = SimpleNamespace(
+        TIMEFRAME_M1=1,
+        initialize=lambda: calls.__setitem__("initialize", calls["initialize"] + 1) or True,
+        shutdown=lambda: calls.__setitem__("shutdown", calls["shutdown"] + 1),
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_from_pos=lambda *args: calls.__setitem__("candles", calls["candles"] + 1) or rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    first = mt5_market_data.get_candles("XAUUSD", "M1", 2)
+    second = mt5_market_data.get_candles("XAUUSD", "M1", 2)
+
+    assert first["status"] == "ok"
+    assert second["status"] == "ok"
+    assert calls["initialize"] == 1
+    assert calls["candles"] == 2
+    assert calls["shutdown"] == 0
+
+    mt5_market_data._shutdown_mt5()
+    assert calls["shutdown"] == 1
+
