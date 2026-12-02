@@ -10,6 +10,68 @@ from typing import Any
 from app.indicators import calculate_indicators
 
 
+def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2) -> dict[str, Any]:
+    """Detect confirmed swing points and HH/HL/LH/LL structure from closed candles."""
+    if swing_length < 1:
+        raise ValueError("swing_length must be at least 1")
+    if len(candles) < 2 * swing_length + 3:
+        return {"status": "insufficient_data", "trend": "unknown", "swing_highs": [],
+                "swing_lows": [], "high_structure": "unknown", "low_structure": "unknown",
+                "bos": None, "choch": None}
+
+    highs = [float(c["high"]) for c in candles]
+    lows = [float(c["low"]) for c in candles]
+    swing_highs: list[dict[str, Any]] = []
+    swing_lows: list[dict[str, Any]] = []
+    for i in range(swing_length, len(candles) - swing_length):
+        hw = highs[i - swing_length:i + swing_length + 1]
+        lw = lows[i - swing_length:i + swing_length + 1]
+        if highs[i] == max(hw) and hw.count(highs[i]) == 1:
+            swing_highs.append({"index": i, "time": candles[i].get("time"), "price": highs[i]})
+        if lows[i] == min(lw) and lw.count(lows[i]) == 1:
+            swing_lows.append({"index": i, "time": candles[i].get("time"), "price": lows[i]})
+
+    high_structure = "unknown"
+    low_structure = "unknown"
+    if len(swing_highs) >= 2:
+        a, b = swing_highs[-2]["price"], swing_highs[-1]["price"]
+        high_structure = "HH" if b > a else "LH" if b < a else "EQH"
+    if len(swing_lows) >= 2:
+        a, b = swing_lows[-2]["price"], swing_lows[-1]["price"]
+        low_structure = "HL" if b > a else "LL" if b < a else "EQL"
+
+    trend = "ranging"
+    if high_structure == "HH" and low_structure == "HL":
+        trend = "bullish"
+    elif high_structure == "LH" and low_structure == "LL":
+        trend = "bearish"
+
+    prior_trend = "unknown"
+    if len(swing_highs) >= 3 and len(swing_lows) >= 3:
+        ph, nh = swing_highs[-3]["price"], swing_highs[-2]["price"]
+        pl, nl = swing_lows[-3]["price"], swing_lows[-2]["price"]
+        if nh > ph and nl > pl:
+            prior_trend = "bullish"
+        elif nh < ph and nl < pl:
+            prior_trend = "bearish"
+
+    last_close = float(candles[-1]["close"])
+    bos = None
+    choch = None
+    if swing_highs and last_close > swing_highs[-1]["price"]:
+        bos = {"direction": "bullish", "level": swing_highs[-1]["price"]}
+        if prior_trend == "bearish":
+            choch = {"direction": "bullish", "level": swing_highs[-1]["price"]}
+    elif swing_lows and last_close < swing_lows[-1]["price"]:
+        bos = {"direction": "bearish", "level": swing_lows[-1]["price"]}
+        if prior_trend == "bullish":
+            choch = {"direction": "bearish", "level": swing_lows[-1]["price"]}
+
+    return {"status": "ok", "trend": trend, "swing_highs": swing_highs[-5:],
+            "swing_lows": swing_lows[-5:], "high_structure": high_structure,
+            "low_structure": low_structure, "bos": bos, "choch": choch}
+
+
 def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
     # MT5 position 0 is the currently-forming candle. Assess the last completed bar.
     if len(candles) < 30:
@@ -64,7 +126,8 @@ def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
             "rsi_14": round(float(rsi), 2),
             "atr_14": round(float(atr), 5),
         },
-        "method": "Rule-based EMA(9/21) + RSI(14) + Bollinger(20,2) + ATR(14)",
+        "market_structure": detect_market_structure(completed),
+        "method": "Rule-based EMA(9/21) + RSI(14) + Bollinger(20,2) + ATR(14) + confirmed swing structure",
         "is_ai_prediction": False,
         "is_trade_recommendation": False,
     }
