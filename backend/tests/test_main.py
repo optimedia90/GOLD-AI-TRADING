@@ -87,3 +87,52 @@ def test_indicator_calculation_returns_aligned_series_and_warmup_values():
     assert result["indicators"][-1]["atr_14"] is not None
     assert result["indicators"][-1]["bb_upper"] > result["indicators"][-1]["bb_middle"]
     assert result["indicators"][-1]["bb_lower"] < result["indicators"][-1]["bb_middle"]
+
+
+
+def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
+    import app.main as main
+
+    candles = []
+    close = 2000.0
+    for index in range(80):
+        previous = close
+        close += 0.8
+        candles.append({
+            "time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": previous,
+            "high": close + 0.2,
+            "low": previous - 0.2,
+            "close": close,
+        })
+
+    monkeypatch.setattr(
+        main, "get_candles",
+        lambda symbol, timeframe, count: {
+            "status": "ok", "candles": candles, "source": "test"
+        },
+    )
+    monkeypatch.setattr(
+        main, "generate_signal",
+        lambda data: {
+            "status": "setup", "direction": "BUY", "reason": "test setup",
+            "entry": 2064.0, "stop_loss": 2060.0, "take_profits": [],
+            "confidence": 75, "market_structure": {"trend": "unknown"},
+            "support_resistance_liquidity": {}, "order_blocks_fvg": {},
+            "premium_discount": {},
+        },
+    )
+    monkeypatch.setattr(main, "resolve_outcomes", lambda *args: None)
+    monkeypatch.setattr(main, "record_signal", lambda *args: 123)
+
+    response = client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    signal = payload["signal"]
+    assert signal["direction"] == "BUY"
+    assert signal["confluence_filter_mode"] == "shadow"
+    assert signal["confluence_filter_applied"] is False
+    assert signal["multi_timeframe"]["status"] == "ok"
+    assert signal["confluence"]["direction"] == "WAIT"
+    assert payload["broker_execution"]["orders_enabled"] is False
