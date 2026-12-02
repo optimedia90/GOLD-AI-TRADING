@@ -68,3 +68,21 @@ def evaluate_strategy_profile(
         "disclaimer": "Rule checklist only; not probability, trade advice, or an order. News must be reviewed separately.",
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
+
+
+def compare_strategy_profiles(
+    confluence: dict[str, Any],
+    multi_timeframe: dict[str, Any],
+    strategy_context: dict[str, Any],
+) -> dict[str, Any]:
+    """Compare all presets against one identical market snapshot; no trade execution."""
+    results = {
+        name: evaluate_strategy_profile(name, confluence, multi_timeframe, strategy_context)
+        for name in PROFILES
+    }
+    return {
+        "status": "ok",
+        "profiles": results,
+        "comparison_note": "Same completed-candle snapshot and same inputs for every profile; advisory checklist only.",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
