@@ -484,3 +484,20 @@ def test_invalidated_zones_do_not_add_confluence_points():
     )
 
     assert result["scores"]["BUY"] == 0
+
+
+def test_liquidity_sweep_checks_multiple_confirmed_levels_and_equal_pools():
+    from app.signals import detect_support_resistance_and_liquidity
+
+    candles = _structure_candles(
+        {3: 105.0, 7: 105.08, 11: 107.0},
+        {5: 95.0, 9: 96.0, 13: 97.0},
+    )
+    candles[-1].update({"high": 108.0, "low": 100.0, "close": 102.0})
+
+    result = detect_support_resistance_and_liquidity(candles, tolerance=0.1)
+
+    assert result["liquidity_sweep"]["type"] == "buy_side"
+    assert len(result["liquidity_sweeps"]) >= 3
+    assert any(item["source"] == "equal_high_pool" for item in result["liquidity_sweeps"])
+    assert all(item["validation"] == "confirmed" for item in result["liquidity_sweeps"])
