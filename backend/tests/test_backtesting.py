@@ -174,3 +174,45 @@ def test_strategy_diagnostics_groups_direction_session_and_regime(monkeypatch):
     assert result["max_consecutive_losses"] == 1
     assert result["broker_execution"]["orders_enabled"] is False
     assert "daylight-saving" in result["session_note"]
+
+
+def test_strategy_comparison_compares_fixed_filters_and_applies_commission(monkeypatch):
+    import app.backtesting as backtesting
+
+    candles = []
+    for index in range(120):
+        price = 2300.0 + index * 0.1
+        candles.append({
+            "time": f"2026-12-01T{index // 4:02d}:{(index % 4) * 15:02d}:00+00:00",
+            "open": price, "high": price + 0.6, "low": price - 0.6, "close": price + 0.1,
+        })
+    trades = [
+        {"direction": "SELL", "entry_time": candles[40]["time"], "outcome": "win", "r_multiple": 1.0, "pnl_points": 2.0, "risk_points": 2.0},
+        {"direction": "BUY", "entry_time": candles[60]["time"], "outcome": "loss", "r_multiple": -1.0, "pnl_points": -2.0, "risk_points": 2.0},
+        {"direction": "SELL", "entry_time": candles[80]["time"], "outcome": "win", "r_multiple": 1.0, "pnl_points": 2.0, "risk_points": 2.0},
+    ]
+    monkeypatch.setattr(backtesting, "run_backtest", lambda *args, **kwargs: {
+        "status": "ok", "trades": trades, "cost_model": {},
+    })
+
+    result = backtesting.build_strategy_comparison(candles, commission_price=0.2)
+
+    rows = {item["scenario"]: item for item in result["scenarios"]}
+    assert set(rows) == {
+        "baseline", "sell_only", "buy_only", "new_york_only",
+        "trending_down_only", "sell_trending_down",
+        "exclude_high_volatility", "sell_new_york",
+    }
+    assert rows["baseline"]["net_r"] == 2.7
+    assert rows["sell_only"]["closed_trades"] == 2
+    assert result["cost_model"]["commission_price_equivalent_round_turn"] == 0.2
+    assert result["broker_execution"]["orders_enabled"] is False
+    assert "no parameter search" in result["comparison_policy"]
+
+
+def test_strategy_comparison_rejects_negative_commission():
+    import pytest
+    from app.backtesting import build_strategy_comparison
+
+    with pytest.raises(ValueError):
+        build_strategy_comparison(_candles(80), commission_price=-0.1)
