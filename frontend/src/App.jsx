@@ -46,6 +46,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let tickRequestInFlight = false
     let indicatorRequestInFlight = false
     let initialized = false
+    let chartLoadFailed = false
     let candleSeries
     let volumeSeries
     let ema9Series
@@ -94,6 +95,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           throw new Error(candleData.message || 'MT5 candle feed is unavailable.')
         }
         if (cancelled) return
+        chartLoadFailed = false
         const rows = validRows(candleData.candles)
         if (!rows.length) throw new Error('MT5 returned invalid candle data.')
         const latestCandle = candleData.candles[candleData.candles.length - 1]
@@ -144,6 +146,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         chartRef.current?.setAttribute('data-feed-status', 'connected')
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
+          chartLoadFailed = true
           onFeedUpdate({ status: 'offline', error: error.message })
           chartRef.current?.setAttribute('data-feed-status', 'offline')
           chartRef.current?.setAttribute('aria-label', error.message)
@@ -204,9 +207,20 @@ function GoldChart({ timeframe, onFeedUpdate }) {
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible' || cancelled) return
+      // Browsers throttle background tabs; refresh the chart snapshot and tick immediately on return.
+      void loadChart()
+      if (initialized) void loadTick()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     chartRef.current.setAttribute('data-feed-status', 'loading')
     void loadChart()
     const tickTimer = setInterval(loadTick, 250)
+    const recoveryTimer = setInterval(() => {
+      // Retry only failed initial/chart snapshots; do not poll candle history continuously.
+      if (!initialized || chartLoadFailed) void loadChart()
+    }, 3000)
     const indicatorTimer = setInterval(() => {
       if (initialized && Date.now() - lastIndicatorRefresh >= 15000) {
         void updateIndicators().catch(error => {
@@ -218,7 +232,9 @@ function GoldChart({ timeframe, onFeedUpdate }) {
       cancelled = true
       controller.abort()
       clearInterval(tickTimer)
+      clearInterval(recoveryTimer)
       clearInterval(indicatorTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       resizeObserver?.disconnect()
       chart?.remove()
     }
