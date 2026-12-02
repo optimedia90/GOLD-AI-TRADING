@@ -2,6 +2,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
+from app.news_calendar import assess_news_risk
 
 
 def _true_ranges(candles: list[dict[str, Any]]) -> list[float]:
@@ -60,7 +61,7 @@ def analyze_strategy_context(candles: list[dict[str, Any]], candle_time: str | N
                 "trend_strength": {"status": "insufficient_data", "adx_14": None, "label": "unknown"},
                 "volatility_regime": {"status": "insufficient_data", "atr_14": None, "label": "unknown"},
                 "session": session,
-                "news_risk": {"status": "unavailable", "risk": "unknown", "reason": "No economic calendar feed is connected."}}
+                "news_risk": assess_news_risk(candle_time or (candles[-1].get("time") if candles else None))}
     adx = _adx(candles)
     ranges = _true_ranges(candles)
     atr = sum(ranges[-14:]) / 14
@@ -81,7 +82,6 @@ def analyze_strategy_context(candles: list[dict[str, Any]], candle_time: str | N
                               "atr_14": round(atr, 6), "percentile": percentile, "label": volatility,
                               "method": "14-bar mean true range ranked against recent rolling values."},
         "session": session,
-        "news_risk": {"status": "unavailable", "risk": "unknown",
-                      "reason": "No economic calendar feed is connected; do not assume event-free conditions."},
+        "news_risk": assess_news_risk(candle_time or candles[-1].get("time")),
         "mode": "context_only_no_signal_override",
     }
