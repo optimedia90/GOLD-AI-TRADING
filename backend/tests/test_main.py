@@ -379,3 +379,43 @@ def test_strategy_comparison_endpoint_rejects_unsupported_timeframe():
     response = client.get("/api/v1/backtesting/strategy-comparison?timeframe=M1")
 
     assert response.status_code == 422
+
+
+def test_walk_forward_strategy_comparison_endpoint_returns_fold_reports(monkeypatch):
+    import app.main as main
+
+    candles = [
+        {"time": f"2026-12-01T{index // 4:02d}:{(index % 4) * 15:02d}:00+00:00",
+         "open": 2300 + index * 0.1, "high": 2301 + index * 0.1,
+         "low": 2299 + index * 0.1, "close": 2300.5 + index * 0.1}
+        for index in range(200)
+    ]
+    monkeypatch.setattr(main, "get_historical_candles", lambda *args: {
+        "status": "ok", "source": "test MT5", "count": len(candles),
+        "candles": candles, "first_candle_time": candles[0]["time"],
+        "last_candle_time": candles[-1]["time"],
+    })
+    monkeypatch.setattr(main, "build_walk_forward_strategy_comparison", lambda *args, **kwargs: {
+        "status": "ok", "folds": [{"fold": 1, "scenarios": []}],
+        "combined_out_of_sample": [{"scenario": "baseline", "net_r": 1.0}],
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    })
+
+    response = client.get(
+        "/api/v1/backtesting/strategy-comparison/walk-forward?timeframe=M15&days=30&folds=4"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["data_source"]["provider"] == "test MT5"
+    assert payload["combined_out_of_sample"][0]["scenario"] == "baseline"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_walk_forward_strategy_comparison_endpoint_rejects_bad_timeframe():
+    response = client.get(
+        "/api/v1/backtesting/strategy-comparison/walk-forward?timeframe=M1"
+    )
+
+    assert response.status_code == 422
