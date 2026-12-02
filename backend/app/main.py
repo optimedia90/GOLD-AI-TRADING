@@ -1,15 +1,19 @@
 import os
+import csv
+from io import StringIO
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
+from app.backtesting import run_backtest
 
 
 def _cors_origins() -> list[str]:
@@ -245,6 +249,58 @@ async def signals_stats(
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
     return {"status": "ok", **history_stats(symbol=symbol, timeframe=normalized_timeframe)}
+
+
+
+def _run_historical_backtest(symbol: str, timeframe: str, days: int, spread_price: float, slippage_price: float) -> dict[str, Any]:
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    market_data = get_historical_candles(symbol, timeframe, start, end)
+    if market_data.get("status") != "ok":
+        return {"status": market_data.get("status", "unavailable"), "message": market_data.get("message", "Historical MT5 data is unavailable."), "symbol": symbol, "timeframe": timeframe, "days_requested": days, "data": market_data, "broker_execution": {"enabled": False, "orders_enabled": False}}
+    report = run_backtest(market_data["candles"], symbol=symbol, timeframe=timeframe, spread_price=spread_price, slippage_price=slippage_price)
+    report["data_source"] = {"provider": market_data["source"], "timezone": market_data["timezone"], "requested_start": market_data["requested_start"], "requested_end": market_data["requested_end"], "first_candle_time": market_data["first_candle_time"], "last_candle_time": market_data["last_candle_time"], "candles_received": market_data["count"], "history_note": "Only history available from the connected broker/MT5 terminal is returned."}
+    report["days_requested"] = days
+    return report
+
+
+@app.get("/api/v1/backtesting/run", tags=["backtesting"])
+async def historical_backtest_run(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    days: int = Query(default=730, ge=1, le=730),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+) -> dict[str, Any]:
+    """Run a read-only historical simulation on available MT5 candles; never places orders."""
+    normalized = timeframe.upper()
+    if normalized not in {"M5", "M15", "H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Backtesting supports M5, M15, H1 and H4.")
+    return _run_historical_backtest(symbol, normalized, days, spread_price, slippage_price)
+
+
+@app.get("/api/v1/backtesting/export", tags=["backtesting"])
+async def historical_backtest_export(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    days: int = Query(default=730, ge=1, le=730),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+) -> Response:
+    """Export simulated trade ledger as CSV. No broker orders."""
+    normalized = timeframe.upper()
+    if normalized not in {"M5", "M15", "H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Backtesting supports M5, M15, H1 and H4.")
+    report = _run_historical_backtest(symbol, normalized, days, spread_price, slippage_price)
+    if report.get("status") != "ok":
+        raise HTTPException(status_code=503, detail=report.get("message", "Backtest data unavailable."))
+    output = StringIO()
+    columns = ["symbol", "timeframe", "direction", "signal_time", "entry_time", "exit_time", "entry", "stop_loss", "take_profit", "exit_price", "outcome", "pnl_points", "risk_points", "r_multiple", "spread_price", "slippage_price"]
+    writer = csv.DictWriter(output, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(report["trades"])
+    filename = f"backtest_{symbol}_{normalized}_{days}d.csv"
+    return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @app.get("/", include_in_schema=False)
