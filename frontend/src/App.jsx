@@ -150,7 +150,7 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="mobile-menu" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle menu"><Menu size={20} /></button>
+        <button className="mobile-menu" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle navigation" aria-expanded={mobileMenu}><Menu size={20} /></button>
         <div className="brand">
           <div className="brand-mark">♞</div>
           <div><div className="brand-name">GOLD <em>AI</em></div><div className="brand-subtitle">TRADING PLATFORM</div></div>
@@ -170,7 +170,7 @@ function App() {
         <aside className={'sidebar ' + (mobileMenu ? 'sidebar-open' : '')}>
           <nav>
             {navItems.map(({ label, icon: Icon }) => (
-              <button key={label} className={'nav-item ' + (activeNav === label ? 'active' : '')} onClick={() => { setActiveNav(label); setMobileMenu(false) }}>
+              <button key={label} className={'nav-item ' + (activeNav === label ? 'active' : '')} aria-current={activeNav === label ? 'page' : undefined} onClick={() => { setActiveNav(label); setMobileMenu(false) }}>
                 <Icon size={19} strokeWidth={1.8} /><span>{label}</span>
               </button>
             ))}
@@ -181,6 +181,7 @@ function App() {
             <small>Signal platform preview v0.2 · Demo</small>
           </div>
         </aside>
+        {mobileMenu && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
 
         <main className="main-content">
           {activeNav === 'Dashboard' ? (
