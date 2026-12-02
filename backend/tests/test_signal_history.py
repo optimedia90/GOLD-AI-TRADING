@@ -146,3 +146,27 @@ def test_resolved_setup_is_not_resolved_twice(tmp_path, monkeypatch):
     assert first_resolution == 1
     assert second_resolution == 0
     assert store.history_stats()["wins"] == 1
+
+
+def test_history_stats_reports_r_metrics_profit_factor_and_drawdown(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "test.db"))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal("BUY", "2026-12-01T10:00:00+00:00"))
+    store.record_signal("XAUUSD", "M15", _signal("SELL", "2026-12-01T10:15:00+00:00"))
+
+    store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 102.2, "low": 100.5},
+        {"time": "2026-12-01T10:30:00+00:00", "high": 102.2, "low": 99.5},
+    ])
+
+    stats = store.history_stats("XAUUSD", "M15")
+    metrics = stats["r_metrics"]
+    assert stats["closed_trades"] == 2
+    assert metrics["valid_closed_trades"] == 2
+    assert metrics["average_r"] == 0.0
+    assert metrics["profit_factor"] == 1.0
+    assert metrics["max_drawdown_r"] == 1.0
+    assert metrics["net_r"] == 0.0
+    assert metrics["buy"]["win_rate_percent"] == 100.0
+    assert metrics["sell"]["win_rate_percent"] == 0.0
+    assert stats["broker_execution"]["orders_enabled"] is False
