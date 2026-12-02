@@ -280,3 +280,65 @@ def test_risk_monitor_empty_history_is_within_thresholds(tmp_path, monkeypatch):
     assert result["all_time"]["max_drawdown_r"] == 0.0
     assert result["guardrail_status"] == "within_configured_thresholds"
     assert result["enforcement"] == "monitor_only_no_signal_block_or_order_lockout"
+
+
+
+def test_journal_fields_persist_without_changing_signal_outcome(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "journal.db"))
+    store.init_db()
+    signal_id = store.record_signal("XAUUSD", "M15", _signal())
+    updated = store.update_journal_entry(signal_id, {
+        "journal_notes": "Waited for retest",
+        "setup_quality": 4,
+        "entry_review": "Entry after confirmation",
+        "exit_review": "TP1 reached",
+    })
+
+    assert updated["journal_notes"] == "Waited for retest"
+    assert updated["setup_quality"] == 4
+    assert updated["entry_review"] == "Entry after confirmation"
+    assert updated["exit_review"] == "TP1 reached"
+    assert updated["outcome"] == "pending"
+    assert store.list_history()[0]["journal_notes"] == "Waited for retest"
+
+
+def test_journal_rejects_invalid_quality_and_unknown_signal(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "journal-validation.db"))
+    store.init_db()
+    signal_id = store.record_signal("XAUUSD", "M15", _signal())
+
+    with pytest.raises(ValueError):
+        store.update_journal_entry(signal_id, {"setup_quality": 6})
+    assert store.update_journal_entry(9999, {"journal_notes": "missing"}) is None
+
+
+def test_init_db_migrates_existing_signal_history_table(tmp_path, monkeypatch):
+    import sqlite3
+
+    db_path = tmp_path / "legacy.db"
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(db_path))
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("""
+            CREATE TABLE signal_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                candle_time TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                signal_status TEXT NOT NULL,
+                entry REAL, stop_loss REAL, take_profit_1 REAL,
+                confidence INTEGER NOT NULL DEFAULT 0,
+                indicators_json TEXT NOT NULL DEFAULT '{}',
+                reason TEXT NOT NULL DEFAULT '',
+                method TEXT NOT NULL DEFAULT '',
+                outcome TEXT NOT NULL DEFAULT 'no_trade',
+                exit_price REAL, pnl_points REAL, resolved_candle_time TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(symbol,timeframe,candle_time)
+            )
+        """)
+    store.init_db()
+    columns = {row["name"] for row in store._connect().execute("PRAGMA table_info(signal_history)")}
+    assert {"journal_notes", "setup_quality", "entry_review", "exit_review"} <= columns
