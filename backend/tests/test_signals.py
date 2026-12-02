@@ -243,3 +243,85 @@ def test_bearish_fvg_detected_between_non_overlapping_candle_ranges():
 
     assert result["bearish_fvgs"][0]["low"] == 98
     assert result["bearish_fvgs"][0]["high"] == 99
+
+
+def test_premium_discount_identifies_discount_and_equilibrium():
+    from app.signals import detect_premium_discount
+
+    candles = [
+        {"high": 110, "low": 90, "close": 95},
+        {"high": 108, "low": 92, "close": 100},
+    ]
+
+    discount = detect_premium_discount(candles)
+    equilibrium = detect_premium_discount([{"high": 110, "low": 90, "close": 100}])
+
+    assert discount["zone"] == "discount"
+    assert discount["equilibrium"] == 100
+    assert equilibrium["zone"] == "equilibrium"
+
+
+def test_premium_discount_identifies_premium():
+    from app.signals import detect_premium_discount
+
+    result = detect_premium_discount([
+        {"high": 110, "low": 90, "close": 106},
+        {"high": 109, "low": 91, "close": 108},
+    ])
+
+    assert result["zone"] == "premium"
+    assert result["position_percent"] > 50
+
+
+def _trend_candles(count=80, direction=1):
+    candles = []
+    close = 2000.0
+    for index in range(count):
+        previous = close
+        close += direction * 0.8
+        candles.append({
+            "time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": previous, "high": max(previous, close) + 0.2,
+            "low": min(previous, close) - 0.2, "close": close,
+        })
+    return candles
+
+
+def test_multi_timeframe_analysis_confirms_aligned_bullish_bias():
+    from app.signals import analyze_multi_timeframe
+
+    data = {tf: _trend_candles(direction=1) for tf in ("M5", "M15", "H1", "H4")}
+
+    result = analyze_multi_timeframe(data)
+
+    assert result["higher_timeframe_bias"] == "bullish"
+    assert result["lower_timeframe_bias"] == "bullish"
+    assert result["alignment"] == "aligned"
+    assert result["confluence_score"] == 4
+
+
+def test_multi_timeframe_analysis_detects_higher_lower_timeframe_conflict():
+    from app.signals import analyze_multi_timeframe
+
+    data = {
+        "M5": _trend_candles(direction=-1),
+        "M15": _trend_candles(direction=-1),
+        "H1": _trend_candles(direction=1),
+        "H4": _trend_candles(direction=1),
+    }
+
+    result = analyze_multi_timeframe(data)
+
+    assert result["higher_timeframe_bias"] == "bullish"
+    assert result["lower_timeframe_bias"] == "bearish"
+    assert result["alignment"] == "conflict"
+
+
+def test_multi_timeframe_analysis_marks_missing_data_unknown():
+    from app.signals import analyze_multi_timeframe
+
+    result = analyze_multi_timeframe({"M5": _trend_candles(20)})
+
+    assert result["status"] == "insufficient_data"
+    assert result["timeframes"]["M5"]["trend"] == "unknown"
+    assert result["higher_timeframe_bias"] == "unknown"
