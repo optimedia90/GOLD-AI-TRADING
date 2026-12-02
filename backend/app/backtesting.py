@@ -442,6 +442,7 @@ def build_strategy_comparison(
     slippage_price: float = 0.0,
     commission_price: float = 0.0,
     start_index: int = 29,
+    include_trade_details: bool = False,
 ) -> dict[str, Any]:
     """Compare fixed, predeclared trade filters; does not optimize or alter live signals.
 
@@ -534,7 +535,7 @@ def build_strategy_comparison(
         })
         results.append(summary)
 
-    return {
+    response = {
         "status": "ok",
         "symbol": symbol,
         "timeframe": timeframe,
@@ -550,6 +551,11 @@ def build_strategy_comparison(
         },
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "offline_strategy_comparison_only"},
     }
+    if include_trade_details:
+        response["_scenario_trade_details"] = {key: [trade for trade in enriched if predicate(trade)] for key, _label, predicate in scenarios}
+    return response
+
+
 
 
 def build_walk_forward_strategy_comparison(
@@ -562,160 +568,65 @@ def build_walk_forward_strategy_comparison(
     fold_count: int = 4,
     warmup_fraction: float = 0.40,
 ) -> dict[str, Any]:
-    """Evaluate the same fixed strategy filters independently in sequential OOS folds."""
+    """Evaluate fixed filters independently in sequential, non-overlapping OOS folds."""
     if not 2 <= fold_count <= 6:
         raise ValueError("fold_count must be between 2 and 6")
     if not 0.25 <= warmup_fraction <= 0.70:
         raise ValueError("warmup_fraction must be between 0.25 and 0.70")
     if min(spread_price, slippage_price, commission_price) < 0:
         raise ValueError("Cost inputs cannot be negative")
-
     warmup_count = max(64, int(len(candles) * warmup_fraction))
     test_count = len(candles) - warmup_count
     if test_count < fold_count * 16:
-        return {
-            "status": "insufficient_data",
-            "symbol": symbol,
-            "timeframe": timeframe,
-            "candle_count": len(candles),
-            "warmup_candles": min(warmup_count, len(candles)),
-            "required_test_candles": fold_count * 16,
-            "message": "Not enough candles for warm-up and requested strategy-comparison folds.",
-            "broker_execution": {"enabled": False, "orders_enabled": False},
-        }
-
+        return {"status": "insufficient_data", "symbol": symbol, "timeframe": timeframe,
+                "candle_count": len(candles), "warmup_candles": min(warmup_count, len(candles)),
+                "required_test_candles": fold_count * 16,
+                "message": "Not enough candles for warm-up and requested strategy-comparison folds.",
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
     fold_reports: list[dict[str, Any]] = []
-    scenario_trades: dict[str, list[dict[str, Any]]] = {}
-    scenario_labels: dict[str, str] = {}
+    combined_trades: dict[str, list[dict[str, Any]]] = {}
     for fold_index in range(fold_count):
         start_index = warmup_count + (test_count * fold_index // fold_count)
         end_index = warmup_count + (test_count * (fold_index + 1) // fold_count)
         result = build_strategy_comparison(
-            candles[:end_index],
-            symbol=symbol,
-            timeframe=timeframe,
-            spread_price=spread_price,
-            slippage_price=slippage_price,
-            commission_price=commission_price,
-            start_index=start_index,
+            candles[:end_index], symbol=symbol, timeframe=timeframe,
+            spread_price=spread_price, slippage_price=slippage_price,
+            commission_price=commission_price, start_index=start_index,
+            include_trade_details=True,
         )
         if result.get("status") != "ok":
-            fold_reports.append({
-                "fold": fold_index + 1,
-                "start_time": candles[start_index].get("time"),
-                "end_time": candles[end_index - 1].get("time"),
-                "test_candles": end_index - start_index,
-                "status": result.get("status"),
-                "message": result.get("message"),
-                "scenarios": [],
-            })
+            fold_reports.append({"fold": fold_index + 1, "start_time": candles[start_index].get("time"),
+                "end_time": candles[end_index - 1].get("time"), "test_candles": end_index-start_index,
+                "status": result.get("status"), "scenarios": []})
             continue
-
-        for scenario in result["scenarios"]:
-            key = scenario["scenario"]
-            scenario_trades.setdefault(key, [])
-            scenario_labels[key] = scenario["label"]
-            # Re-run the same filter predicate on this fold's already cost-adjusted trades.
-        # Reconstruct the closed trade cohort from baseline; use the exact same
-        # predeclared predicates as build_strategy_comparison.
-        baseline = result.get("_internal_trades")
-        if baseline is None:
-            # Internal trades are intentionally not part of the public response;
-            # derive cohort from the simulator and the same fold boundaries.
-            raw = run_backtest(
-                candles[:end_index], symbol=symbol, timeframe=timeframe,
-                spread_price=spread_price, slippage_price=slippage_price,
-                start_index=start_index,
-            )
-            baseline = raw.get("trades", [])
-        # Build scenario metrics from the result rows, then aggregate per fold.
-        fold_reports.append({
-            "fold": fold_index + 1,
-            "start_time": candles[start_index].get("time"),
-            "end_time": candles[end_index - 1].get("time"),
-            "test_candles": end_index - start_index,
-            "status": "ok",
-            "scenarios": result["scenarios"],
-        })
-
-    scenario_keys = (
-        "baseline", "sell_only", "buy_only", "new_york_only",
-        "trending_down_only", "sell_trending_down",
-        "exclude_high_volatility", "sell_new_york",
-    )
-    combined: dict[str, list[dict[str, Any]]] = {key: [] for key in scenario_keys}
-    for fold in fold_reports:
-        if fold.get("status") != "ok":
-            continue
-        for row in fold.get("scenarios", []):
-            key = row["scenario"]
-            # Aggregate sufficient statistics from each fold rather than summing
-            # rounded fold metrics; _trade_summary expects individual trade rows.
-            # Each row includes aggregate values, so use weighted summaries below.
-            pass
-
+        details = result.pop("_scenario_trade_details")
+        for key, trades in details.items():
+            combined_trades.setdefault(key, []).extend(trades)
+        fold_reports.append({"fold": fold_index + 1, "start_time": candles[start_index].get("time"),
+            "end_time": candles[end_index - 1].get("time"), "test_candles": end_index-start_index,
+            "status": "ok", "scenarios": result["scenarios"]})
     combined_rows = []
-    for key in scenario_keys:
-        rows = [
-            row for fold in fold_reports if fold.get("status") == "ok"
-            for row in fold.get("scenarios", []) if row.get("scenario") == key
-        ]
-        closed = sum(int(row.get("closed_trades", 0)) for row in rows)
-        wins = sum(int(row.get("wins", 0)) for row in rows)
-        net_r = round(sum(float(row.get("net_r", 0.0)) for row in rows), 5)
-        gross_profit = sum(
-            float(row.get("net_r", 0.0)) if float(row.get("net_r", 0.0)) > 0 else 0.0
-            for row in rows
-        )
-        # Profit factor cannot be reconstructed from net R; recompute from fold
-        # profit factor and net R is mathematically insufficient. Report a
-        # conservative aggregate from per-fold gross-profit/loss estimates.
-        gross_wins = gross_losses = 0.0
-        for row in rows:
-            pf = row.get("profit_factor_r")
-            net = float(row.get("net_r", 0.0))
-            if isinstance(pf, (int, float)) and pf > 0:
-                loss = max(0.0, (pf * net - net) / (pf - 1)) if pf != 1 else 0.0
-                gross_losses += loss
-                gross_wins += loss * float(pf)
-            elif net > 0:
-                gross_wins += net
-            elif net < 0:
-                gross_losses += abs(net)
-        pf_total = round(gross_wins / gross_losses, 5) if gross_losses > 0 else ("infinite" if gross_wins > 0 else None)
-        expectancy = round(net_r / closed, 5) if closed else None
-        combined_rows.append({
-            "scenario": key,
-            "label": next((row.get("label") for row in rows), key),
-            "closed_trades": closed,
-            "wins": wins,
-            "losses": closed - wins,
-            "win_rate_percent": round(wins / closed * 100, 2) if closed else None,
-            "net_r": net_r,
-            "expectancy_r": expectancy,
-            "profit_factor_r": pf_total,
-            "minimum_sample_met": closed >= 30,
-            "sample_warning": "Fewer than 30 closed trades; descriptive only." if closed < 30 else None,
-            "positive_folds": sum(float(row.get("net_r", 0.0)) > 0 for row in rows),
-            "tested_folds": len(rows),
-        })
-
-    return {
-        "status": "ok",
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "candle_count": len(candles),
-        "warmup_candles": warmup_count,
-        "test_candles": test_count,
-        "fold_count": fold_count,
-        "method": "chronological expanding warm-up followed by sequential non-overlapping OOS windows",
-        "folds": fold_reports,
-        "combined_out_of_sample": combined_rows,
-        "interpretation_note": "Filters are fixed before testing. No parameter search or automatic strategy changes. Each fold starts flat; costs are applied per simulated trade. Combined profit factor is reconstructed from rounded fold summaries and is approximate.",
-        "cost_model": {
-            "spread_price": spread_price,
-            "slippage_price": slippage_price,
-            "commission_price_equivalent_round_turn": commission_price,
-        },
-        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "walk_forward_strategy_comparison_only"},
-    }
+    for key, trades in combined_trades.items():
+        summary = _trade_summary(trades)
+        values = [float(t["r_multiple"]) for t in trades if t.get("r_multiple") is not None]
+        cumulative = peak = drawdown = 0.0
+        for value in values:
+            cumulative += value
+            peak = max(peak, cumulative)
+            drawdown = max(drawdown, peak-cumulative)
+        fold_values = [float(row.get("net_r",0.0)) for fold in fold_reports if fold.get("status")=="ok"
+            for row in fold.get("scenarios",[]) if row.get("scenario")==key]
+        combined_rows.append({"scenario":key, "label":next((row["label"] for fold in fold_reports
+            if fold.get("status")=="ok" for row in fold.get("scenarios",[]) if row.get("scenario")==key),key),
+            **summary, "max_drawdown_r":round(drawdown,5),
+            "positive_folds":sum(v>0 for v in fold_values), "tested_folds":len(fold_values),
+            "fold_consistency_percent":round(sum(v>0 for v in fold_values)/len(fold_values)*100,2) if fold_values else None,
+            "minimum_sample_met":summary["closed_trades"]>=30})
+    return {"status":"ok","symbol":symbol,"timeframe":timeframe,"candle_count":len(candles),
+        "warmup_candles":warmup_count,"test_candles":test_count,"fold_count":fold_count,
+        "method":"chronological expanding warm-up followed by sequential non-overlapping OOS windows",
+        "folds":fold_reports,"combined_out_of_sample":combined_rows,
+        "interpretation_note":"Filters are fixed before testing. No parameter search or automatic strategy changes. Each fold starts flat; open trades at fold boundaries are excluded from closed-trade metrics.",
+        "cost_model":{"spread_price":spread_price,"slippage_price":slippage_price,
+            "commission_price_equivalent_round_turn":commission_price},
+        "broker_execution":{"enabled":False,"orders_enabled":False,"mode":"walk_forward_strategy_comparison_only"}}
