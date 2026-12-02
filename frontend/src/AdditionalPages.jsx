@@ -229,7 +229,6 @@ function PerformancePage() {
  const [error,setError]=useState('')
  const [now,setNow]=useState(0)
  const apiBase=API_BASE_URL
- useEffect(()=>{setNow(Date.now())},[])
  useEffect(()=>{
   const controller=new AbortController()
   const load=async()=>{
@@ -239,6 +238,7 @@ function PerformancePage() {
     const data=await response.json()
     if(!response.ok) throw new Error(data.detail||'Performance history request failed.')
     setItems(Array.isArray(data.items)?data.items:[])
+    setNow(Date.now())
     setError('')
    }catch(err){if(err.name!=='AbortError')setError(err.message||'Could not load performance data.')}
    finally{if(!controller.signal.aborted)setLoading(false)}
