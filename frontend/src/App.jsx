@@ -123,7 +123,8 @@ function GoldChart({ timeframe, onFeedUpdate }) {
 }
 
 function SignalCard({ timeframe }) {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '')
+  const apiBaseRaw = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+  const apiBase = apiBaseRaw.endsWith('/') ? apiBaseRaw.slice(0, -1) : apiBaseRaw
   const [payload, setPayload] = useState(null)
   const [feedState, setFeedState] = useState('loading')
 
