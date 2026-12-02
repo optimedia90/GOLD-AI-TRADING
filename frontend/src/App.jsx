@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bell, Bot, Brain,
-  CalendarDays, CandlestickChart, Check, ChevronDown, CircleHelp, Clock3,
-  Crosshair, Gauge, Globe2, Home, Layers3, LineChart, Menu, MessageSquare,
-  Newspaper, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Target,
-  TrendingDown, TrendingUp, UserRound, Wallet, Zap
+  Activity, AlertTriangle, Bell, Bot, Brain, CalendarDays, CandlestickChart,
+  Check, ChevronDown, Clock3, Crosshair, Gauge, Globe2, Home, Layers3,
+  LineChart, Menu, MessageSquare, Settings, ShieldCheck, SlidersHorizontal,
+  Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
 } from 'lucide-react'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 import './App.css'
