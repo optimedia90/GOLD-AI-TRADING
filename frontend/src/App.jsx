@@ -5,7 +5,6 @@ import {
   LineChart, Menu, MessageSquare, Settings, ShieldCheck, SlidersHorizontal,
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
 } from 'lucide-react'
-import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 const AISignalsPage = lazy(() => import('./AISignalsPage'))
 const AdditionalPages = lazy(() => import('./AdditionalPages'))
 import './App.css'
@@ -47,6 +46,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let indicatorRequestInFlight = false
     let initialized = false
     let chartLoadFailed = false
+    let chartLibrary = null
     let candleSeries
     let volumeSeries
     let ema9Series
@@ -101,6 +101,10 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         const latestCandle = candleData.candles[candleData.candles.length - 1]
         const latestRow = rows[rows.length - 1]
         if (!initialized) {
+          // Load the charting library only when the chart component mounts.
+          chartLibrary = chartLibrary || await import('lightweight-charts')
+          if (cancelled) return
+          const { createChart, CandlestickSeries, HistogramSeries, LineSeries } = chartLibrary
           chart = createChart(chartRef.current, {
             width: chartRef.current.clientWidth, height: 340,
             layout: { background: { color: '#07111d' }, textColor: '#9aa9bb', fontFamily: 'Inter, Segoe UI, sans-serif' },
