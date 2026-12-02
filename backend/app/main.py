@@ -15,6 +15,7 @@ from app.signals import generate_signal, analyze_multi_timeframe, build_confluen
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
+from app.intelligence import build_intelligence_report
 from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -312,6 +313,33 @@ async def risk_monitor(
         daily_loss_limit_percent=daily_loss_limit_percent,
         max_drawdown_limit_r=max_drawdown_limit_r,
     )
+
+@app.get("/api/v1/intelligence/insights", tags=["intelligence"])
+async def intelligence_insights(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    strategy_profile: str = Query(default="balanced", pattern=r"^(conservative|balanced|aggressive)$"),
+    history_limit: int = Query(default=250, ge=1, le=500),
+) -> dict[str, Any]:
+    """Explain the current deterministic assessment and summarize locally recorded outcomes."""
+    live = await latest_signal(symbol, timeframe, strategy_profile)
+    if live.get("status") != "ok":
+        return {
+            "status": "unavailable",
+            "message": live.get("message", "Current market assessment is unavailable."),
+            "symbol": symbol,
+            "timeframe": timeframe.upper(),
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+        }
+    normalized = timeframe.upper()
+    history = list_history(symbol=symbol, timeframe=normalized, limit=history_limit)
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "timeframe": normalized,
+        **build_intelligence_report(live["signal"], history),
+    }
+
 
 @app.get("/api/v1/signals/history", tags=["signals"])
 async def signals_history(
