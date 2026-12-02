@@ -320,6 +320,7 @@ function PerformancePage() {
    if(Number.isFinite(r)&&risk>0){row.netR+=r;row.rCount+=1}
   }
  })
+ const fmt=value=>(value<0?'-':'')+Math.abs(value).toFixed(2)+' pts'
  const monthlyRows=[...monthlyMap.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,row])=>[month,String(row.assessments),String(row.closed),row.closed?(row.wins/row.closed*100).toFixed(1)+'%':'—',fmt(row.net),row.rCount?row.netR.toFixed(2)+'R':'—'])
  const sideRows=['BUY','SELL'].map(direction=>{
   const trades=rTrades.filter(t=>t.direction===direction)
