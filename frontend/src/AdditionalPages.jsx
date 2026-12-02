@@ -602,14 +602,31 @@ function RiskPage() {
   <Disclaimer>Calculator is educational and frontend-only. Inputs can be saved in this browser, but no broker balance is fetched, no order is placed and no hard risk lockout is active.</Disclaimer>
  </div>
 }
-function AssistantPage() {
+function AssistantPage({timeframe='M15'}) {
  const [input,setInput]=useState('')
- const [messages,setMessages]=useState([{role:'assistant',text:'Welcome to Gold AI Assistant. The chat interface is ready, but the AI inference service is not connected yet. I cannot access live market data in this preview.'}])
+ const [loading,setLoading]=useState(false)
+ const [error,setError]=useState('')
+ const [messages,setMessages]=useState([{role:'assistant',text:'Gold AI Copilot is connected to the deterministic market-context service. Ask about the latest completed-candle signal, market structure or risk. It is not an external LLM.'}])
  const prompts=['Explain the current market structure','How do I calculate position risk?','What confirms a high-quality setup?','Summarize the multi-timeframe checklist']
- const send=(text=input)=>{if(!text.trim())return;setMessages(old=>[...old,{role:'user',text:text.trim()},{role:'assistant',text:'Your question has been added to this UI preview. Connect the AI inference backend to generate a real, market-aware response. No trading decision has been made.'}]);setInput('')}
+ const send=async(text=input)=>{
+  const question=text.trim()
+  if(!question||loading)return
+  setMessages(old=>[...old,{role:'user',text:question}])
+  setInput('');setError('');setLoading(true)
+  try{
+   const response=await fetch(API_BASE_URL+'/api/v1/assistant/ask',{
+    method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},
+    body:JSON.stringify({question,symbol:'XAUUSD',timeframe,strategy_profile:'balanced'})
+   })
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.message||'Assistant service is unavailable.')
+   setMessages(old=>[...old,{role:'assistant',text:data.response}])
+  }catch(e){setError(e.message||'Assistant request failed.')}
+  finally{setLoading(false)}
+ }
  return <div className="workspace-page">
-  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="A workspace for market questions, signal explanations and risk education" tag="AI SERVICE OFFLINE"/>
-  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="offline-dot"/> AI inference disconnected · preview mode</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}</div><div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..."/><button onClick={()=>send()} disabled={!input.trim()}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Preview only. Do not submit confidential account credentials or treat generated content as financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="red">Offline</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Preview only</b></div><div className="data-row"><span>Risk education</span><b className="wait">Preview only</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">A connected assistant should receive the selected symbol, timeframe, current candle context, active signal and risk settings — with explicit data freshness indicators.</p></Panel></aside></div>
+  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="Ask about live rule-based market context, signal explanations and risk education" tag="DETERMINISTIC MODE"/>
+  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="live-dot"/> Context service · {timeframe} · read-only</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)} disabled={loading}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}{loading&&<div className="chat-message assistant"><span>GOLD AI</span><p>Reviewing the latest completed-candle context…</p></div>}</div>{error&&<p className="risk-warning">{error}</p>}<div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..." maxLength={1000}/><button onClick={()=>send()} disabled={!input.trim()||loading}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Deterministic rule-based answers, not external generative AI. No connected news calendar, no trade execution and no financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="green">Read-only MT5</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Rule-based</b></div><div className="data-row"><span>Risk education</span><b className="wait">Context-aware</b></div><div className="data-row"><span>External LLM</span><b className="red">Not connected</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment and locally recorded signal outcomes. News risk remains unavailable until a trusted calendar feed is integrated.</p></Panel></aside></div>
  </div>
 }
 
@@ -1064,7 +1081,7 @@ export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Backtesting') return <BacktestingPage/>
  if(page==='News & Calendar') return <NewsPage/>
  if(page==='Risk Management') return <RiskPage/>
- if(page==='AI Assistant') return <AssistantPage/>
+ if(page==='AI Assistant') return <AssistantPage timeframe={timeframe}/>
  if(page==='Settings') return <SettingsPage/>
  return <div className="workspace-page"><PageHeading eyebrow="WORKSPACE" title={page} description="Page is not configured."/></div>
 }
