@@ -1,13 +1,16 @@
 """Read-only MetaTrader 5 market-data adapter.
 
-This module never submits, modifies, or closes orders. It only reads terminal
-connection state and historical candles from a locally installed MT5 terminal.
+Keeps one MT5 terminal session alive for the backend process to avoid the
+initialize/shutdown cost on every rapid chart poll. All terminal calls are
+serialized because the MetaTrader5 Python API is process-global.
+This module never submits, modifies, or closes orders.
 """
 from __future__ import annotations
 
+import atexit
 from datetime import datetime, timezone
+from threading import RLock
 from typing import Any
-
 
 TIMEFRAMES = {
     "M1": "TIMEFRAME_M1",
@@ -18,6 +21,10 @@ TIMEFRAMES = {
 }
 DEFAULT_SYMBOL = "XAUUSD"
 
+_mt5_lock = RLock()
+_mt5_module: Any = None
+_mt5_initialized = False
+
 
 def _load_mt5():
     try:
@@ -25,6 +32,35 @@ def _load_mt5():
         return mt5
     except ImportError:
         return None
+
+
+def _ensure_initialized(mt5: Any) -> bool:
+    """Initialize once per loaded MT5 module; keep the session for process life."""
+    global _mt5_module, _mt5_initialized
+    if _mt5_module is not mt5:
+        _mt5_module = mt5
+        _mt5_initialized = False
+    if _mt5_initialized:
+        return True
+    try:
+        _mt5_initialized = bool(mt5.initialize())
+    except Exception:
+        _mt5_initialized = False
+    return _mt5_initialized
+
+
+def _shutdown_mt5() -> None:
+    global _mt5_initialized
+    with _mt5_lock:
+        if _mt5_initialized and _mt5_module is not None:
+            try:
+                _mt5_module.shutdown()
+            except Exception:
+                pass
+        _mt5_initialized = False
+
+
+atexit.register(_shutdown_mt5)
 
 
 def connection_status() -> dict[str, Any]:
@@ -36,89 +72,67 @@ def connection_status() -> dict[str, Any]:
             "message": "Install the MetaTrader5 Python package in the backend virtual environment.",
         }
 
-    initialized = False
-    try:
-        initialized = bool(mt5.initialize())
-        if not initialized:
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {
+                    "status": "not_connected",
+                    "provider": "MetaTrader 5",
+                    "message": str(mt5.last_error()),
+                }
+            terminal = mt5.terminal_info()
+            account = mt5.account_info()
+            if terminal is None or account is None:
+                return {
+                    "status": "terminal_ready",
+                    "provider": "MetaTrader 5",
+                    "message": "Terminal initialized; account session is not available.",
+                }
             return {
-                "status": "not_connected",
+                "status": "connected",
                 "provider": "MetaTrader 5",
-                "message": str(mt5.last_error()),
+                "message": "Read-only market data connection is ready.",
+                "server": getattr(account, "server", None),
+                "connected": bool(getattr(terminal, "connected", False)),
             }
-        terminal = mt5.terminal_info()
-        account = mt5.account_info()
-        if terminal is None or account is None:
-            return {
-                "status": "terminal_ready",
-                "provider": "MetaTrader 5",
-                "message": "Terminal initialized; account session is not available.",
-            }
-        return {
-            "status": "connected",
-            "provider": "MetaTrader 5",
-            "message": "Read-only market data connection is ready.",
-            "server": getattr(account, "server", None),
-            "connected": bool(getattr(terminal, "connected", False)),
-        }
-    except Exception as exc:
-        return {
-            "status": "error",
-            "provider": "MetaTrader 5",
-            "message": str(exc),
-        }
-    finally:
-        if initialized:
-            mt5.shutdown()
+        except Exception as exc:
+            return {"status": "error", "provider": "MetaTrader 5", "message": str(exc)}
 
 
 def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
     mt5 = _load_mt5()
     if mt5 is None:
         return {"status": "unavailable", "message": "MetaTrader5 package is not installed.", "candles": []}
+    if timeframe not in TIMEFRAMES:
+        return {"status": "invalid_timeframe", "message": "Unsupported timeframe.", "candles": []}
 
-    initialized = False
-    try:
-        initialized = bool(mt5.initialize())
-        if not initialized:
-            return {"status": "not_connected", "message": str(mt5.last_error()), "candles": []}
-
-        timeframe_constant = getattr(mt5, TIMEFRAMES[timeframe])
-        if not mt5.symbol_select(symbol, True):
-            return {
-                "status": "symbol_unavailable",
-                "message": f"Symbol {symbol} is not available in Market Watch. Check the broker's exact symbol name.",
-                "candles": [],
-            }
-
-        rates = mt5.copy_rates_from_pos(symbol, timeframe_constant, 0, count)
-        if rates is None:
-            return {"status": "data_unavailable", "message": str(mt5.last_error()), "candles": []}
-
-        candles = []
-        for row in rates:
-            candles.append({
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error()), "candles": []}
+            timeframe_constant = getattr(mt5, TIMEFRAMES[timeframe])
+            if not mt5.symbol_select(symbol, True):
+                return {
+                    "status": "symbol_unavailable",
+                    "message": f"Symbol {symbol} is not available in Market Watch. Check the broker's exact symbol name.",
+                    "candles": [],
+                }
+            rates = mt5.copy_rates_from_pos(symbol, timeframe_constant, 0, count)
+            if rates is None:
+                return {"status": "data_unavailable", "message": str(mt5.last_error()), "candles": []}
+            candles = [{
                 "time": datetime.fromtimestamp(int(row["time"]), tz=timezone.utc).isoformat(),
-                "open": float(row["open"]),
-                "high": float(row["high"]),
-                "low": float(row["low"]),
-                "close": float(row["close"]),
-                "tick_volume": int(row["tick_volume"]),
-                "spread": int(row["spread"]),
+                "open": float(row["open"]), "high": float(row["high"]),
+                "low": float(row["low"]), "close": float(row["close"]),
+                "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
                 "real_volume": int(row["real_volume"]),
-            })
-        return {
-            "status": "ok",
-            "symbol": symbol,
-            "timeframe": timeframe,
-            "count": len(candles),
-            "source": "MetaTrader 5 terminal",
-            "candles": candles,
-        }
-    except Exception as exc:
-        return {"status": "error", "message": str(exc), "candles": []}
-    finally:
-        if initialized:
-            mt5.shutdown()
+            } for row in rates]
+            return {
+                "status": "ok", "symbol": symbol, "timeframe": timeframe,
+                "count": len(candles), "source": "MetaTrader 5 terminal", "candles": candles,
+            }
+        except Exception as exc:
+            return {"status": "error", "message": str(exc), "candles": []}
 
 
 def get_historical_candles(
@@ -140,48 +154,40 @@ def get_historical_candles(
     if mt5 is None:
         return {"status": "unavailable", "message": "MetaTrader5 package is not installed.", "candles": []}
 
-    initialized = False
-    try:
-        initialized = bool(mt5.initialize())
-        if not initialized:
-            return {"status": "not_connected", "message": str(mt5.last_error()), "candles": []}
-        if not mt5.symbol_select(symbol, True):
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error()), "candles": []}
+            if not mt5.symbol_select(symbol, True):
+                return {
+                    "status": "symbol_unavailable",
+                    "message": f"Symbol {symbol} is not available in Market Watch. Check the broker's exact symbol name.",
+                    "candles": [],
+                }
+            rates = mt5.copy_rates_range(
+                symbol, getattr(mt5, TIMEFRAMES[timeframe]), start_utc, end_utc
+            )
+            if rates is None:
+                return {"status": "data_unavailable", "message": str(mt5.last_error()), "candles": []}
+            by_time: dict[int, dict[str, Any]] = {}
+            for row in rates:
+                stamp = int(row["time"])
+                by_time[stamp] = {
+                    "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
+                    "open": float(row["open"]), "high": float(row["high"]),
+                    "low": float(row["low"]), "close": float(row["close"]),
+                    "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
+                    "real_volume": int(row["real_volume"]),
+                }
+            candles = [by_time[key] for key in sorted(by_time)]
             return {
-                "status": "symbol_unavailable",
-                "message": f"Symbol {symbol} is not available in Market Watch. Check the broker's exact symbol name.",
-                "candles": [],
+                "status": "ok" if candles else "empty",
+                "symbol": symbol, "timeframe": timeframe, "count": len(candles),
+                "source": "MetaTrader 5 terminal", "timezone": "UTC",
+                "requested_start": start_utc.isoformat(), "requested_end": end_utc.isoformat(),
+                "first_candle_time": candles[0]["time"] if candles else None,
+                "last_candle_time": candles[-1]["time"] if candles else None,
+                "candles": candles,
             }
-        rates = mt5.copy_rates_range(
-            symbol, getattr(mt5, TIMEFRAMES[timeframe]), start_utc, end_utc
-        )
-        if rates is None:
-            return {"status": "data_unavailable", "message": str(mt5.last_error()), "candles": []}
-
-        # MT5 returns epoch seconds. Sort and deduplicate timestamps defensively.
-        by_time: dict[int, dict[str, Any]] = {}
-        for row in rates:
-            stamp = int(row["time"])
-            by_time[stamp] = {
-                "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
-                "open": float(row["open"]), "high": float(row["high"]),
-                "low": float(row["low"]), "close": float(row["close"]),
-                "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
-                "real_volume": int(row["real_volume"]),
-            }
-        candles = [by_time[key] for key in sorted(by_time)]
-        return {
-            "status": "ok" if candles else "empty",
-            "symbol": symbol, "timeframe": timeframe, "count": len(candles),
-            "source": "MetaTrader 5 terminal",
-            "timezone": "UTC",
-            "requested_start": start_utc.isoformat(),
-            "requested_end": end_utc.isoformat(),
-            "first_candle_time": candles[0]["time"] if candles else None,
-            "last_candle_time": candles[-1]["time"] if candles else None,
-            "candles": candles,
-        }
-    except Exception as exc:
-        return {"status": "error", "message": str(exc), "candles": []}
-    finally:
-        if initialized:
-            mt5.shutdown()
+        except Exception as exc:
+            return {"status": "error", "message": str(exc), "candles": []}
