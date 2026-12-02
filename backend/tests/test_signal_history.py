@@ -170,3 +170,64 @@ def test_history_stats_reports_r_metrics_profit_factor_and_drawdown(tmp_path, mo
     assert metrics["buy"]["win_rate_percent"] == 100.0
     assert metrics["sell"]["win_rate_percent"] == 0.0
     assert stats["broker_execution"]["orders_enabled"] is False
+
+
+def test_shadow_candidate_records_only_sell_during_approximate_new_york_session(tmp_path, monkeypatch):
+    import app.signal_history as history
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "shadow.db"))
+    history.init_shadow_db()
+    base = {
+        "candle_time": "2026-12-02T14:15:00+00:00",
+        "direction": "SELL", "entry": 2300.0, "stop_loss": 2310.0,
+        "take_profits": [{"price": 2280.0}],
+    }
+
+    eligible_id = history.record_shadow_assessment("XAUUSD", "M15", base)
+    filtered_id = history.record_shadow_assessment("XAUUSD", "M15", {
+        **base, "candle_time": "2026-12-02T12:15:00+00:00",
+    })
+
+    rows = history.list_shadow_history("XAUUSD", "M15")
+    assert eligible_id is not None and filtered_id is not None
+    assert {row["outcome"] for row in rows} == {"pending", "filtered"}
+    assert sum(row["candidate_eligible"] for row in rows) == 1
+
+
+def test_shadow_candidate_resolves_sell_tp_and_sl_conservatively(tmp_path, monkeypatch):
+    import app.signal_history as history
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "shadow-resolve.db"))
+    history.init_shadow_db()
+    history.record_shadow_assessment("XAUUSD", "M15", {
+        "candle_time": "2026-12-02T14:15:00+00:00",
+        "direction": "SELL", "entry": 2300.0, "stop_loss": 2310.0,
+        "take_profits": [{"price": 2280.0}],
+    })
+
+    resolved = history.resolve_shadow_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-02T14:30:00+00:00", "high": 2305.0, "low": 2285.0},
+        {"time": "2026-12-02T14:45:00+00:00", "high": 2311.0, "low": 2275.0},
+    ])
+
+    rows = history.list_shadow_history("XAUUSD", "M15")
+    assert resolved == 1
+    assert rows[0]["outcome"] == "loss"
+    assert rows[0]["exit_price"] == 2310.0
+
+
+def test_shadow_stats_reports_pending_and_sample_warning(tmp_path, monkeypatch):
+    import app.signal_history as history
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "shadow-stats.db"))
+    history.init_shadow_db()
+    history.record_shadow_assessment("XAUUSD", "M15", {
+        "candle_time": "2026-12-02T14:15:00+00:00",
+        "direction": "SELL", "entry": 2300.0, "stop_loss": 2310.0,
+        "take_profits": [{"price": 2280.0}],
+    })
+
+    result = history.shadow_history_stats("XAUUSD", "M15")
+
+    assert result["eligible_signals"] == 1
+    assert result["pending"] == 1
+    assert result["closed_trades"] == 0
+    assert result["sample_warning"].startswith("Fewer than 30")
+    assert result["broker_execution"]["orders_enabled"] is False
