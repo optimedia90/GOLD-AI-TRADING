@@ -502,6 +502,10 @@ function BacktestingPage() {
  const [validationLoading,setValidationLoading]=useState(false)
  const [costReport,setCostReport]=useState(null)
  const [costLoading,setCostLoading]=useState(false)
+ const [walkForward,setWalkForward]=useState(null)
+ const [walkForwardLoading,setWalkForwardLoading]=useState(false)
+ const [walkForwardDays,setWalkForwardDays]=useState('90')
+ const [walkForwardFolds,setWalkForwardFolds]=useState('4')
  const runValidation=async()=>{
   setValidationLoading(true);setError('');setValidation(null)
   try {
@@ -524,6 +528,17 @@ function BacktestingPage() {
    setCostReport(data)
   }catch(e){setError(e.message||'Could not run cost sensitivity test.')}
   finally{setCostLoading(false)}
+ }
+ const runWalkForward=async()=>{
+  setWalkForwardLoading(true);setError('');setWalkForward(null)
+  try{
+   const query=new URLSearchParams({symbol,days:String(walkForwardDays),folds:String(walkForwardFolds),spread_price:String(spread),slippage_price:String(slippage)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/walk-forward?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||!['ok','insufficient_data'].includes(data.status)) throw new Error(data.detail||data.message||'Walk-forward test failed.')
+   setWalkForward(data)
+  }catch(e){setError(e.message||'Could not run walk-forward test.')}
+  finally{setWalkForwardLoading(false)}
  }
  const params=()=>new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage)})
  const run=async()=>{
@@ -580,6 +595,19 @@ function BacktestingPage() {
   <Panel title="M15 Cost Sensitivity · Stress Scenarios" icon={Gauge}>
    <div className="backtest-validation-controls"><p className="muted-paragraph">Uses the selected validation period. Scenario costs are illustrative XAUUSD price-unit stress tests, not your broker's measured spread.</p><button className="gold-action" onClick={runCostSensitivity} disabled={costLoading}>{costLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {costLoading?'Testing costs…':'Run cost sensitivity'}</button></div>
    {costReport&&<><p className="muted-paragraph">{costReport.scenario_note} · {costReport.candle_count} M15 candles</p><DataTable headers={['Spread','Slippage','Closed','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)']} rows={(Array.isArray(costReport.scenarios)?costReport.scenarios:[]).map(s=>[fmt(s.spread_price,2),fmt(s.slippage_price,2),s.closed_trades,pct(s.win_rate_percent),fmt(s.net_r)+'R',fmt(s.expectancy_r)+'R',fmt(s.profit_factor_r),fmt(s.max_drawdown_r)+'R'])}/><p className="muted-paragraph">Monthly zero-cost breakdown</p><DataTable headers={['Month','Trades','Wins','Losses','Win rate','Net R','Net points']} rows={(Array.isArray(costReport.monthly_performance_zero_cost)?costReport.monthly_performance_zero_cost:[]).map(m=>[m.month,m.trades,m.wins,m.losses,pct(m.win_rate_percent),fmt(m.net_r)+'R',fmt(m.net_points)])}/></>}
+  </Panel>
+  <Panel title="Walk-Forward Testing · Sequential Out-of-Sample Folds" icon={TrendingUp}>
+   <div className="backtest-validation-controls">
+    <label className="field-label">Historical period<select value={walkForwardDays} onChange={e=>setWalkForwardDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">365 days</option></select></label>
+    <label className="field-label">Test folds<select value={walkForwardFolds} onChange={e=>setWalkForwardFolds(e.target.value)}><option value="2">2 folds</option><option value="3">3 folds</option><option value="4">4 folds</option><option value="5">5 folds</option><option value="6">6 folds</option></select></label>
+    <button className="gold-action" onClick={runWalkForward} disabled={walkForwardLoading}>{walkForwardLoading?<RefreshCw size={14} className="spin"/>:<TrendingUp size={14}/>} {walkForwardLoading?'Running folds…':'Run walk-forward test'}</button>
+   </div>
+   <p className="muted-paragraph">Uses an initial 40% chronological warm-up, then tests sequential non-overlapping unseen windows. Each fold starts flat; open trades at fold boundaries are excluded. Costs use the spread and slippage above.</p>
+   {walkForward&&<>
+    <p className="muted-paragraph">{walkForward.method} · {walkForward.interpretation_note}</p>
+    <DataTable headers={['Timeframe','Fold','Test candles','Closed','Win rate','Net R','Expectancy R','Profit factor']} rows={['M5','M15','H1','H4'].flatMap(tf=>{const item=walkForward.timeframes?.[tf];if(!item||item.status!=='ok')return [[tf,'—',item?.candle_count??0,'—','—','—','—',item?.message||'Insufficient data']];const foldRows=item.folds.map(f=>[tf,'Fold '+f.fold,f.test_candles,f.closed_trades,pct(f.win_rate_percent),fmt(f.net_r)+'R',fmt(f.expectancy_r)+'R',f.profit_factor_r??'—']);const total=item.combined_out_of_sample;return [...foldRows,[tf,'Combined',item.test_candles,total.closed_trades,pct(total.win_rate_percent),fmt(total.net_r)+'R',fmt(total.expectancy_r)+'R',total.profit_factor_r??'—']]})}/>
+    <p className="muted-paragraph">A fold with fewer than 30 closed trades carries a small-sample warning. Walk-forward results are descriptive, not proof of a profitable edge.</p>
+   </>}
   </Panel>
   {report&&<>
    <div className="backtest-report-heading"><div><strong>{report.symbol} · {report.timeframe} · {report.days_requested} days</strong><small>{report.data_source?.first_candle_time||'—'} to {report.data_source?.last_candle_time||'—'} · {report.data_source?.candles_received??report.candle_count??0} candles</small></div><button className="signal-export" onClick={exportCsv}><Download size={14}/> Export trade ledger</button></div>
