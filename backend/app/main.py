@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats
@@ -96,7 +96,13 @@ async def market_data_tick(
 
 
 
-@app.get("/api/v1/market-data/symbol-specification", tags=["market-data"])
+
+
+@app.get("/api/v1/account/snapshot", tags=["account"])
+async def account_snapshot() -> dict[str, Any]:
+    """Read current MT5 account equity, balance and floating P/L; never trades."""
+    return get_account_snapshot()
+\n@app.get("/api/v1/market-data/symbol-specification", tags=["market-data"])
 async def market_data_symbol_specification(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
 ) -> dict[str, Any]:
