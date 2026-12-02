@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Brain, CalendarClock, CheckCircle2, ChevronRight, Download, Filter, Gauge, Radio, Search, ShieldCheck, Sparkles } from 'lucide-react'
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Brain, CalendarClock, CheckCircle2, ChevronRight, Download, Filter, Gauge, Radio, Search, ShieldCheck, Sparkles } from 'lucide-react'
 
 const demoSignals = [
  {id:'#SIG-1048',time:'11:22 AM',asset:'XAUUSD',tf:'M15',side:'BUY',entry:'2,646.50',sl:'2,640.20',tp:'2,655.50',result:'TP',pnl:'+$90.00',confidence:92,status:'Closed'},
