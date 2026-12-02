@@ -492,6 +492,7 @@ def risk_monitor_stats(
     risk_per_trade_percent: float = 1.0,
     daily_loss_limit_percent: float = 3.0,
     max_drawdown_limit_r: float = 10.0,
+    max_consecutive_losses: int = 3,
 ) -> dict[str, Any]:
     """Estimate risk guardrail status from closed signal outcomes, not broker fills."""
     from datetime import datetime, timezone
@@ -536,6 +537,7 @@ def risk_monitor_stats(
     estimated_daily_loss_percent = max(0.0, -daily_net_r * risk_per_trade_percent)
     daily_limit_reached = estimated_daily_loss_percent >= daily_loss_limit_percent
     drawdown_reached = max_drawdown >= max_drawdown_limit_r
+    loss_streak_reached = current_loss_streak >= max_consecutive_losses
     return {
         "status": "ok",
         "basis": "closed_signal_outcomes_estimate_not_broker_account_equity",
@@ -543,6 +545,7 @@ def risk_monitor_stats(
         "risk_per_trade_percent": risk_per_trade_percent,
         "daily_loss_limit_percent": daily_loss_limit_percent,
         "max_drawdown_limit_r": max_drawdown_limit_r,
+        "max_consecutive_losses_limit": max_consecutive_losses,
         "today": {
             "closed_signals": len(today_r),
             "net_r": round(daily_net_r, 4),
@@ -553,9 +556,11 @@ def risk_monitor_stats(
             "closed_signals": len(all_r),
             "max_drawdown_r": round(max_drawdown, 4),
             "max_loss_streak": loss_streak,
+            "current_loss_streak": current_loss_streak,
             "max_drawdown_limit_reached": drawdown_reached,
+            "loss_streak_limit_reached": loss_streak_reached,
         },
-        "guardrail_status": "review_required" if daily_limit_reached or drawdown_reached else "within_configured_thresholds",
+        "guardrail_status": "review_required" if daily_limit_reached or drawdown_reached or loss_streak_reached else "within_configured_thresholds",
         "enforcement": "monitor_only_no_signal_block_or_order_lockout",
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
