@@ -244,3 +244,24 @@ button{font:inherit}
 .confluence-disclaimer{display:flex;align-items:flex-start;gap:6px;margin:0;color:#a99870;font-size:9px;line-height:1.5}
 .confluence-disclaimer svg{flex:0 0 auto;color:#d6b55e}
 @media(max-width:700px){.confluence-summary{grid-template-columns:1fr}.confluence-mtf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.confluence-reasons-grid{grid-template-columns:1fr}.confluence-mode{white-space:normal;text-align:center}}
+
+
+.backtest-controls{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr));gap:12px;align-items:end}
+.backtest-controls .field-label{display:flex;flex-direction:column;gap:7px;font-size:10px;color:#91a1b4}
+.backtest-controls .field-label input,.backtest-controls .field-label select{width:100%;min-width:0}
+.backtest-controls .gold-action{min-height:36px;justify-content:center}
+.backtest-controls .gold-action:disabled{opacity:.55;cursor:not-allowed}
+.backtest-report-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:2px 2px}
+.backtest-report-heading>div{display:flex;flex-direction:column;gap:5px}
+.backtest-report-heading strong{font-size:13px;color:#f0d17b}
+.backtest-report-heading small{font-size:10px;color:#8798aa}
+.backtest-equity-chart{width:100%;padding:8px 4px 0}
+.backtest-equity-chart svg{width:100%;height:auto;display:block;overflow:visible}
+.backtest-equity-chart>div{display:flex;justify-content:space-between;color:#8192a5;font-size:9px;padding:4px 8px}
+.backtest-ledger .workspace-table{min-width:1050px}
+.backtest-page .workspace-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.backtest-page .signal-disclaimer{margin-top:12px}
+.spin{animation:backtestSpin 1s linear infinite}
+@keyframes backtestSpin{to{transform:rotate(360deg)}}
+@media(max-width:850px){.backtest-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.backtest-page .workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.backtest-controls{grid-template-columns:1fr}.backtest-report-heading{align-items:flex-start;flex-direction:column}.backtest-page .workspace-metrics{grid-template-columns:1fr 1fr}}
