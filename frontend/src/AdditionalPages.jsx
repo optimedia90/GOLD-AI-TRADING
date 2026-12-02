@@ -713,6 +713,8 @@ function BacktestingPage() {
  const [slippage,setSlippage]=useState('0')
  const [report,setReport]=useState(null)
  const [v2Report,setV2Report]=useState(null)
+ const [monteCarlo,setMonteCarlo]=useState(null)
+ const [monteCarloLoading,setMonteCarloLoading]=useState(false)
  const [v2Loading,setV2Loading]=useState(false)
  const [v2BreakEven,setV2BreakEven]=useState(true)
  const [v2Trailing,setV2Trailing]=useState(true)
@@ -825,6 +827,18 @@ function BacktestingPage() {
   }catch(e){setError(e.message||'Could not run Backtesting V2.')}
   finally{setV2Loading(false)}
  }
+ const runMonteCarlo=async()=>{
+  setMonteCarloLoading(true);setError('');setMonteCarlo(null)
+  try{
+   const query=new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage),commission_price:String(commissionPrice),simulations:'1000'})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/monte-carlo?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok) throw new Error(data.detail||data.message||'Monte Carlo request failed.')
+   if(data.status!=='ok') throw new Error(data.monte_carlo?.message||data.message||'Not enough closed trades for Monte Carlo.')
+   setMonteCarlo(data)
+  }catch(e){setError(e.message||'Could not run Monte Carlo analysis.')}
+  finally{setMonteCarloLoading(false)}
+ }
  const exportCsv=async()=>{
   try {
    const response=await fetch(API_BASE_URL+'/api/v1/backtesting/export?'+params().toString())
@@ -872,6 +886,17 @@ function BacktestingPage() {
     <p className="muted-paragraph">TP allocation: 40% / 30% / 30%. Stop is checked before targets on each OHLC candle. ATR trailing updates after candle close and applies to the next candle. Open trades include unrealized P/L separately.</p>
    </>}
    <Disclaimer>V2 is a candle-based research simulation, not a live execution model. Commission is an approximate price-unit cost per full round trip, not a broker quote or account-currency amount. No orders are placed.</Disclaimer>
+  </Panel>
+  <Panel title="Monte Carlo · Trade Sequence Risk" icon={Activity}>
+   <div className="panel-action-row"><p className="muted-paragraph">Resamples the V2 closed-trade R results to show a range of possible trade sequences.</p><button className="gold-action" onClick={runMonteCarlo} disabled={monteCarloLoading}>{monteCarloLoading?<RefreshCw size={14} className="spin"/>:<Play size={14}/>} {monteCarloLoading?'Simulating…':'Run 1,000 simulations'}</button></div>
+   {monteCarlo&&<Metrics items={[
+    ['Median final R',fmt(monteCarlo.monte_carlo?.final_net_r_percentiles?.median)+'R','Bootstrap median'],
+    ['5th percentile R',fmt(monteCarlo.monte_carlo?.final_net_r_percentiles?.p05)+'R','Lower-tail outcome'],
+    ['95th percentile DD',fmt(monteCarlo.monte_carlo?.max_drawdown_r_percentiles?.p95)+'R','Drawdown distribution'],
+    ['Negative net R',pct(monteCarlo.monte_carlo?.probability_of_negative_net_r_percent),'Simulated paths']
+   ]}/>}
+   {monteCarlo&&<p className="muted-paragraph">Sample: {monteCarlo.monte_carlo.sample_trades} closed trades · {monteCarlo.monte_carlo.simulations} resamples · {monteCarlo.monte_carlo.method}. {monteCarlo.monte_carlo.limitations?.join(' ')}</p>}
+   <Disclaimer>Monte Carlo resamples observed outcomes; it is not a forecast, cannot model unseen market regimes, and inherits the backtest assumptions and data quality.</Disclaimer>
   </Panel>
   <Panel title="Strategy Validation · M5 / M15 / H1 / H4" icon={Activity}>
    <div className="backtest-validation-controls">
