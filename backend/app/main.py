@@ -12,7 +12,7 @@ from fastapi import HTTPException, Query
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
-from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history
+from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats
 from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -273,6 +273,21 @@ async def signals_shadow_history(
     return {"status": "ok", "items": items, "count": len(items),
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "shadow_only"}}
 
+
+
+
+@app.get("/api/v1/risk/monitor", tags=["risk"])
+async def risk_monitor(
+    risk_per_trade_percent: float = Query(default=1.0, gt=0, le=10),
+    daily_loss_limit_percent: float = Query(default=3.0, gt=0, le=100),
+    max_drawdown_limit_r: float = Query(default=10.0, gt=0, le=1000),
+) -> dict[str, Any]:
+    """Report estimated guardrail status from closed signal outcomes; no enforcement."""
+    return risk_monitor_stats(
+        risk_per_trade_percent=risk_per_trade_percent,
+        daily_loss_limit_percent=daily_loss_limit_percent,
+        max_drawdown_limit_r=max_drawdown_limit_r,
+    )
 
 @app.get("/api/v1/signals/history", tags=["signals"])
 async def signals_history(
