@@ -1,0 +1,108 @@
+# GOLD AI Trading
+
+A local-first XAUUSD research dashboard using React + Vite, FastAPI, SQLite and a read-only MetaTrader 5 data adapter.
+
+## Safety model
+
+- Broker order placement is disabled. The application reads MT5 market/account data only.
+- Signals are deterministic rule-based assessments, not AI predictions or financial advice.
+- The confidence field is a checklist score, not a probability.
+- Backtests are candle-based simulations. Same-candle stop/target ambiguity is resolved conservatively where documented.
+- News/event risk is unavailable until a trusted economic-calendar provider is configured.
+- Risk monitor alerts are advisory only; they do not block signals or lock a broker account.
+
+## Requirements
+
+- Windows for the official MetaTrader5 Python package and an installed, logged-in MT5 terminal.
+- Python 3.11+ recommended.
+- Node.js LTS and npm.
+- MT5 terminal connected to a broker demo account for market data. Do not enable live execution; no execution adapter is provided.
+
+## Run backend
+
+From the repository root in PowerShell:
+
+```powershell
+cd backend
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+$env:CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Open the liveness endpoint at `http://127.0.0.1:8000/health` and API documentation at `http://127.0.0.1:8000/docs`.
+
+The backend uses `backend/data/signals.db` by default. Set `SIGNAL_DB_PATH` to an absolute path outside the repository for a persistent local database, for example:
+
+```powershell
+$env:SIGNAL_DB_PATH = "C:\GoldAIData\signals.db"
+```
+
+## Run frontend
+
+In a second PowerShell terminal:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite defaults to `http://localhost:5173`. If the API runs elsewhere, create `frontend/.env.local`:
+
+```dotenv
+VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+Restart Vite after changing environment variables.
+
+## Data and backup
+
+SQLite signal history is local runtime data and is intentionally ignored by Git. Do not delete `backend/data` if it contains records you want to keep. Back up the database while the backend is stopped, or use SQLite's online backup API:
+
+```powershell
+cd backend
+python -c "import sqlite3; src=sqlite3.connect('data/signals.db'); dst=sqlite3.connect('data/signals-backup.db'); src.backup(dst); dst.close(); src.close()"
+```
+
+Store backups outside the repository for production use. Test restoration on a separate copy before relying on a backup.
+
+## Verification
+
+Run backend tests:
+
+```powershell
+cd backend
+python -m pip install pytest
+python -m pytest -q
+```
+
+Run frontend production build:
+
+```powershell
+cd frontend
+npm ci
+npm run build
+```
+
+## Important endpoint groups
+
+- `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
+- `/api/v1/signals/*`: deterministic signal assessments, history and journal.
+- `/api/v1/intelligence/insights`: explainable rule checks and descriptive historical diagnostics.
+- `/api/v1/assistant/ask`: deterministic market-context explanations; not an external LLM.
+- `/api/v1/backtesting/*`: historical simulations, validation, walk-forward and cost diagnostics.
+- `/api/v1/risk/*`: advisory risk monitoring and position-size support.
+
+## Production deployment checklist
+
+Before exposing the API beyond localhost:
+1. Add authentication and authorization for every non-public endpoint.
+2. Terminate TLS at a trusted reverse proxy; restrict CORS to exact production frontend origins.
+3. Add rate limiting, request-size limits, structured logs, alerting and secret management.
+4. Configure durable storage, automated encrypted backups and tested restore procedures.
+5. Add an economic-calendar provider only after source, timezone, update cadence and outage handling are defined.
+6. Run the full backend test suite, frontend build, API smoke tests and MT5 disconnection/reconnection tests.
+7. Keep order execution disabled. Do not expose this research API directly to the public internet without the security controls above.
