@@ -233,6 +233,13 @@ export default function AISignalsPage() {
             <small>Required: {Array.isArray(check.required) ? check.required.join(', ') : check.required}</small>
           </div>)}
         </div>
+        <div className="confluence-reasons-grid">
+          {Object.entries(signal.strategy_profile.confluence_breakdown || {}).map(([name, item]) => <div className="confluence-reason-card" key={name}>
+            <strong>{name.replaceAll('_', ' ')}</strong>
+            <small>{item.points ?? 0} directional points{item.opposing_points ? ' · '+item.opposing_points+' opposing' : ''}</small>
+            {item.required_points != null && <small>Profile threshold: {item.required_points} · {item.passed ? 'PASS' : 'NOT MET'}</small>}
+          </div>)}
+        </div>
         <p className="signals-note">{signal.strategy_profile.disclaimer} {signal.strategy_profile.news_gate?.blocks_clearance ? 'News review is still required because no calendar provider is connected.' : ''}</p>
       </> : <p className="muted">Profile assessment unavailable.</p>}
     </section>
