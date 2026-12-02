@@ -134,15 +134,206 @@ function HistoryPage() {
 function PerformancePage() {
  const [period,setPeriod]=useState('7D')
  const [asset,setAsset]=useState('All Assets')
- const points=[18,24,20,36,31,48,43,55,51,68,62,77,72,89,84,96]
- const path=points.map((v,i)=>(i?'L':'M')+(i*600/(points.length-1))+' '+(160-v*1.35)).join(' ')
+ const periodRows=journal.filter(s=>period!=='24H'||s.date==='Today')
+ const filtered=periodRows.filter(s=>asset==='All Assets'||s.asset===asset)
+ const closed=filtered.filter(s=>s.outcome==='TP HIT'||s.outcome==='SL HIT')
+ const wins=closed.filter(s=>s.pnl>0)
+ const losses=closed.filter(s=>s.pnl<0)
+ const net=closed.reduce((sum,s)=>sum+s.pnl,0)
+ const grossProfit=wins.reduce((sum,s)=>sum+s.pnl,0)
+ const grossLoss=Math.abs(losses.reduce((sum,s)=>sum+s.pnl,0))
+ const winRate=closed.length?(wins.length/closed.length)*100:0
+ const profitFactor=grossLoss?grossProfit/grossLoss:(grossProfit?null:0)
+ const chronological=[...closed].reverse()
+ let running=0
+ const equity=chronological.map(s=>(running+=s.pnl))
+ let peak=0
+ const maxDrawdown=equity.reduce((max,value)=>{peak=Math.max(peak,value);return Math.max(max,peak-value)},0)
+ const chartValues=[0,...equity]
+ const minValue=Math.min(...chartValues),maxValue=Math.max(...chartValues)
+ const span=Math.max(1,maxValue-minValue)
+ const path=chartValues.map((v,i)=>(i?'L':'M')+(i*600/Math.max(1,chartValues.length-1))+' '+(165-((v-minValue)/span)*130)).join(' ')
+ const fmt=value=>(value<0?'-
+
+function NewsPage() {
+ const [tab,setTab]=useState('Economic Calendar')
+ const [impact,setImpact]=useState('All Impact')
+ const [currency,setCurrency]=useState('All')
+ const [query,setQuery]=useState('')
+ const filtered=events.filter(e=>(impact==='All Impact'||e.impact===impact)&&(currency==='All'||e.currency===currency)&&(!query||e.event.toLowerCase().includes(query.toLowerCase())))
+ return <div className="workspace-page">
+  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Monitor scheduled macro releases and review market context before signal decisions"/>
+  <Metrics items={[[ 'Events Listed','04','Sample calendar'],['High Impact','02','Illustrative'],['Medium Impact','02','Illustrative'],['News Provider','OFFLINE','Connect a source']]}/>
+  <div className="news-page-tabs">{['Economic Calendar','Market News','Event Risk Settings'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}</button>)}</div>
+  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays}><div className="history-filters"><label><span>IMPACT</span><select className="dark-select" value={impact} onChange={e=>setImpact(e.target.value)}>{['All Impact','High','Medium','Low'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>CURRENCY</span><select className="dark-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['All','USD','EUR','GBP','JPY'].map(x=><option key={x}>{x}</option>)}</select></label><label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label></div><DataTable headers={['Time','Currency','Event','Impact','Actual','Forecast','Previous']} rows={filtered.map(e=>[e.time,e.currency,e.event,<span className={'impact-tag '+e.impact.toLowerCase()}>{e.impact}</span>,e.actual,e.forecast,e.previous])}/>{filtered.length===0&&<div className="empty-state">No events match these filters.</div>}</Panel>}
+  {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>News provider not connected</strong><p>Connect a trusted news API to show verified headlines, source links and publication times.</p></div></Panel>}
+  {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="Mark affected signal windows for manual review" initial/><SettingLine title="Pause new signals before major releases" detail="Requires signal-engine integration" initial={false}/><SettingLine title="Show post-event volatility warning" detail="Display ATR expansion warning after releases" initial/><SettingLine title="Require manual confirmation after news" detail="UI preference only until backend integration" initial/></Panel>}
+  <Disclaimer>Calendar entries are illustrative examples, not today's verified economic schedule. Live news and calendar provider are not connected.</Disclaimer>
+ </div>
+}
+
+function SettingLine({title,detail,initial=false,value,onChange}) {
+ const [localValue,setLocalValue]=useState(initial)
+ const active=value===undefined?localValue:value
+ const change=onChange||setLocalValue
+ return <div className="setting-row"><div><strong>{title}</strong><small>{detail}</small></div><Switch value={active} onChange={change} label={title}/></div>
+}
+
+function RiskPage() {
+ const [balance,setBalance]=useState('1000')
+ const [currency,setCurrency]=useState('USD')
+ const [risk,setRisk]=useState('1')
+ const [stop,setStop]=useState('6.3')
+ const [tickValue,setTickValue]=useState('1')
+ const [dailyLimit,setDailyLimit]=useState('3')
+ const [maxPositions,setMaxPositions]=useState('2')
+ const [saved,setSaved]=useState(false)
+ const numericBalance=Math.max(0,Number(balance)||0),riskPct=Math.max(0,Math.min(100,Number(risk)||0)),riskCash=numericBalance*riskPct/100
+ const stopDistance=Math.max(0,Number(stop)||0),perLotRisk=stopDistance*(Number(tickValue)||0),lots=perLotRisk>0?riskCash/perLotRisk:0
+ return <div className="workspace-page">
+  <PageHeading eyebrow="CAPITAL PRESERVATION CENTER" title="Risk Management" description="Calculate planned risk, configure guardrails and keep execution controls transparent"/>
+  <Metrics items={[[ 'Account Balance',currency+' '+numericBalance.toFixed(2),'Manual demo input'],['Risk Per Trade',riskPct.toFixed(2)+'%','Selected risk'],['Risk Budget',currency+' '+riskCash.toFixed(2),'Maximum planned loss'],['Indicative Position',lots.toFixed(2)+' lots','Requires verified contract specs']]}/>
+  <div className="page-two-col"><Panel title="Position Size Calculator" icon={Gauge}><div className="calculator-grid"><label className="field-label">Account balance<input type="number" min="0" value={balance} onChange={e=>{setBalance(e.target.value);setSaved(false)}}/></label><label className="field-label">Account currency<select value={currency} onChange={e=>{setCurrency(e.target.value);setSaved(false)}}><option>USD</option><option>USDT</option><option>EUR</option></select></label><label className="field-label">Risk per trade (%)<input type="number" min="0" max="100" step=".1" value={risk} onChange={e=>{setRisk(e.target.value);setSaved(false)}}/></label><label className="field-label">Stop distance (points)<input type="number" min="0" step=".1" value={stop} onChange={e=>setStop(e.target.value)}/></label><label className="field-label">Value per point per lot<input type="number" min="0" step=".01" value={tickValue} onChange={e=>setTickValue(e.target.value)}/></label></div><div className="risk-result"><span>Maximum planned loss</span><strong>{currency} {riskCash.toFixed(2)}</strong></div><div className="risk-result"><span>Indicative lot size</span><strong>{lots.toFixed(3)}</strong></div><p className="muted-paragraph">Formula: risk budget ÷ (stop distance × point value per lot). Enter the correct broker contract specification manually. This is not an MT5-calibrated order size.</p><button className="gold-action" onClick={()=>setSaved(true)}><CheckCircle2 size={14}/> Save calculator inputs</button>{saved&&<span className="save-confirm">Saved in this page session only.</span>}</Panel>
+   <Panel title="Account Protection Rules" icon={ShieldCheck}><label className="field-label">Daily loss limit (%)<input type="number" min="0" max="100" value={dailyLimit} onChange={e=>setDailyLimit(e.target.value)}/></label><label className="field-label">Maximum simultaneous positions<input type="number" min="1" max="20" value={maxPositions} onChange={e=>setMaxPositions(e.target.value)}/></label><SettingLine title="Daily loss lockout" detail="Block new signals after daily threshold" initial/><SettingLine title="Maximum exposure check" detail="Check combined open-position risk" initial/><SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/><SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/></Panel></div>
+  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
+  <Disclaimer>Calculator is educational and frontend-only. No broker order is placed, no account balance is fetched and no hard risk lockout is active.</Disclaimer>
+ </div>
+}
+
+function AssistantPage() {
+ const [input,setInput]=useState('')
+ const [messages,setMessages]=useState([{role:'assistant',text:'Welcome to Gold AI Assistant. The chat interface is ready, but the AI inference service is not connected yet. I cannot access live market data in this preview.'}])
+ const prompts=['Explain the current market structure','How do I calculate position risk?','What confirms a high-quality setup?','Summarize the multi-timeframe checklist']
+ const send=(text=input)=>{if(!text.trim())return;setMessages(old=>[...old,{role:'user',text:text.trim()},{role:'assistant',text:'Your question has been added to this UI preview. Connect the AI inference backend to generate a real, market-aware response. No trading decision has been made.'}]);setInput('')}
+ return <div className="workspace-page">
+  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="A workspace for market questions, signal explanations and risk education" tag="AI SERVICE OFFLINE"/>
+  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="offline-dot"/> AI inference disconnected · preview mode</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}</div><div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..."/><button onClick={()=>send()} disabled={!input.trim()}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Preview only. Do not submit confidential account credentials or treat generated content as financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="red">Offline</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Preview only</b></div><div className="data-row"><span>Risk education</span><b className="wait">Preview only</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">A connected assistant should receive the selected symbol, timeframe, current candle context, active signal and risk settings — with explicit data freshness indicators.</p></Panel></aside></div>
+ </div>
+}
+
+function SettingsPage() {
+ const [settings,setSettings]=useState({asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true})
+ const [saved,setSaved]=useState(false)
+ const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaved(false)}
+ return <div className="workspace-page">
+  <PageHeading eyebrow="PLATFORM CONFIGURATION" title="Settings" description="Manage workspace defaults, alert preferences and service connection status"/>
+  <div className="page-two-col"><Panel title="Trading Workspace Defaults" icon={Settings2}><label className="field-label">Default instrument<select value={settings.asset} onChange={e=>update('asset',e.target.value)}>{['XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Default timeframe<select value={settings.timeframe} onChange={e=>update('timeframe',e.target.value)}>{['M1','M5','M15','H1','H4','D1'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Display currency<select value={settings.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Appearance<select value={settings.theme} onChange={e=>update('theme',e.target.value)}><option>Dark</option><option>Dark · High contrast</option></select></label></Panel><Panel title="Notifications & Behaviour" icon={BellRing}><SettingLine title="Signal notifications" detail="Show alerts for newly generated signals" value={settings.notifications} onChange={v=>update("notifications",v)}/><SettingLine title="Sound alerts" detail="Play sound for priority alerts" value={settings.sound} onChange={v=>update("sound",v)}/><SettingLine title="Compact cards" detail="Use denser card spacing" value={settings.compact} onChange={v=>update("compact",v)}/><SettingLine title="Confirm risky actions" detail="Require confirmation before sensitive actions" value={settings.confirm} onChange={v=>update("confirm",v)}/></Panel></div>
+  <Panel title="System Connections" icon={Zap}><div className="connection-grid"><div><span>Frontend</span><b className="green">Running</b><small>React + Vite workspace</small></div><div><span>MT5 market data</span><b className="red">Not connected</b><small>Terminal bridge required</small></div><div><span>AI inference</span><b className="red">Not connected</b><small>Model service required</small></div><div><span>News provider</span><b className="red">Not connected</b><small>Calendar API required</small></div><div><span>Broker execution</span><b className="wait">Disabled</b><small>Signal-only development mode</small></div><div><span>Database</span><b className="wait">Not verified</b><small>Backend health check required</small></div></div></Panel>
+  <div className="settings-actions"><button className="gold-action" onClick={()=>setSaved(true)}>Save preferences</button><button className="signal-filter-reset" onClick={()=>{setSettings({asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true});setSaved(false)}}>Reset defaults</button>{saved&&<span className="save-confirm">Preferences saved in this page session. Persistent storage is not connected.</span>}</div>
+  <Disclaimer>Settings are local UI state in this preview. They are not yet persisted to a user profile or backend configuration.</Disclaimer>
+ </div>
+}
+
+export default function AdditionalPages({page,timeframe,setTimeframe}) {
+ if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
+ if(page==='AI Analysis') return <AnalysisPage/>
+ if(page==='AI Bots Control') return <BotsPage/>
+ if(page==='Signal History') return <HistoryPage/>
+ if(page==='Performance') return <PerformancePage/>
+ if(page==='News & Calendar') return <NewsPage/>
+ if(page==='Risk Management') return <RiskPage/>
+ if(page==='AI Assistant') return <AssistantPage/>
+ if(page==='Settings') return <SettingsPage/>
+ return <div className="workspace-page"><PageHeading eyebrow="WORKSPACE" title={page} description="Page is not configured."/></div>
+}
+:'
+
+function NewsPage() {
+ const [tab,setTab]=useState('Economic Calendar')
+ const [impact,setImpact]=useState('All Impact')
+ const [currency,setCurrency]=useState('All')
+ const [query,setQuery]=useState('')
+ const filtered=events.filter(e=>(impact==='All Impact'||e.impact===impact)&&(currency==='All'||e.currency===currency)&&(!query||e.event.toLowerCase().includes(query.toLowerCase())))
+ return <div className="workspace-page">
+  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Monitor scheduled macro releases and review market context before signal decisions"/>
+  <Metrics items={[[ 'Events Listed','04','Sample calendar'],['High Impact','02','Illustrative'],['Medium Impact','02','Illustrative'],['News Provider','OFFLINE','Connect a source']]}/>
+  <div className="news-page-tabs">{['Economic Calendar','Market News','Event Risk Settings'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}</button>)}</div>
+  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays}><div className="history-filters"><label><span>IMPACT</span><select className="dark-select" value={impact} onChange={e=>setImpact(e.target.value)}>{['All Impact','High','Medium','Low'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>CURRENCY</span><select className="dark-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['All','USD','EUR','GBP','JPY'].map(x=><option key={x}>{x}</option>)}</select></label><label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label></div><DataTable headers={['Time','Currency','Event','Impact','Actual','Forecast','Previous']} rows={filtered.map(e=>[e.time,e.currency,e.event,<span className={'impact-tag '+e.impact.toLowerCase()}>{e.impact}</span>,e.actual,e.forecast,e.previous])}/>{filtered.length===0&&<div className="empty-state">No events match these filters.</div>}</Panel>}
+  {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>News provider not connected</strong><p>Connect a trusted news API to show verified headlines, source links and publication times.</p></div></Panel>}
+  {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="Mark affected signal windows for manual review" initial/><SettingLine title="Pause new signals before major releases" detail="Requires signal-engine integration" initial={false}/><SettingLine title="Show post-event volatility warning" detail="Display ATR expansion warning after releases" initial/><SettingLine title="Require manual confirmation after news" detail="UI preference only until backend integration" initial/></Panel>}
+  <Disclaimer>Calendar entries are illustrative examples, not today's verified economic schedule. Live news and calendar provider are not connected.</Disclaimer>
+ </div>
+}
+
+function SettingLine({title,detail,initial=false,value,onChange}) {
+ const [localValue,setLocalValue]=useState(initial)
+ const active=value===undefined?localValue:value
+ const change=onChange||setLocalValue
+ return <div className="setting-row"><div><strong>{title}</strong><small>{detail}</small></div><Switch value={active} onChange={change} label={title}/></div>
+}
+
+function RiskPage() {
+ const [balance,setBalance]=useState('1000')
+ const [currency,setCurrency]=useState('USD')
+ const [risk,setRisk]=useState('1')
+ const [stop,setStop]=useState('6.3')
+ const [tickValue,setTickValue]=useState('1')
+ const [dailyLimit,setDailyLimit]=useState('3')
+ const [maxPositions,setMaxPositions]=useState('2')
+ const [saved,setSaved]=useState(false)
+ const numericBalance=Math.max(0,Number(balance)||0),riskPct=Math.max(0,Math.min(100,Number(risk)||0)),riskCash=numericBalance*riskPct/100
+ const stopDistance=Math.max(0,Number(stop)||0),perLotRisk=stopDistance*(Number(tickValue)||0),lots=perLotRisk>0?riskCash/perLotRisk:0
+ return <div className="workspace-page">
+  <PageHeading eyebrow="CAPITAL PRESERVATION CENTER" title="Risk Management" description="Calculate planned risk, configure guardrails and keep execution controls transparent"/>
+  <Metrics items={[[ 'Account Balance',currency+' '+numericBalance.toFixed(2),'Manual demo input'],['Risk Per Trade',riskPct.toFixed(2)+'%','Selected risk'],['Risk Budget',currency+' '+riskCash.toFixed(2),'Maximum planned loss'],['Indicative Position',lots.toFixed(2)+' lots','Requires verified contract specs']]}/>
+  <div className="page-two-col"><Panel title="Position Size Calculator" icon={Gauge}><div className="calculator-grid"><label className="field-label">Account balance<input type="number" min="0" value={balance} onChange={e=>{setBalance(e.target.value);setSaved(false)}}/></label><label className="field-label">Account currency<select value={currency} onChange={e=>{setCurrency(e.target.value);setSaved(false)}}><option>USD</option><option>USDT</option><option>EUR</option></select></label><label className="field-label">Risk per trade (%)<input type="number" min="0" max="100" step=".1" value={risk} onChange={e=>{setRisk(e.target.value);setSaved(false)}}/></label><label className="field-label">Stop distance (points)<input type="number" min="0" step=".1" value={stop} onChange={e=>setStop(e.target.value)}/></label><label className="field-label">Value per point per lot<input type="number" min="0" step=".01" value={tickValue} onChange={e=>setTickValue(e.target.value)}/></label></div><div className="risk-result"><span>Maximum planned loss</span><strong>{currency} {riskCash.toFixed(2)}</strong></div><div className="risk-result"><span>Indicative lot size</span><strong>{lots.toFixed(3)}</strong></div><p className="muted-paragraph">Formula: risk budget ÷ (stop distance × point value per lot). Enter the correct broker contract specification manually. This is not an MT5-calibrated order size.</p><button className="gold-action" onClick={()=>setSaved(true)}><CheckCircle2 size={14}/> Save calculator inputs</button>{saved&&<span className="save-confirm">Saved in this page session only.</span>}</Panel>
+   <Panel title="Account Protection Rules" icon={ShieldCheck}><label className="field-label">Daily loss limit (%)<input type="number" min="0" max="100" value={dailyLimit} onChange={e=>setDailyLimit(e.target.value)}/></label><label className="field-label">Maximum simultaneous positions<input type="number" min="1" max="20" value={maxPositions} onChange={e=>setMaxPositions(e.target.value)}/></label><SettingLine title="Daily loss lockout" detail="Block new signals after daily threshold" initial/><SettingLine title="Maximum exposure check" detail="Check combined open-position risk" initial/><SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/><SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/></Panel></div>
+  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
+  <Disclaimer>Calculator is educational and frontend-only. No broker order is placed, no account balance is fetched and no hard risk lockout is active.</Disclaimer>
+ </div>
+}
+
+function AssistantPage() {
+ const [input,setInput]=useState('')
+ const [messages,setMessages]=useState([{role:'assistant',text:'Welcome to Gold AI Assistant. The chat interface is ready, but the AI inference service is not connected yet. I cannot access live market data in this preview.'}])
+ const prompts=['Explain the current market structure','How do I calculate position risk?','What confirms a high-quality setup?','Summarize the multi-timeframe checklist']
+ const send=(text=input)=>{if(!text.trim())return;setMessages(old=>[...old,{role:'user',text:text.trim()},{role:'assistant',text:'Your question has been added to this UI preview. Connect the AI inference backend to generate a real, market-aware response. No trading decision has been made.'}]);setInput('')}
+ return <div className="workspace-page">
+  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="A workspace for market questions, signal explanations and risk education" tag="AI SERVICE OFFLINE"/>
+  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="offline-dot"/> AI inference disconnected · preview mode</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}</div><div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..."/><button onClick={()=>send()} disabled={!input.trim()}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Preview only. Do not submit confidential account credentials or treat generated content as financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="red">Offline</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Preview only</b></div><div className="data-row"><span>Risk education</span><b className="wait">Preview only</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">A connected assistant should receive the selected symbol, timeframe, current candle context, active signal and risk settings — with explicit data freshness indicators.</p></Panel></aside></div>
+ </div>
+}
+
+function SettingsPage() {
+ const [settings,setSettings]=useState({asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true})
+ const [saved,setSaved]=useState(false)
+ const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaved(false)}
+ return <div className="workspace-page">
+  <PageHeading eyebrow="PLATFORM CONFIGURATION" title="Settings" description="Manage workspace defaults, alert preferences and service connection status"/>
+  <div className="page-two-col"><Panel title="Trading Workspace Defaults" icon={Settings2}><label className="field-label">Default instrument<select value={settings.asset} onChange={e=>update('asset',e.target.value)}>{['XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Default timeframe<select value={settings.timeframe} onChange={e=>update('timeframe',e.target.value)}>{['M1','M5','M15','H1','H4','D1'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Display currency<select value={settings.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Appearance<select value={settings.theme} onChange={e=>update('theme',e.target.value)}><option>Dark</option><option>Dark · High contrast</option></select></label></Panel><Panel title="Notifications & Behaviour" icon={BellRing}><SettingLine title="Signal notifications" detail="Show alerts for newly generated signals" value={settings.notifications} onChange={v=>update("notifications",v)}/><SettingLine title="Sound alerts" detail="Play sound for priority alerts" value={settings.sound} onChange={v=>update("sound",v)}/><SettingLine title="Compact cards" detail="Use denser card spacing" value={settings.compact} onChange={v=>update("compact",v)}/><SettingLine title="Confirm risky actions" detail="Require confirmation before sensitive actions" value={settings.confirm} onChange={v=>update("confirm",v)}/></Panel></div>
+  <Panel title="System Connections" icon={Zap}><div className="connection-grid"><div><span>Frontend</span><b className="green">Running</b><small>React + Vite workspace</small></div><div><span>MT5 market data</span><b className="red">Not connected</b><small>Terminal bridge required</small></div><div><span>AI inference</span><b className="red">Not connected</b><small>Model service required</small></div><div><span>News provider</span><b className="red">Not connected</b><small>Calendar API required</small></div><div><span>Broker execution</span><b className="wait">Disabled</b><small>Signal-only development mode</small></div><div><span>Database</span><b className="wait">Not verified</b><small>Backend health check required</small></div></div></Panel>
+  <div className="settings-actions"><button className="gold-action" onClick={()=>setSaved(true)}>Save preferences</button><button className="signal-filter-reset" onClick={()=>{setSettings({asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true});setSaved(false)}}>Reset defaults</button>{saved&&<span className="save-confirm">Preferences saved in this page session. Persistent storage is not connected.</span>}</div>
+  <Disclaimer>Settings are local UI state in this preview. They are not yet persisted to a user profile or backend configuration.</Disclaimer>
+ </div>
+}
+
+export default function AdditionalPages({page,timeframe,setTimeframe}) {
+ if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
+ if(page==='AI Analysis') return <AnalysisPage/>
+ if(page==='AI Bots Control') return <BotsPage/>
+ if(page==='Signal History') return <HistoryPage/>
+ if(page==='Performance') return <PerformancePage/>
+ if(page==='News & Calendar') return <NewsPage/>
+ if(page==='Risk Management') return <RiskPage/>
+ if(page==='AI Assistant') return <AssistantPage/>
+ if(page==='Settings') return <SettingsPage/>
+ return <div className="workspace-page"><PageHeading eyebrow="WORKSPACE" title={page} description="Page is not configured."/></div>
+}
+)+Math.abs(value).toFixed(2)
+ const assetRows=['XAUUSD','XAGUSD','USOIL'].filter(x=>asset==='All Assets'||asset===x).map(symbol=>{
+  const rows=filtered.filter(s=>s.asset===symbol)
+  const done=rows.filter(s=>s.outcome==='TP HIT'||s.outcome==='SL HIT')
+  const won=done.filter(s=>s.pnl>0).length
+  const pnl=done.reduce((sum,s)=>sum+s.pnl,0)
+  return [symbol,String(rows.length),done.length?((won/done.length)*100).toFixed(1)+'%':'—',fmt(pnl)]
+ })
  return <div className="workspace-page">
   <PageHeading eyebrow="TRADING PERFORMANCE LAB" title="Performance" description="Review signal outcomes, consistency, drawdown and asset-level statistics"/>
-  <div className="performance-toolbar"><div className="segmented-pills">{['24H','7D','30D','90D','ALL'].map(x=><button key={x} className={period===x?'active':''} onClick={()=>setPeriod(x)}>{x}</button>)}</div><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}><option>All Assets</option><option>XAUUSD</option><option>XAGUSD</option><option>USOIL</option></select><span className="muted">Sample reporting period: {period}</span></div>
-  <Metrics items={[[ 'Win Rate','75.0%','6 wins / 2 losses','green'],['Profit Factor','2.14','Illustrative'],['Net P/L','+$182.40','Simulated only','green'],['Max Drawdown','-4.8%','Sample equity curve'],['Avg R Multiple','1.8R','Closed sample trades'],['Total Trades','08','Illustrative period']]}/>
-  <div className="page-two-col"><Panel title="Equity Curve · Sample" icon={TrendingUp}><div className="performance-chart"><svg viewBox="0 0 620 190" preserveAspectRatio="none"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#20d18d" stopOpacity=".22"/><stop offset="1" stopColor="#20d18d" stopOpacity="0"/></linearGradient></defs><path d={path+' L600 190 L0 190 Z'} fill="url(#equityFill)"/><path d={path} fill="none" stroke="#2cdb98" strokeWidth="3" vectorEffect="non-scaling-stroke"/></svg></div><div className="chart-legend"><span>● Simulated equity</span><span>● Not connected to broker history</span></div></Panel><Panel title="Win / Loss Distribution" icon={BarChart3}><div className="winloss-bar"><i style={{width:'75%'}}/><i style={{width:'25%'}}/></div><div className="data-row"><span>Winning outcomes</span><b className="green">6 · 75%</b></div><div className="data-row"><span>Losing outcomes</span><b className="red">2 · 25%</b></div><div className="data-row"><span>Break-even / open</span><b>0</b></div></Panel></div>
-  <div className="page-two-col"><Panel title="Performance by Asset" icon={Activity}><DataTable headers={['Asset','Signals','Win Rate','Net P/L']} rows={[[ 'XAUUSD','6','66.7%','+$117.00'],['XAGUSD','1','100%','+$62.40'],['USOIL','1','—','$0.00']]}/></Panel><Panel title="Risk & Consistency" icon={ShieldCheck}><div className="data-row"><span>Average winning trade</span><b className="green">+$79.13</b></div><div className="data-row"><span>Average losing trade</span><b className="red">-$58.00</b></div><div className="data-row"><span>Largest win</span><b>+$90.00</b></div><div className="data-row"><span>Largest loss</span><b>-$58.00</b></div><div className="data-row"><span>Consecutive wins</span><b>3</b></div></Panel></div>
-  <Disclaimer>All performance figures are mock values. Never treat sample statistics as verified strategy performance or broker P/L.</Disclaimer>
+  <div className="performance-toolbar"><div className="segmented-pills">{['24H','7D','30D','90D','ALL'].map(x=><button key={x} className={period===x?'active':''} onClick={()=>setPeriod(x)}>{x}</button>)}</div><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}><option>All Assets</option><option>XAUUSD</option><option>XAGUSD</option><option>USOIL</option></select><span className="muted">Showing available demo journal rows · {period}</span></div>
+  <Metrics items={[[ 'Win Rate',winRate.toFixed(1)+'%',wins.length+' wins / '+losses.length+' losses',winRate>=50?'green':''],['Profit Factor',profitFactor===null?'—':profitFactor.toFixed(2),'Gross profit ÷ gross loss'],['Net P/L',fmt(net),'Closed sample outcomes',net>=0?'green':'red'],['Max Drawdown',fmt(-maxDrawdown),'From sample closed outcomes'],['Avg R Multiple','N/A','R-multiple data not stored'],['Total Trades',String(filtered.length),closed.length+' closed · '+(filtered.length-closed.length)+' open/expired']]}/>
+  <div className="page-two-col"><Panel title="Equity Curve · Sample Journal" icon={TrendingUp}><div className="performance-chart">{closed.length?<svg viewBox="0 0 620 190" preserveAspectRatio="none"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#20d18d" stopOpacity=".22"/><stop offset="1" stopColor="#20d18d" stopOpacity="0"/></linearGradient></defs><path d={path+' L600 190 L0 190 Z'} fill="url(#equityFill)"/><path d={path} fill="none" stroke="#2cdb98" strokeWidth="3" vectorEffect="non-scaling-stroke"/></svg>:<div className="empty-state"><Activity size={22}/><strong>No closed outcomes for this filter</strong><p>Choose another asset or period.</p></div>}</div><div className="chart-legend"><span>● Cumulative sample P/L</span><span>● Not broker account equity</span></div></Panel><Panel title="Win / Loss Distribution" icon={BarChart3}>{closed.length?<><div className="winloss-bar"><i style={{width:winRate+'%'}}/><i style={{width:(100-winRate)+'%'}}/></div><div className="data-row"><span>Winning outcomes</span><b className="green">{wins.length} · {winRate.toFixed(1)}%</b></div><div className="data-row"><span>Losing outcomes</span><b className="red">{losses.length} · {(100-winRate).toFixed(1)}%</b></div></>:<div className="empty-state"><strong>No closed outcomes</strong><p>Distribution will appear when closed records exist.</p></div>}<div className="data-row"><span>Open / expired records</span><b>{filtered.length-closed.length}</b></div></Panel></div>
+  <div className="page-two-col"><Panel title="Performance by Asset" icon={Activity}><DataTable headers={['Asset','Signals','Win Rate','Net P/L']} rows={assetRows}/></Panel><Panel title="Risk & Consistency" icon={ShieldCheck}><div className="data-row"><span>Average winning outcome</span><b className="green">{wins.length?fmt(grossProfit/wins.length):'—'}</b></div><div className="data-row"><span>Average losing outcome</span><b className="red">{losses.length?fmt(-grossLoss/losses.length):'—'}</b></div><div className="data-row"><span>Largest win</span><b>{wins.length?fmt(Math.max(...wins.map(s=>s.pnl))):'—'}</b></div><div className="data-row"><span>Largest loss</span><b>{losses.length?fmt(Math.min(...losses.map(s=>s.pnl))):'—'}</b></div><div className="data-row"><span>Consecutive wins</span><b>N/A · sequence not tracked</b></div></Panel></div>
+  <Disclaimer>Calculated from the small seeded demo journal only. Period filtering is limited to available sample dates (Today / Yesterday); longer ranges currently show all available sample rows. These are not live strategy statistics or broker P/L.</Disclaimer>
  </div>
 }
 
