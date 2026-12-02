@@ -506,6 +506,9 @@ function BacktestingPage() {
  const [walkForwardLoading,setWalkForwardLoading]=useState(false)
  const [walkForwardDays,setWalkForwardDays]=useState('90')
  const [walkForwardFolds,setWalkForwardFolds]=useState('4')
+ const [diagnostics,setDiagnostics]=useState(null)
+ const [diagnosticsLoading,setDiagnosticsLoading]=useState(false)
+ const [diagnosticsTimeframe,setDiagnosticsTimeframe]=useState('M15')
  const runValidation=async()=>{
   setValidationLoading(true);setError('');setValidation(null)
   try {
@@ -539,6 +542,17 @@ function BacktestingPage() {
    setWalkForward(data)
   }catch(e){setError(e.message||'Could not run walk-forward test.')}
   finally{setWalkForwardLoading(false)}
+ }
+ const runDiagnostics=async()=>{
+  setDiagnosticsLoading(true);setError('');setDiagnostics(null)
+  try{
+   const query=new URLSearchParams({symbol,timeframe:diagnosticsTimeframe,days:String(validationDays),spread_price:String(spread),slippage_price:String(slippage)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/diagnostics?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Strategy diagnostics failed.')
+   setDiagnostics(data)
+  }catch(e){setError(e.message||'Could not run strategy diagnostics.')}
+  finally{setDiagnosticsLoading(false)}
  }
  const params=()=>new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage)})
  const run=async()=>{
@@ -595,6 +609,25 @@ function BacktestingPage() {
   <Panel title="M15 Cost Sensitivity · Stress Scenarios" icon={Gauge}>
    <div className="backtest-validation-controls"><p className="muted-paragraph">Uses the selected validation period. Scenario costs are illustrative XAUUSD price-unit stress tests, not your broker's measured spread.</p><button className="gold-action" onClick={runCostSensitivity} disabled={costLoading}>{costLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {costLoading?'Testing costs…':'Run cost sensitivity'}</button></div>
    {costReport&&<><p className="muted-paragraph">{costReport.scenario_note} · {costReport.candle_count} M15 candles</p><DataTable headers={['Spread','Slippage','Closed','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)']} rows={(Array.isArray(costReport.scenarios)?costReport.scenarios:[]).map(s=>[fmt(s.spread_price,2),fmt(s.slippage_price,2),s.closed_trades,pct(s.win_rate_percent),fmt(s.net_r)+'R',fmt(s.expectancy_r)+'R',fmt(s.profit_factor_r),fmt(s.max_drawdown_r)+'R'])}/><p className="muted-paragraph">Monthly zero-cost breakdown</p><DataTable headers={['Month','Trades','Wins','Losses','Win rate','Net R','Net points']} rows={(Array.isArray(costReport.monthly_performance_zero_cost)?costReport.monthly_performance_zero_cost:[]).map(m=>[m.month,m.trades,m.wins,m.losses,pct(m.win_rate_percent),fmt(m.net_r)+'R',fmt(m.net_points)])}/></>}
+  </Panel>
+  <Panel title="Strategy Diagnostics · Market Behaviour Breakdown" icon={Activity}>
+   <div className="backtest-validation-controls">
+    <label className="field-label">Timeframe<select value={diagnosticsTimeframe} onChange={e=>setDiagnosticsTimeframe(e.target.value)}>{['M5','M15','H1','H4'].map(tf=><option key={tf} value={tf}>{tf}</option>)}</select></label>
+    <label className="field-label">Period<select value={validationDays} onChange={e=>setValidationDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">365 days</option></select></label>
+    <button className="gold-action" onClick={runDiagnostics} disabled={diagnosticsLoading}>{diagnosticsLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {diagnosticsLoading?'Analyzing…':'Run strategy diagnostics'}</button>
+   </div>
+   <p className="muted-paragraph">Breaks down historical simulated trades by BUY/SELL, approximate UTC session and EMA/ATR-based market regime. Spread and slippage values above are applied.</p>
+   {diagnostics&&<>
+    <div className="backtest-report-heading"><strong>{diagnostics.symbol} · {diagnostics.timeframe} · {diagnostics.trades_analyzed} trades analyzed</strong><span>Max losing streak: {diagnostics.max_consecutive_losses}</span></div>
+    <p className="muted-paragraph">{diagnostics.session_note} {diagnostics.regime_note}</p>
+    <p className="muted-paragraph">Direction breakdown</p>
+    <DataTable headers={['Side','Closed','Wins','Losses','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)','Max loss streak']} rows={(diagnostics.by_direction||[]).map(x=>[x.group,x.closed_trades,x.wins,x.losses,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—',fmt(x.max_drawdown_r)+'R',x.max_consecutive_losses])}/>
+    <p className="muted-paragraph">Session breakdown · UTC</p>
+    <DataTable headers={['Session','Closed','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)']} rows={(diagnostics.by_session_utc||[]).map(x=>[x.group,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—',fmt(x.max_drawdown_r)+'R'])}/>
+    <p className="muted-paragraph">Market regime breakdown</p>
+    <DataTable headers={['Regime','Closed','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)']} rows={(diagnostics.by_market_regime||[]).map(x=>[x.group,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—',fmt(x.max_drawdown_r)+'R'])}/>
+    <p className="muted-paragraph">Small samples are descriptive only. Regime labels use a simple EMA/ATR heuristic, not a formal market-regime classifier.</p>
+   </>}
   </Panel>
   <Panel title="Walk-Forward Testing · Sequential Out-of-Sample Folds" icon={TrendingUp}>
    <div className="backtest-validation-controls">
