@@ -276,3 +276,7 @@ button{font:inherit}
 .backtest-validation-notes strong{font-size:11px;color:#e6c36c}
 .backtest-validation-notes span{font-size:9px;line-height:1.5;color:#91a1b4}
 @media(max-width:700px){.backtest-validation-controls{align-items:stretch;flex-direction:column}.backtest-validation-notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.journal-textarea{width:100%;min-width:0;resize:vertical;background:#091522;color:#e5edf5;border:1px solid rgba(126,153,180,.3);border-radius:8px;padding:10px 11px;font:inherit;font-size:11px;line-height:1.6;outline:none}
+.journal-textarea:focus{border-color:rgba(232,200,115,.75);box-shadow:0 0 0 2px rgba(232,200,115,.1)}
+.risk-success{margin-top:10px;padding:9px 11px;border:1px solid rgba(67,217,154,.28);border-radius:7px;background:rgba(67,217,154,.07);color:#43d99a;font-size:11px}
