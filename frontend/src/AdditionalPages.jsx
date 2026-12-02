@@ -260,10 +260,13 @@ function HistoryPage() {
  const rows=filtered.map(s=>[s.id,new Date(s.candle_time).toLocaleString(),s.symbol,s.timeframe,s.direction,fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),s.outcome.toUpperCase(),s.pnl_points===null?'—':(s.pnl_points>0?'+':'')+fmt(s.pnl_points)+' pts',String(s.confidence)+'%'])
  const wins=filtered.filter(s=>s.outcome==='win').length
  const losses=filtered.filter(s=>s.outcome==='loss').length
- const exportRows=[['ID','Candle time','Symbol','Timeframe','Direction','Entry','Stop loss','TP1','Outcome','P/L points','Checklist score'],...rows]
+ const ratedItems=filtered.filter(s=>Number.isInteger(s.setup_quality)&&s.setup_quality>=1&&s.setup_quality<=5)
+ const averageSetupQuality=ratedItems.length? ratedItems.reduce((sum,s)=>sum+s.setup_quality,0)/ratedItems.length:null
+ const exportRows=[['ID','Candle time','Symbol','Timeframe','Direction','Entry','Stop loss','TP1','Outcome','P/L points','Checklist score','Setup quality','Journal notes','Entry review','Exit review'],...filtered.map(s=>[s.id,s.candle_time,s.symbol,s.timeframe,s.direction,s.entry??'',s.stop_loss??'',s.take_profit_1??'',s.outcome,s.pnl_points??'',s.confidence??'',s.setup_quality??'',s.journal_notes||'',s.entry_review||'',s.exit_review||''])]
+ const journalExportRows=[['Signal ID','Candle time','Symbol','Timeframe','Direction','Outcome','Setup quality','Journal notes','Entry review','Exit review'],...filtered.filter(s=>s.journal_notes||s.entry_review||s.exit_review||s.setup_quality!=null).map(s=>[s.id,s.candle_time,s.symbol,s.timeframe,s.direction,s.outcome,s.setup_quality??'',s.journal_notes||'',s.entry_review||'',s.exit_review||''])]
  return <div className="workspace-page">
   <PageHeading eyebrow="SIGNAL AUDIT TRAIL" title="Signal History" description="Persisted rule-based assessments and TP1/SL outcomes from the backend" tag="LIVE DATABASE"/>
-  <Metrics items={[[ 'Filtered Assessments',String(filtered.length),'Matching saved records'],['TP1 Wins',String(wins),'Resolved outcomes'],['SL Losses',String(losses),'Resolved outcomes'],['Pending Setups',String(filtered.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL']]}/>
+  <Metrics items={[[ 'Filtered Assessments',String(filtered.length),'Matching saved records'],['TP1 Wins',String(wins),'Resolved outcomes'],['SL Losses',String(losses),'Resolved outcomes'],['Pending Setups',String(filtered.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL'],['Rated Setups',String(ratedItems.length),'Journal quality ratings'],['Average Setup Quality',averageSetupQuality===null?'—':averageSetupQuality.toFixed(2)+'/5','Rated signals only']]}/>
   <section className="panel page-panel">
    <div className="history-filters">
     <label><span>PERIOD</span><select className="dark-select" value={period} onChange={e=>setPeriod(e.target.value)}>{['24H','7D','30D','90D','ALL'].map(x=><option key={x}>{x}</option>)}</select></label>
@@ -273,6 +276,7 @@ function HistoryPage() {
     <label><span>OUTCOME</span><select className="dark-select" value={outcome} onChange={e=>setOutcome(e.target.value)}>{['All','pending','win','loss','no_trade'].map(x=><option key={x} value={x}>{x==='All'?'All':x.replace('_',' ').toUpperCase()}</option>)}</select></label>
     <label className="history-search"><span>SEARCH RECORDS</span><div><Search size={14}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="ID, symbol, reason..."/></div></label>
     <ExportButton rows={exportRows} filename="gold-ai-signal-history.csv"/>
+    <ExportButton rows={journalExportRows} filename="gold-ai-trade-journal.csv"/>
    </div>
    <div className="history-result-count">{loading?'Loading saved records…':error?'History unavailable': 'Showing '+filtered.length+' of '+items.length+' saved records'}</div>
    {error&&<div className="risk-warning">{error} Check that the FastAPI backend is running.</div>}
