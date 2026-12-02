@@ -71,12 +71,6 @@ function LiveChartPage({timeframe,setTimeframe}) {
  const [refreshNonce,setRefreshNonce]=useState(0)
  const apiBase=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
  useEffect(()=>{
-  if(!MT5_SUPPORTED_TIMEFRAMES.includes(timeframe)){
-   setFeedStatus('unsupported')
-   setFeedMessage('This timeframe is not enabled for the MT5 feed.')
-   setCandles([])
-   return
-  }
   const controller=new AbortController()
   const loadCandles=async()=>{
    setFeedStatus('loading')
@@ -117,7 +111,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
    <div className="chart-page-toolbar"><div className="signal-assets"><span>SYMBOL</span>{['XAUUSD','XAGUSD','USOIL'].map(x=><button key={x} className={asset===x?'active':''} onClick={()=>setAsset(x)}>{x}</button>)}</div><div className="timeframes">{MT5_SUPPORTED_TIMEFRAMES.map(t=><button key={t} className={timeframe===t?'selected':''} onClick={()=>setTimeframe(t)}>{t}</button>)}</div><span className="feed-state"><i/> {feedStatus==='live'?'MT5 LIVE':feedStatus==='loading'?'CONNECTING':'MT5 OFFLINE'}</span></div>
    <div className="chart-caption"><strong>{asset} · {timeframe} · {feedStatus==='live'?'LIVE MT5':'NO LIVE FEED'}</strong><span>{feedMessage}{lastUpdated?' · Updated '+lastUpdated:''}</span></div>
    <div className="chart-placeholder"><div className="chart-y-axis">{values.length? <><span>{price(max)}</span><span>{price((max+min)/2)}</span><span>{price(min)}</span></>:<span>Waiting for MT5 data</span>}</div><svg viewBox="0 0 900 330" preserveAspectRatio="none" role="img" aria-label={feedStatus==='live'?'Live MetaTrader 5 candlestick chart':'No live market data available'}><defs><pattern id="chartGridLive" width="90" height="55" patternUnits="userSpaceOnUse"><path d="M 90 0 L 0 0 0 55" fill="none" stroke="rgba(128,153,178,.17)" strokeWidth="1"/></pattern></defs><rect width="900" height="330" fill="url(#chartGridLive)"/>{values.map((c,i)=>{const step=840/Math.max(values.length,1);const x=30+i*step;const up=c.close>=c.open;return <g key={c.time} stroke={up?'#20ce8a':'#f16d76'}><line x1={x+step/2} x2={x+step/2} y1={y(c.high)} y2={y(c.low)} strokeWidth="1.5"/><rect x={x+step*.2} y={Math.min(y(c.open),y(c.close))} width={Math.max(3,step*.6)} height={Math.max(2,Math.abs(y(c.open)-y(c.close)))} fill={up?'#20ce8a':'#f16d76'} opacity=".9"/></g>})}</svg><div className="chart-x-axis">{values.length? [values[0],values[Math.floor(values.length*.25)],values[Math.floor(values.length*.5)],values[Math.floor(values.length*.75)],values[values.length-1]].filter(Boolean).map((c,i)=><span key={c.time+'-'+i}>{new Date(c.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>):<span>Chart will appear when MT5 data is available</span>}</div></div>
-   {indicators.volume&&values.length>0&&<div className="volume-bars"><span>TICK VOLUME · MT5</span>{values.slice(-40).map((c,i)=><i key={c.time} style={{height:(12+Math.min(58,c.tick_volume/Math.max(...values.slice(-40).map(x=>x.tick_volume),1)*58))+'px',background:c.close>=c.open?'#20b982':'#b75c65'}}/>)}</div>}
+   {indicators.volume&&values.length>0&&<div className="volume-bars"><span>TICK VOLUME · MT5</span>{values.slice(-40).map(c=><i key={c.time} style={{height:(12+Math.min(58,c.tick_volume/Math.max(...values.slice(-40).map(x=>x.tick_volume),1)*58))+'px',background:c.close>=c.open?'#20b982':'#b75c65'}}/>)}</div>}
    {indicators.rsi&&<div className="chart-indicator-row"><span>RSI (14)</span><b>Not calculated yet</b><div><i/></div><small>Indicator calculation will be added in the analysis engine</small></div>}
    {showSettings&&<div className="chart-settings-grid">{Object.entries({ema:'EMA 9 / EMA 21',volume:'Tick Volume',rsi:'RSI (14)',bb:'Bollinger Bands'}).map(([key,label])=><div className="setting-row" key={key}><strong>{label}</strong><Switch label={label} value={indicators[key]} onChange={v=>setIndicators(old=>({...old,[key]:v}))}/></div>)}</div>}
   </Panel>
