@@ -172,7 +172,6 @@ function HistoryPage() {
  const [items,setItems]=useState([])
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
- const [now,setNow]=useState(0)
  const apiBase=API_BASE_URL
  useEffect(()=>{
   const controller=new AbortController()
@@ -228,6 +227,7 @@ function PerformancePage() {
  const [items,setItems]=useState([])
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
+ const [now,setNow]=useState(0)
  const apiBase=API_BASE_URL
  useEffect(()=>{setNow(Date.now())},[])
  useEffect(()=>{
