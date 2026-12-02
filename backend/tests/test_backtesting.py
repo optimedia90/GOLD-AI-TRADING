@@ -216,3 +216,35 @@ def test_strategy_comparison_rejects_negative_commission():
 
     with pytest.raises(ValueError):
         build_strategy_comparison(_candles(80), commission_price=-0.1)
+
+
+def test_walk_forward_strategy_comparison_reports_each_fixed_filter_per_fold():
+    from app.backtesting import build_walk_forward_strategy_comparison
+
+    candles = _candles(240)
+    result = build_walk_forward_strategy_comparison(
+        {"unused": []} if False else candles, timeframe="M15", fold_count=4,
+    )
+
+    assert result["status"] == "ok"
+    assert len(result["folds"]) == 4
+    expected = {
+        "baseline", "sell_only", "buy_only", "new_york_only",
+        "trending_down_only", "sell_trending_down",
+        "exclude_high_volatility", "sell_new_york",
+    }
+    assert all(fold["status"] == "ok" for fold in result["folds"])
+    assert all({row["scenario"] for row in fold["scenarios"]} == expected for fold in result["folds"])
+    assert {row["scenario"] for row in result["combined_out_of_sample"]} == expected
+    assert all("fold_consistency_percent" in row for row in result["combined_out_of_sample"])
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_walk_forward_strategy_comparison_rejects_invalid_cost_or_fold():
+    import pytest
+    from app.backtesting import build_walk_forward_strategy_comparison
+
+    with pytest.raises(ValueError):
+        build_walk_forward_strategy_comparison(_candles(240), fold_count=1)
+    with pytest.raises(ValueError):
+        build_walk_forward_strategy_comparison(_candles(240), commission_price=-0.1)
