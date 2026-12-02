@@ -421,9 +421,11 @@ def build_confluence_analysis(
 
     bullish_zones = order_blocks_fvg.get("bullish_order_blocks", []) + order_blocks_fvg.get("bullish_fvgs", [])
     bearish_zones = order_blocks_fvg.get("bearish_order_blocks", []) + order_blocks_fvg.get("bearish_fvgs", [])
-    if any(isinstance(zone, dict) and not zone.get("mitigated", False) for zone in bullish_zones):
+    if any(isinstance(zone, dict) and not zone.get("mitigated", False)
+           and not zone.get("invalidated", False) for zone in bullish_zones):
         award("order_block_fvg", "BUY", 1, "An unmitigated bullish order-block/FVG candidate exists")
-    if any(isinstance(zone, dict) and not zone.get("mitigated", False) for zone in bearish_zones):
+    if any(isinstance(zone, dict) and not zone.get("mitigated", False)
+           and not zone.get("invalidated", False) for zone in bearish_zones):
         award("order_block_fvg", "SELL", 1, "An unmitigated bearish order-block/FVG candidate exists")
 
     zone = premium_discount.get("zone")
