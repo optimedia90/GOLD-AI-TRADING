@@ -192,6 +192,52 @@ def get_historical_candles(
         except Exception as exc:
             return {"status": "error", "message": str(exc), "candles": []}
 
+
+
+def get_symbol_specification(symbol: str) -> dict[str, Any]:
+    """Read broker symbol contract/volume specifications; never trades."""
+    mt5 = _load_mt5()
+    if mt5 is None:
+        return {"status": "unavailable", "message": "MetaTrader5 package is not installed."}
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error())}
+            if not mt5.symbol_select(symbol, True):
+                return {"status": "symbol_unavailable", "message": f"Symbol {symbol} is not available in Market Watch."}
+            info = mt5.symbol_info(symbol)
+            if info is None:
+                return {"status": "data_unavailable", "message": str(mt5.last_error())}
+            def number(name: str, default: float = 0.0) -> float:
+                try:
+                    return float(getattr(info, name, default) or default)
+                except (TypeError, ValueError):
+                    return default
+            point = number("point")
+            tick_size = number("trade_tick_size")
+            tick_value = number("trade_tick_value")
+            tick_profit = number("trade_tick_value_profit", tick_value) or tick_value
+            tick_loss = number("trade_tick_value_loss", tick_value) or tick_value
+            conservative_tick_value = max(abs(tick_value), abs(tick_profit), abs(tick_loss))
+            value_per_point = conservative_tick_value * point / tick_size if point > 0 and tick_size > 0 and conservative_tick_value > 0 else None
+            return {
+                "status": "ok" if value_per_point is not None else "incomplete_specification",
+                "symbol": symbol, "digits": int(number("digits")), "point": point or None,
+                "trade_tick_size": tick_size or None, "trade_tick_value": tick_value or None,
+                "trade_tick_value_profit": tick_profit or None, "trade_tick_value_loss": tick_loss or None,
+                "value_per_point_per_lot": value_per_point, "volume_min": number("volume_min") or None,
+                "volume_max": number("volume_max") or None, "volume_step": number("volume_step") or None,
+                "contract_size": number("trade_contract_size") or None,
+                "currency_base": getattr(info, "currency_base", None),
+                "currency_profit": getattr(info, "currency_profit", None),
+                "currency_margin": getattr(info, "currency_margin", None),
+                "trade_mode": getattr(info, "trade_mode", None), "source": "MetaTrader 5 symbol_info",
+                "value_note": "Derived from broker tick values and tick size; verify account-currency conversion and contract details.",
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+            }
+        except Exception as exc:
+            return {"status": "error", "message": str(exc)}
+
 def get_tick(symbol: str) -> dict[str, Any]:
     """Return the latest broker quote using the persistent read-only MT5 session."""
     mt5 = _load_mt5()
