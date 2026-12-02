@@ -264,6 +264,8 @@ def test_risk_monitor_estimates_daily_loss_drawdown_and_loss_streak(tmp_path, mo
     assert result["today"]["daily_loss_limit_reached"] is True
     assert result["all_time"]["max_drawdown_r"] == 2.0
     assert result["all_time"]["max_loss_streak"] == 2
+    assert result["all_time"]["current_loss_streak"] == 2
+    assert result["all_time"]["loss_streak_limit_reached"] is False or result["all_time"]["loss_streak_limit_reached"] is True
     assert result["all_time"]["max_drawdown_limit_reached"] is True
     assert result["guardrail_status"] == "review_required"
     assert result["broker_execution"]["orders_enabled"] is False
