@@ -937,9 +937,67 @@ function BacktestingPage() {
  </div>
 }
 
+function IntelligencePage() {
+ const [report,setReport]=useState(null)
+ const [loading,setLoading]=useState(false)
+ const [error,setError]=useState('')
+ const [timeframe,setTimeframe]=useState('M15')
+ const [profile,setProfile]=useState('balanced')
+ const apiBaseRaw=import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000'
+ const apiBase=apiBaseRaw.endsWith('/')?apiBaseRaw.slice(0,-1):apiBaseRaw
+ const load=async()=>{
+  setLoading(true);setError('')
+  try{
+   const params=new URLSearchParams({symbol:'XAUUSD',timeframe,strategy_profile:profile,history_limit:'250'})
+   const response=await fetch(apiBase+'/api/v1/intelligence/insights?'+params)
+   const data=await response.json()
+   if(!response.ok) throw new Error(data.detail||data.message||'Unable to load intelligence report.')
+   if(data.status!=='ok') throw new Error(data.message||'Market assessment is unavailable.')
+   setReport(data)
+  }catch(e){setError(e.message||'Intelligence request failed.')}
+  finally{setLoading(false)}
+ }
+ useEffect(()=>{load()},[timeframe,profile])
+ const assessment=report?.current_assessment
+ const history=report?.historical_outcomes
+ return <div className="workspace-page">
+  <PageHeading eyebrow="EXPLAINABLE ENGINE" title="AI Intelligence" description="Rule-by-rule market assessment with descriptive diagnostics from your recorded signal history." tag="READ ONLY"/>
+  <div className="panel page-panel">
+   <div className="panel-heading"><b><Brain size={15} className="gold-text"/>Assessment controls</b><button className="signal-export" onClick={load} disabled={loading}><RefreshCw size={14}/>{loading?'Loading…':'Refresh'}</button></div>
+   <div className="control-row"><label>Timeframe <select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{MT5_SUPPORTED_TIMEFRAMES.map(tf=><option key={tf}>{tf}</option>)}</select></label><label>Strategy profile <select value={profile} onChange={e=>setProfile(e.target.value)}>{['conservative','balanced','aggressive'].map(x=><option key={x}>{x}</option>)}</select></label></div>
+  </div>
+  {error&&<div className="empty-state">{error}</div>}
+  {assessment&&<>
+   <Metrics items={[
+    ['Current assessment',assessment.direction,'Last completed candle'],
+    ['Rule checklist',assessment.rule_score+'%','Not a probability'],
+    ['Checks passed',assessment.checks_passed+'/'+assessment.checks_total,'Deterministic checks'],
+    ['Historical closed',history?.closed_trades??0,'Recorded outcomes only']
+   ]}/>
+   <Panel title="Explainable rule checks" icon={CheckCircle2}>
+    <DataTable headers={['Check','Status','What it means']} rows={(assessment.checks||[]).map(x=>[x.name,<span className={'table-pill '+(x.status==='pass'||x.status==='observed'?'buy':'wait')}>{x.status}</span>,x.detail])}/>
+    <p className="muted-paragraph">{assessment.reason}</p>
+   </Panel>
+   <Panel title="Recorded outcome diagnostics" icon={BarChart3}>
+    <Metrics items={[
+     ['BUY win rate',history?.BUY?.win_rate_percent==null?'—':history.BUY.win_rate_percent+'%',(history?.BUY?.closed_trades||0)+' closed BUY setups'],
+     ['SELL win rate',history?.SELL?.win_rate_percent==null?'—':history.SELL.win_rate_percent+'%',(history?.SELL?.closed_trades||0)+' closed SELL setups'],
+     ['Pending',history?.pending??0,'Awaiting TP1 / SL'],
+     ['Historical losses',report.false_signal_diagnostics?.historical_losses??0,'Retrospective only']
+    ]}/>
+    <p className="muted-paragraph">{history?.basis}</p>
+   </Panel>
+   <Panel title="Historical RSI pattern diagnostics" icon={LineChart}>
+    {report.pattern_diagnostics?.length?<DataTable headers={['Direction','RSI band','Closed','Win rate','Sample note']} rows={report.pattern_diagnostics.map(x=>[x.direction,x.rsi_bucket,x.closed_trades,x.win_rate_percent+'%',x.sample_warning])}/>:<div className="empty-state">No closed history with RSI values is available yet.</div>}
+   </Panel>
+   <Disclaimer>Historical pattern analysis is descriptive, not predictive. The checklist score is not model probability. News calendar data is not connected. This page never places orders; broker execution is disabled.</Disclaimer>
+  </>}
+ </div>
+}
+
 export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
- if(page==='AI Analysis') return <AnalysisPage/>
+ if(page==='AI Analysis') return <AnalysisPage/>\n if(page==='AI Intelligence') return <IntelligencePage/>
  if(page==='AI Bots Control') return <BotsPage/>
  if(page==='Signal History') return <HistoryPage/>
  if(page==='Performance') return <PerformancePage/>
