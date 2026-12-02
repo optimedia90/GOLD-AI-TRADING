@@ -178,11 +178,8 @@ async def signals_history(
             status_code=422,
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
-    return {
-        "status": "ok",
-        "items": list_history(symbol=symbol, timeframe=normalized_timeframe, limit=limit),
-        "count": len(list_history(symbol=symbol, timeframe=normalized_timeframe, limit=limit)),
-    }
+    items = list_history(symbol=symbol, timeframe=normalized_timeframe, limit=limit)
+    return {"status": "ok", "items": items, "count": len(items)}
 
 
 @app.get("/api/v1/signals/stats", tags=["signals"])
