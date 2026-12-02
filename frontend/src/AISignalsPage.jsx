@@ -22,17 +22,17 @@ export default function AISignalsPage() {
  const [tab,setTab]=useState('Signal History')
  const [query,setQuery]=useState('')
  const [expanded,setExpanded]=useState(-1)
- const filtered=useMemo(()=>demoSignals.filter(s=>(tab==='Open Signals'?s.status==='Open':tab==='Closed Signals'?s.status==='Closed':true)&&(asset==='All Assets'||s.asset===asset)&&(type==='All Signals'||s.side===type)&&(status==='All'||s.status===status)&&(!query||Object.values(s).join(' ').toLowerCase().includes(query.toLowerCase()))),[asset,type,status,tab,query])
+ const filtered=useMemo(()=>demoSignals.filter(s=>(timeframe==='All'||s.tf===timeframe)&&(tab==='Open Signals'?s.status==='Open':tab==='Closed Signals'?s.status==='Closed':true)&&(asset==='All Assets'||s.asset===asset)&&(type==='All Signals'||s.side===type)&&(status==='All'||s.status===status)&&(!query||Object.values(s).join(' ').toLowerCase().includes(query.toLowerCase()))),[asset,type,status,tab,query,timeframe])
  const exportCSV=()=>{const cols=['Signal ID','Time','Asset','Timeframe','Type','Entry','SL','TP','Result','P/L','Confidence','Status'];const data=filtered.map(s=>[s.id,s.time,s.asset,s.tf,s.side,s.entry,s.sl,s.tp,s.result,s.pnl,s.confidence+'%',s.status]);const csv=[cols,...data].map(r=>r.join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='gold-ai-signals-demo.csv';a.click();URL.revokeObjectURL(url)}
  return <div className="workspace-page signals-page">
   <div className="workspace-page-heading"><div><span className="eyebrow"><Radio size={13}/> SIGNAL INTELLIGENCE CENTER <i className="live-dot"/> DEMO MODE</span><h2>AI Signals</h2><p>AI-powered trading setups, multi-timeframe confirmation and risk-aware signal monitoring</p></div><span className="page-demo-tag"><ShieldCheck size={14}/> SIGNAL ONLY · DEMO</span></div>
   <div className="signal-kpi-grid"><Metric label="Total Signals" value="248" detail="Sample records · 24h"/><Metric label="Win Signals" value="186" detail="Illustrative · 75.0%"/><Metric label="Loss Signals" value="62" detail="Illustrative · 25.0%"/><Metric label="Accuracy" value="75.0%" detail="Sample calculation"/><Metric label="Net P/L" value="+$1,482.40" detail="Simulated only"/></div>
   <section className="panel signal-filterbar">
    <div className="signal-assets"><span>ASSET</span>{['XAUUSD','XAGUSD','USOIL','All Assets'].map(x=><button key={x} className={asset===x?'active':''} onClick={()=>setAsset(x)}>{x}</button>)}</div>
-   <label>TIMEFRAME<select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{['M1','M5','M15','H1','H4','D1'].map(x=><option key={x}>{x}</option>)}</select></label>
+   <label>TIMEFRAME<select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{['All','M1','M5','M15','H1','H4','D1'].map(x=><option key={x}>{x}</option>)}</select></label>
    <label>SIGNAL TYPE<select value={type} onChange={e=>setType(e.target.value)}><option>All Signals</option><option>BUY</option><option>SELL</option></select></label>
    <label>STATUS<select value={status} onChange={e=>setStatus(e.target.value)}><option>All</option><option>Open</option><option>Closed</option></select></label>
-   <button className="signal-filter-reset" onClick={()=>{setAsset('XAUUSD');setTimeframe('M15');setType('All Signals');setStatus('All');setQuery('')}}><Filter size={14}/> Reset</button>
+   <button className="signal-filter-reset" onClick={()=>{setAsset('XAUUSD');setTimeframe('All');setType('All Signals');setStatus('All');setQuery('')}}><Filter size={14}/> Reset</button>
   </section>
   <div className="signals-main-grid">
    <section className="panel signal-cards-panel"><div className="panel-heading"><div className="heading-label"><span className="gold-icon"><Sparkles size={16}/></span> Live AI Signals <span className="signal-count">SAMPLE SETUPS</span></div><span className="auto-refresh"><i/> Demo feed</span></div>
