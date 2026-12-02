@@ -72,16 +72,21 @@ function LiveChartPage({timeframe,setTimeframe}) {
    if(requestInFlight||controller.signal.aborted)return
    requestInFlight=true
    try{
-    const params=new URLSearchParams({symbol:asset,timeframe,count:'60'})
+    const params=new URLSearchParams({symbol:asset,timeframe,count:initialLoad?'60':'1'})
     const response=await fetch(apiBase+'/api/v1/market-data/candles?'+params.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
     const data=await response.json()
     if(!response.ok) throw new Error(data.detail||'Market data request failed (HTTP '+response.status+').')
     if(data.status!=='ok'||!Array.isArray(data.candles)||!data.candles.length) throw new Error(data.message||'No candles returned by MT5.')
     setCandles(previous=>{
+     if(initialLoad||!previous.length)return data.candles
+     const latest=data.candles[data.candles.length-1]
      const oldLast=previous[previous.length-1]
-     const newLast=data.candles[data.candles.length-1]
-     if(oldLast&&newLast&&oldLast.time===newLast.time&&oldLast.close===newLast.close&&oldLast.high===newLast.high&&oldLast.low===newLast.low&&oldLast.tick_volume===newLast.tick_volume)return previous
-     return data.candles
+     if(!oldLast||latest.time>oldLast.time)return [...previous.slice(-59),latest]
+     if(latest.time===oldLast.time){
+      if(latest.close===oldLast.close&&latest.high===oldLast.high&&latest.low===oldLast.low&&latest.tick_volume===oldLast.tick_volume)return previous
+      return [...previous.slice(0,-1),latest]
+     }
+     return previous
     })
     if(initialLoad){
      const indicatorParams=new URLSearchParams({symbol:asset,timeframe,count:'60'})
