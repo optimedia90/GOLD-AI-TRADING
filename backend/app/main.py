@@ -322,6 +322,32 @@ async def historical_strategy_validation(
     return report
 
 
+@app.get("/api/v1/backtesting/cost-sensitivity", tags=["backtesting"])
+async def historical_cost_sensitivity(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    days: int = Query(default=90, ge=30, le=365),
+) -> dict[str, Any]:
+    """Run an explicit M15 cost stress grid; scenario costs are illustrative, not broker quotes."""
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    market_data = get_historical_candles(symbol, "M15", start, end)
+    if market_data.get("status") != "ok":
+        return {"status": market_data.get("status", "unavailable"), "message": market_data.get("message", "Historical MT5 data is unavailable."), "broker_execution": {"enabled": False, "orders_enabled": False}}
+    scenarios = []
+    for spread in (0.0, 0.10, 0.20, 0.30):
+        for slippage in (0.0, 0.05, 0.10):
+            report = run_backtest(market_data["candles"], symbol=symbol, timeframe="M15", spread_price=spread, slippage_price=slippage)
+            scenarios.append({"spread_price": spread, "slippage_price": slippage, **report["metrics"]})
+    return {
+        "status": "ok", "symbol": symbol, "timeframe": "M15", "days_requested": days,
+        "data_source": market_data.get("source"), "candle_count": market_data.get("count", 0),
+        "scenario_note": "Illustrative XAUUSD price-unit stress grid only; replace with measured account-specific MT5 spread, slippage and commission. Not a broker quote or optimizer.",
+        "scenarios": scenarios,
+        "monthly_performance_zero_cost": run_backtest(market_data["candles"], symbol=symbol, timeframe="M15")["monthly_performance"],
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_simulation_only"},
+    }
+
+
 @app.get("/api/v1/backtesting/export", tags=["backtesting"])
 async def historical_backtest_export(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
