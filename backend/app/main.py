@@ -8,7 +8,7 @@ from fastapi import HTTPException, Query
 
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles
 from app.indicators import calculate_indicators
-from app.signals import generate_signal, analyze_multi_timeframe
+from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
 
 
@@ -173,6 +173,35 @@ async def latest_signal(
     completed_candles = market_data["candles"][:-1]
     resolve_outcomes(symbol, normalized_timeframe, completed_candles)
     signal = generate_signal(market_data["candles"])
+
+    # Shadow-mode integration: calculate confluence alongside the existing signal.
+    # It is exposed for review but does not yet override BUY/SELL direction.
+    timeframes = ("M5", "M15", "H1", "H4")
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    sources: dict[str, str | None] = {}
+    for tf in timeframes:
+        if tf == normalized_timeframe:
+            tf_data = market_data
+        else:
+            tf_data = get_candles(symbol, tf, 200)
+        sources[tf] = tf_data.get("source")
+        candles_by_timeframe[tf] = (
+            tf_data.get("candles", []) if tf_data.get("status") == "ok" else []
+        )
+
+    multi_timeframe = analyze_multi_timeframe(candles_by_timeframe, timeframes)
+    confluence = build_confluence_analysis(
+        multi_timeframe,
+        signal.get("market_structure", {}),
+        signal.get("support_resistance_liquidity", {}),
+        signal.get("order_blocks_fvg", {}),
+        signal.get("premium_discount", {}),
+    )
+    signal["multi_timeframe"] = multi_timeframe
+    signal["confluence"] = confluence
+    signal["confluence_filter_mode"] = "shadow"
+    signal["confluence_filter_applied"] = False
+
     history_id = record_signal(symbol, normalized_timeframe, signal)
     return {
         "status": "ok",
