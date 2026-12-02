@@ -87,6 +87,25 @@ npm ci
 npm run build
 ```
 
+## Optional economic calendar feed
+
+The strategy context can read an operator-supplied local JSON calendar file. This is an adapter, not an automatic provider subscription. Set `ECONOMIC_CALENDAR_JSON` in the backend environment to a trusted, regularly refreshed file:
+
+```json
+{
+  "events": [
+    {
+      "time": "2026-12-02T13:30:00+00:00",
+      "currency": "USD",
+      "impact": "high",
+      "title": "Example USD economic release"
+    }
+  ]
+}
+```
+
+For XAUUSD the adapter currently evaluates USD events within 30 minutes of the candle timestamp. Timestamps must include a timezone. Missing, malformed or stale files must be treated as unknown risk, never as an event-free calendar. Verify provider licensing, source accuracy, refresh cadence and event revisions before operational use.
+
 ## Important endpoint groups
 
 - `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
