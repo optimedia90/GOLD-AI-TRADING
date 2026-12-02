@@ -16,6 +16,7 @@ def run_backtest(
     timeframe: str = "M15",
     spread_price: float = 0.0,
     slippage_price: float = 0.0,
+    start_index: int = 29,
 ) -> dict[str, Any]:
     if spread_price < 0 or slippage_price < 0:
         raise ValueError("spread_price and slippage_price cannot be negative")
@@ -29,7 +30,8 @@ def run_backtest(
 
     trades: list[dict[str, Any]] = []
     next_available_index = 0
-    for signal_index in range(29, len(candles) - 1):
+    first_signal_index = max(29, int(start_index))
+    for signal_index in range(first_signal_index, len(candles) - 1):
         if signal_index < next_available_index:
             continue
 
@@ -124,4 +126,87 @@ def run_backtest(
         "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
         "trades": trades, "metrics": metrics,
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_simulation_only"},
+    }
+
+
+
+def _trade_summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
+    closed = [trade for trade in trades if trade.get("outcome") in {"win", "loss"}]
+    values = [float(trade["r_multiple"]) for trade in closed if trade.get("r_multiple") is not None]
+    wins = sum(value > 0 for value in values)
+    gross_profit = sum(value for value in values if value > 0)
+    gross_loss = abs(sum(value for value in values if value < 0))
+    return {
+        "closed_trades": len(values),
+        "wins": wins,
+        "losses": len(values) - wins,
+        "win_rate_percent": round(wins / len(values) * 100, 2) if values else None,
+        "net_r": round(sum(values), 5),
+        "expectancy_r": round(sum(values) / len(values), 5) if values else None,
+        "profit_factor_r": round(gross_profit / gross_loss, 5) if gross_loss else (None if not gross_profit else "infinite"),
+        "sample_warning": "Small sample: treat as descriptive only." if len(values) < 30 else None,
+    }
+
+
+def build_validation_report(
+    candles_by_timeframe: dict[str, list[dict[str, Any]]],
+    symbol: str = "XAUUSD",
+    spread_price: float = 0.0,
+    slippage_price: float = 0.0,
+    in_sample_fraction: float = 0.70,
+) -> dict[str, Any]:
+    """Compare timeframes and chronological in/out-of-sample results.
+
+    The out-of-sample run retains earlier candles only as indicator warm-up context;
+    signal generation starts at the split index to prevent training-period trades
+    from leaking into the test metrics.
+    """
+    if not 0.5 <= in_sample_fraction <= 0.85:
+        raise ValueError("in_sample_fraction must be between 0.50 and 0.85")
+
+    results: dict[str, Any] = {}
+    for timeframe, candles in candles_by_timeframe.items():
+        if len(candles) < 64:
+            results[timeframe] = {
+                "status": "insufficient_data", "candle_count": len(candles),
+                "message": "At least 64 candles are required for validation.",
+            }
+            continue
+
+        split_index = max(32, min(len(candles) - 2, int(len(candles) * in_sample_fraction)))
+        in_sample = run_backtest(
+            candles[:split_index + 1], symbol, timeframe, spread_price, slippage_price,
+        )
+        out_sample = run_backtest(
+            candles, symbol, timeframe, spread_price, slippage_price,
+            start_index=split_index,
+        )
+        full = run_backtest(candles, symbol, timeframe, spread_price, slippage_price)
+
+        side_summary: dict[str, Any] = {}
+        for side in ("BUY", "SELL"):
+            side_summary[side] = _trade_summary(
+                [trade for trade in full["trades"] if trade["direction"] == side]
+            )
+
+        results[timeframe] = {
+            "status": "ok",
+            "candle_count": len(candles),
+            "split_index": split_index,
+            "in_sample": _trade_summary(in_sample["trades"]),
+            "out_of_sample": _trade_summary(out_sample["trades"]),
+            "full_period": full["metrics"],
+            "by_direction": side_summary,
+            "first_candle_time": candles[0].get("time"),
+            "last_candle_time": candles[-1].get("time"),
+        }
+
+    valid = [item for item in results.values() if item.get("status") == "ok"]
+    return {
+        "status": "ok" if valid else "insufficient_data",
+        "symbol": symbol,
+        "timeframes": results,
+        "comparison_note": "Out-of-sample trades start after the chronological split; earlier candles are used only as indicator warm-up context.",
+        "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "validation_only"},
     }
