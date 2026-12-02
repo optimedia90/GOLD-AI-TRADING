@@ -185,7 +185,7 @@ function HistoryPage() {
  const [side,setSide]=useState('All')
  const [outcome,setOutcome]=useState('All')
  const [q,setQ]=useState('')
- const [now,setNow]=useState(Date.now())
+ const [now,setNow]=useState(0)
  const [selected,setSelected]=useState(null)
  const [items,setItems]=useState([])
  const [loading,setLoading]=useState(true)
@@ -217,7 +217,7 @@ function HistoryPage() {
   const matchesPeriod=!cutoff||(Number.isFinite(stamp)&&stamp>=cutoff)
   const matchesOutcome=outcome==='All'||status===outcome
   return matchesPeriod&&(asset==='All'||s.symbol===asset)&&(timeframe==='All'||s.timeframe===timeframe)&&(side==='All'||direction===side)&&matchesOutcome&&(!q||[s.id,s.symbol,s.timeframe,direction,status,s.reason].join(' ').toLowerCase().includes(q.toLowerCase()))
- }),[items,asset,timeframe,period,cutoff,side,outcome,q])
+ }),[items,asset,timeframe,cutoff,side,outcome,q])
  const fmt=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
  const rows=filtered.map(s=>[s.id,new Date(s.candle_time).toLocaleString(),s.symbol,s.timeframe,s.direction,fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),s.outcome.toUpperCase(),s.pnl_points===null?'—':(s.pnl_points>0?'+':'')+fmt(s.pnl_points)+' pts',String(s.confidence)+'%'])
  const wins=filtered.filter(s=>s.outcome==='win').length
