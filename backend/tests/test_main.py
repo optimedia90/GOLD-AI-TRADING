@@ -267,3 +267,44 @@ def test_cost_sensitivity_endpoint_returns_stress_grid_and_monthly_data(monkeypa
     assert payload["scenario_note"].startswith("Illustrative")
     assert isinstance(payload["monthly_performance_zero_cost"], list)
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+
+def test_walk_forward_endpoint_returns_fold_reports_and_data_sources(monkeypatch):
+    import app.main as main
+
+    candles = []
+    price = 2300.0
+    for index in range(200):
+        previous = price
+        price += 0.2 if index % 2 == 0 else -0.1
+        candles.append({
+            "time": f"2026-12-{1 + index // 24:02d}T{index % 24:02d}:00:00+00:00",
+            "open": previous, "high": max(previous, price) + 0.5,
+            "low": min(previous, price) - 0.5, "close": price,
+        })
+
+    def fake_history(symbol, timeframe, start, end):
+        return {
+            "status": "ok", "source": "test MT5", "count": len(candles),
+            "candles": candles, "first_candle_time": candles[0]["time"],
+            "last_candle_time": candles[-1]["time"],
+        }
+
+    monkeypatch.setattr(main, "get_historical_candles", fake_history)
+    response = client.get("/api/v1/backtesting/walk-forward?days=30&folds=4")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["fold_count"] == 4
+    assert payload["timeframes"]["M15"]["status"] == "ok"
+    assert len(payload["timeframes"]["M15"]["folds"]) == 4
+    assert payload["data_sources"]["M15"]["provider"] == "test MT5"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_walk_forward_endpoint_rejects_invalid_fold_count():
+    response = client.get("/api/v1/backtesting/walk-forward?folds=1")
+
+    assert response.status_code == 422
