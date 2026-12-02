@@ -1033,7 +1033,7 @@ function IntelligencePage() {
   }catch(e){if(e.name!=='AbortError')setError(e.message||'Intelligence request failed.')}
   finally{setLoading(false)}
  },[apiBase,timeframe,profile])
- useEffect(()=>{const controller=new AbortController();load(controller.signal);return()=>controller.abort()},[load])
+ useEffect(()=>{const controller=new AbortController();Promise.resolve().then(()=>{if(!controller.signal.aborted)load(controller.signal)});return()=>controller.abort()},[load])
  const handleRefresh=()=>{setLoading(true);load() }
  const assessment=report?.current_assessment
  const history=report?.historical_outcomes
