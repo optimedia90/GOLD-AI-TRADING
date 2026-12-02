@@ -155,7 +155,9 @@ function GoldChart({ timeframe, onFeedUpdate }) {
       if (!initialized || tickRequestInFlight || cancelled || !latestBar) return
       tickRequestInFlight = true
       try {
+        const requestStartedAt = performance.now()
         const tick = await fetchJson(apiBase + '/api/v1/market-data/tick?symbol=XAUUSD')
+        const requestRttMs = Math.round(performance.now() - requestStartedAt)
         if (cancelled || tick.status !== 'ok') return
         const tickTime = tick.time_msc ? Math.floor(Number(tick.time_msc) / 1000) : toChartTime(tick.time)
         const tickTimeMsc = Number(tick.time_msc) || tickTime * 1000
@@ -176,7 +178,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           close: price,
         }
         candleSeries.update(latestBar)
-        onFeedUpdate({ status: 'connected', price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal' })
+        onFeedUpdate({ status: 'connected', price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal', roundTripMs: requestRttMs, tickAgeMs: Math.max(0, Date.now() - tickTimeMsc) })
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') console.warn('MT5 tick refresh failed:', error)
       } finally {
@@ -321,7 +323,7 @@ function App() {
   const [activeNav, setActiveNav] = useState('Dashboard')
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
-  const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null })
+  const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
   useEffect(() => {
     let cancelled = false
@@ -402,7 +404,8 @@ function App() {
             <div className="market-price-card">
               <div className="gold-stack">▰<br/>▰</div>
               <div><strong>XAUUSD <span>(Gold)</span></strong><small>Spot Gold vs US Dollar</small></div>
-              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' ? 'MT5 quote · ' + new Date(marketFeed.time).toLocaleTimeString() : 'Waiting for MT5 quote'}</small></div>
+              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' ? 'MT5 quote · ' + new Date(marketFeed.time).toLocaleTimeString() : 'Waiting for MT5 quote'}</small>
+              {marketFeed.status === 'connected' && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.roundTripMs < 150 ? 'green' : marketFeed.roundTripMs < 400 ? 'wait' : 'red'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}</small>}</div>
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="green">BULLISH</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong>82% <span className="green">Bullish</span></strong></div></div>
