@@ -10,6 +10,11 @@ from typing import Any
 from app.signals import generate_signal
 
 
+# Keep indicator warm-up bounded so multi-month M5 validation stays tractable.
+# 300 bars cover the engine's 50-bar structure/liquidity windows plus EMA warm-up.
+MAX_SIGNAL_LOOKBACK_CANDLES = 300
+
+
 def run_backtest(
     candles: list[dict[str, Any]],
     symbol: str = "XAUUSD",
@@ -37,7 +42,8 @@ def run_backtest(
 
         # The final element is treated as the forming candle by generate_signal.
         # Thus the signal can see data only through signal_index.
-        signal = generate_signal(candles[:signal_index + 2])
+        window_start = max(0, signal_index - MAX_SIGNAL_LOOKBACK_CANDLES + 1)
+        signal = generate_signal(candles[window_start:signal_index + 2])
         direction = signal.get("direction")
         if direction not in {"BUY", "SELL"}:
             continue
