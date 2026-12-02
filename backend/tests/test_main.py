@@ -439,3 +439,30 @@ def test_shadow_signal_history_endpoint_is_read_only():
     assert payload["status"] == "ok"
     assert isinstance(payload["items"], list)
     assert payload["broker_execution"]["mode"] == "shadow_only"
+
+def test_market_data_tick_endpoint_returns_read_only_quote(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "symbol": symbol, "price": 3629.38,
+        "bid": 3629.28, "ask": 3629.48, "spread": 0.2,
+        "time": "2026-12-02T10:00:00+00:00", "time_msc": 1796205600000,
+        "source": "test MT5",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    })
+
+    response = client.get("/api/v1/market-data/tick?symbol=XAUUSD")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["price"] == 3629.38
+    assert payload["bid"] < payload["ask"]
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_market_data_tick_endpoint_rejects_invalid_symbol():
+    response = client.get("/api/v1/market-data/tick?symbol=bad%20symbol")
+
+    assert response.status_code == 422
+
