@@ -250,7 +250,7 @@ def test_premium_discount_identifies_discount_and_equilibrium():
 
     candles = [
         {"high": 110, "low": 90, "close": 95},
-        {"high": 108, "low": 92, "close": 100},
+        {"high": 108, "low": 92, "close": 95},
     ]
 
     discount = detect_premium_discount(candles)
