@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
  Activity, AlertTriangle, ArrowUpRight, BarChart3, BellRing,
  Bot, Brain, CalendarDays, CheckCircle2, Clock3, Download,
@@ -286,9 +286,32 @@ function loadSettings() {
  } catch { return DEFAULT_SETTINGS }
 }
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '')
+
 function SettingsPage() {
  const [settings,setSettings]=useState(loadSettings)
  const [saveMessage,setSaveMessage]=useState('')
+ const [systemStatus,setSystemStatus]=useState(null)
+ const [statusLoading,setStatusLoading]=useState(true)
+ const [statusError,setStatusError]=useState('')
+ const loadSystemStatus=async(signal)=>{
+  setStatusLoading(true)
+  setStatusError('')
+  try {
+   const response=await fetch(API_BASE_URL+'/api/v1/system/status',{signal,headers:{Accept:'application/json'}})
+   if(!response.ok) throw new Error('Status API returned HTTP '+response.status)
+   setSystemStatus(await response.json())
+  } catch(error) {
+   if(error.name!=='AbortError') setStatusError(error.message||'Could not connect to the backend API.')
+  } finally {
+   if(!signal?.aborted) setStatusLoading(false)
+  }
+ }
+ useEffect(()=>{
+  const controller=new AbortController()
+  loadSystemStatus(controller.signal)
+  return ()=>controller.abort()
+ },[])
  const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaveMessage('')}
  const savePreferences=()=>{
   try {
@@ -302,9 +325,21 @@ function SettingsPage() {
  return <div className="workspace-page">
   <PageHeading eyebrow="PLATFORM CONFIGURATION" title="Settings" description="Manage workspace defaults, alert preferences and service connection status"/>
   <div className="page-two-col"><Panel title="Trading Workspace Defaults" icon={Settings2}><label className="field-label">Default instrument<select value={settings.asset} onChange={e=>update('asset',e.target.value)}>{['XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Default timeframe<select value={settings.timeframe} onChange={e=>update('timeframe',e.target.value)}>{['M1','M5','M15','H1','H4','D1'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Display currency<select value={settings.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Appearance<select value={settings.theme} onChange={e=>update('theme',e.target.value)}><option>Dark</option><option>Dark · High contrast</option></select></label></Panel><Panel title="Notifications & Behaviour" icon={BellRing}><SettingLine title="Signal notifications" detail="Show alerts for newly generated signals" value={settings.notifications} onChange={v=>update("notifications",v)}/><SettingLine title="Sound alerts" detail="Play sound for priority alerts" value={settings.sound} onChange={v=>update("sound",v)}/><SettingLine title="Compact cards" detail="Use denser card spacing" value={settings.compact} onChange={v=>update("compact",v)}/><SettingLine title="Confirm risky actions" detail="Require confirmation before sensitive actions" value={settings.confirm} onChange={v=>update("confirm",v)}/></Panel></div>
-  <Panel title="System Connections" icon={Zap}><div className="connection-grid"><div><span>Frontend</span><b className="green">Running</b><small>React + Vite workspace</small></div><div><span>MT5 market data</span><b className="red">Not connected</b><small>Terminal bridge required</small></div><div><span>AI inference</span><b className="red">Not connected</b><small>Model service required</small></div><div><span>News provider</span><b className="red">Not connected</b><small>Calendar API required</small></div><div><span>Broker execution</span><b className="wait">Disabled</b><small>Signal-only development mode</small></div><div><span>Database</span><b className="wait">Not verified</b><small>Backend health check required</small></div></div></Panel>
+  <Panel title="System Connections" icon={Zap}>
+   <div className="system-status-toolbar"><span>{statusLoading?'Checking backend status…':statusError?'Backend status unavailable':'Live status from backend API'}</span><button className="signal-filter-reset" onClick={()=>loadSystemStatus()} disabled={statusLoading}><RefreshCw size={13}/> Refresh status</button></div>
+   {statusError&&<p className="risk-warning">{statusError} Check that the FastAPI server is running at {API_BASE_URL}.</p>}
+   <div className="connection-grid">
+    <div><span>Frontend</span><b className="green">Running</b><small>React + Vite workspace</small></div>
+    <div><span>Backend API</span><b className={systemStatus?.api?.status==='online'?'green':statusLoading?'wait':'red'}>{statusLoading?'Checking':systemStatus?.api?.status||'Unavailable'}</b><small>{systemStatus?.api?.version?'Version '+systemStatus.api.version:API_BASE_URL}</small></div>
+    <div><span>MT5 market data</span><b className={systemStatus?.market_data?.status==='connected'?'green':'red'}>{systemStatus?.market_data?.status||'Unknown'}</b><small>Provider: {systemStatus?.market_data?.provider||'Not configured'}</small></div>
+    <div><span>AI inference</span><b className={systemStatus?.ai_inference?.status==='connected'?'green':'red'}>{systemStatus?.ai_inference?.status||'Unknown'}</b><small>Provider: {systemStatus?.ai_inference?.provider||'Not configured'}</small></div>
+    <div><span>News provider</span><b className={systemStatus?.news?.status==='connected'?'green':'red'}>{systemStatus?.news?.status||'Unknown'}</b><small>Provider: {systemStatus?.news?.provider||'Not configured'}</small></div>
+    <div><span>Broker execution</span><b className="wait">{systemStatus?.broker_execution?.status||'Unknown'}</b><small>{systemStatus?.broker_execution?.orders_enabled===false?'Orders disabled · Signal-only mode':'Execution state from API'}</small></div>
+    <div><span>Database</span><b className={systemStatus?.database?.status==='connected'?'green':'wait'}>{systemStatus?.database?.status||'Unknown'}</b><small>Backend-reported database state</small></div>
+   </div>
+  </Panel>
   <div className="settings-actions"><button className="gold-action" onClick={savePreferences}>Save preferences</button><button className="signal-filter-reset" onClick={resetDefaults}>Reset defaults</button>{saveMessage&&<span className="save-confirm">{saveMessage}</span>}</div>
-  <Disclaimer>Preferences are stored in this browser on this device only. They are not synced to a user account or backend and do not yet change other workspace modules.</Disclaimer>
+  <Disclaimer>Preferences are stored in this browser on this device only. System connection indicators are fetched from the local backend API; unavailable integrations remain disconnected. These indicators do not enable broker execution.</Disclaimer>
  </div>
 }
 
