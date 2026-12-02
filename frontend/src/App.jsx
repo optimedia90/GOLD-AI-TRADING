@@ -193,7 +193,8 @@ function App() {
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null })
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
-  const formattedGoldPrice = Number.isFinite(marketFeed.price) ? ', setMobileMenu] = useState(false)
+  const formattedGoldPrice = Number.isFinite(marketFeed.price) ? '$' + marketFeed.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
 
