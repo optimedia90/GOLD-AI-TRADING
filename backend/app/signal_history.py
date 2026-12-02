@@ -64,10 +64,29 @@ def init_db() -> None:
                 exit_price REAL,
                 pnl_points REAL,
                 resolved_candle_time TEXT,
+                journal_notes TEXT NOT NULL DEFAULT '',
+                setup_quality INTEGER,
+                entry_review TEXT NOT NULL DEFAULT '',
+                exit_review TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(symbol, timeframe, candle_time)
             )
         """)
+        # Backward-compatible migration for databases created before the trade journal.
+        existing_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(signal_history)")
+        }
+        for column, definition in {
+            "journal_notes": "TEXT NOT NULL DEFAULT ''",
+            "setup_quality": "INTEGER",
+            "entry_review": "TEXT NOT NULL DEFAULT ''",
+            "exit_review": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if column not in existing_columns:
+                connection.execute(
+                    f"ALTER TABLE signal_history ADD COLUMN {column} {definition}"
+                )
+
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_signal_history_created "
             "ON signal_history(created_at DESC)"
@@ -170,6 +189,47 @@ def list_history(symbol: str | None = None, timeframe: str | None = None, limit:
         item["indicators"] = json.loads(item.pop("indicators_json") or "{}")
         result.append(item)
     return result
+
+
+def update_journal_entry(signal_id: int, updates: dict[str, Any]) -> dict[str, Any] | None:
+    """Update user-authored journal fields for an existing signal; never changes trade outcomes."""
+    limits = {"journal_notes": 2000, "entry_review": 1000, "exit_review": 1000}
+    values: dict[str, Any] = {}
+    for field, max_length in limits.items():
+        if field in updates:
+            value = updates[field]
+            if not isinstance(value, str):
+                raise ValueError(f"{field} must be text.")
+            if len(value) > max_length:
+                raise ValueError(f"{field} must be {max_length} characters or fewer.")
+            values[field] = value.strip()
+    if "setup_quality" in updates:
+        quality = updates["setup_quality"]
+        if quality is not None and (
+            isinstance(quality, bool) or not isinstance(quality, int) or not 1 <= quality <= 5
+        ):
+            raise ValueError("setup_quality must be an integer from 1 to 5, or null.")
+        values["setup_quality"] = quality
+    if not values:
+        raise ValueError("At least one journal field is required.")
+
+    with _database() as connection:
+        row = connection.execute(
+            "SELECT id FROM signal_history WHERE id=?", (signal_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        assignments = ", ".join(f"{field}=?" for field in values)
+        connection.execute(
+            f"UPDATE signal_history SET {assignments} WHERE id=?",
+            (*values.values(), signal_id),
+        )
+        updated = connection.execute(
+            "SELECT * FROM signal_history WHERE id=?", (signal_id,)
+        ).fetchone()
+    item = dict(updated)
+    item["indicators"] = json.loads(item.pop("indicators_json") or "{}")
+    return item
 
 
 def history_stats(symbol: str | None = None, timeframe: str | None = None) -> dict[str, Any]:
