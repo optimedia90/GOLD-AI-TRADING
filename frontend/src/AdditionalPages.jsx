@@ -487,12 +487,88 @@ function SettingsPage() {
  </div>
 }
 
+
+function BacktestingPage() {
+ const [symbol,setSymbol]=useState('XAUUSD')
+ const [timeframe,setTimeframe]=useState('M15')
+ const [days,setDays]=useState('7')
+ const [spread,setSpread]=useState('0')
+ const [slippage,setSlippage]=useState('0')
+ const [report,setReport]=useState(null)
+ const [loading,setLoading]=useState(false)
+ const [error,setError]=useState('')
+ const params=()=>new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage)})
+ const run=async()=>{
+  setLoading(true);setError('');setReport(null)
+  try {
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/run?'+params().toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok) throw new Error(data.detail||data.message||'Backtest request failed (HTTP '+response.status+').')
+   if(data.status!=='ok') throw new Error(data.message||'Historical MT5 data is unavailable.')
+   setReport(data)
+  } catch(e) { setError(e.message||'Could not run backtest.') }
+  finally { setLoading(false) }
+ }
+ const exportCsv=async()=>{
+  try {
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/export?'+params().toString())
+   if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.detail||'CSV export failed.')}
+   const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a')
+   a.href=url;a.download='backtest_'+symbol+'_'+timeframe+'_'+days+'d.csv';a.click();URL.revokeObjectURL(url)
+  } catch(e) { setError(e.message||'Could not export CSV.') }
+ }
+ const metrics=report?.metrics||{}
+ const trades=Array.isArray(report?.trades)?report.trades:[]
+ const fmt=(value,digits=2)=>Number.isFinite(Number(value))?Number(value).toFixed(digits):'—'
+ const pct=value=>Number.isFinite(Number(value))?Number(value).toFixed(2)+'%':'—'
+ const rCurve=trades.filter(t=>Number.isFinite(Number(t.r_multiple))).reduce((acc,t)=>{acc.push((acc[acc.length-1]||0)+Number(t.r_multiple));return acc},[])
+ const minR=Math.min(0,...rCurve),maxR=Math.max(0,...rCurve),span=Math.max(maxR-minR,0.01)
+ const points=rCurve.map((v,i)=>((i/Math.max(rCurve.length-1,1))*780+10)+','+(180-((v-minR)/span)*150)).join(' ')
+ return <div className="workspace-page backtesting-page">
+  <PageHeading eyebrow="HISTORICAL STRATEGY LAB" title="Backtesting" description="Simulate the rule-based XAUUSD signal engine against historical MT5 candles. No broker orders are placed." tag="READ-ONLY SIMULATION"/>
+  <Panel title="Backtest Configuration" icon={SlidersHorizontal}>
+   <div className="backtest-controls">
+    <label className="field-label">Instrument<select value={symbol} onChange={e=>setSymbol(e.target.value)}><option value="XAUUSD">XAUUSD · Gold</option></select></label>
+    <label className="field-label">Timeframe<select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{['M5','M15','H1','H4'].map(x=><option key={x}>{x}</option>)}</select></label>
+    <label className="field-label">Lookback days<input type="number" min="1" max="730" value={days} onChange={e=>setDays(e.target.value)}/></label>
+    <label className="field-label">Spread (price units)<input type="number" min="0" step="0.01" value={spread} onChange={e=>setSpread(e.target.value)}/></label>
+    <label className="field-label">Slippage (price units)<input type="number" min="0" step="0.01" value={slippage} onChange={e=>setSlippage(e.target.value)}/></label>
+    <button className="gold-action" onClick={run} disabled={loading||!Number.isInteger(Number(days))||Number(days)<1||Number(days)>730||Number(spread)<0||Number(slippage)<0}>{loading?<RefreshCw size={14} className="spin"/>:<Play size={14}/>} {loading?'Running simulation…':'Run backtest'}</button>
+   </div>
+   {error&&<p className="risk-warning">{error}</p>}
+   <Disclaimer>Spread and slippage are entered in XAUUSD price units. Zero-cost settings are not realistic; use values measured from your broker before interpreting results. Historical availability depends on MT5 terminal history settings.</Disclaimer>
+  </Panel>
+  {report&&<>
+   <div className="backtest-report-heading"><div><strong>{report.symbol} · {report.timeframe} · {report.days_requested} days</strong><small>{report.data_source?.first_candle_time||'—'} to {report.data_source?.last_candle_time||'—'} · {report.data_source?.candles_received??report.candle_count??0} candles</small></div><button className="signal-export" onClick={exportCsv}><Download size={14}/> Export trade ledger</button></div>
+   <Metrics items={[
+    ['Signals',metrics.total_signals??report.total_signals??'—','Rule engine assessments'],
+    ['Closed trades',metrics.closed_trades??report.closed_trades??'—','Completed TP1 / SL outcomes'],
+    ['Open trades',metrics.open_trades??report.open_trades??'—','Still open at end of data'],
+    ['Win rate',pct(metrics.win_rate_percent??report.win_rate_percent),'Closed trades only','green'],
+    ['Net P/L',fmt(metrics.net_pnl_points??report.net_pnl_points)+' pts','Price points, not account currency'],
+    ['Net R',fmt(metrics.net_r??report.net_r)+'R','Sum of trade R multiples'],
+    ['Profit factor (R)',fmt(metrics.profit_factor_r??report.profit_factor_r),'Gross wins ÷ gross losses'],
+    ['Max drawdown (R)',fmt(metrics.max_drawdown_r??report.max_drawdown_r)+'R','Peak-to-trough R decline']
+   ]}/>
+   <Panel title="Cumulative R-Multiple Curve" icon={LineChart}>
+    {rCurve.length>1?<div className="backtest-equity-chart"><svg viewBox="0 0 800 205" role="img" aria-label="Cumulative R multiple by closed trade"><line x1="10" y1={180-(0-minR)/span*150} x2="790" y2={180-(0-minR)/span*150} stroke="rgba(145,165,190,.4)" strokeDasharray="5 5"/><polyline points={points} fill="none" stroke="#e6c36c" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/></svg><div><span>Trade 1</span><span>Trade {rCurve.length}</span></div></div>:<div className="empty-state">Not enough closed trades to draw the R-multiple curve.</div>}
+   </Panel>
+   <Panel title="Trade Ledger" icon={BarChart3} className="backtest-ledger">
+    {trades.length?<DataTable headers={['#','Side','Signal time','Entry','Stop loss','TP1','Exit','Outcome','P/L pts','R']} rows={trades.slice().reverse().map((t,i)=>[trades.length-i,t.direction||'—',t.signal_time?new Date(t.signal_time).toLocaleString():'—',fmt(t.entry,2),fmt(t.stop_loss,2),fmt(t.take_profit,2),fmt(t.exit_price,2),<span className={'table-pill '+(t.outcome==='win'?'buy':t.outcome==='loss'?'sell':'wait')}>{t.outcome||'open'}</span>,fmt(t.pnl_points,2),fmt(t.r_multiple,2)])}/>:<div className="empty-state">No trade records were returned for this period.</div>}
+   </Panel>
+   <p className="muted-paragraph">Data source: {report.data_source?.provider||'MT5'} · {report.data_source?.history_note||'Broker history availability may vary.'}</p>
+  </>}
+  <Disclaimer>Backtesting is a historical simulation, not a forecast. It does not model account-currency conversion, lot sizing or guaranteed fills. Signal-only mode remains active and broker execution is disabled.</Disclaimer>
+ </div>
+}
+
 export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
  if(page==='AI Analysis') return <AnalysisPage/>
  if(page==='AI Bots Control') return <BotsPage/>
  if(page==='Signal History') return <HistoryPage/>
  if(page==='Performance') return <PerformancePage/>
+ if(page==='Backtesting') return <BacktestingPage/>
  if(page==='News & Calendar') return <NewsPage/>
  if(page==='Risk Management') return <RiskPage/>
  if(page==='AI Assistant') return <AssistantPage/>
