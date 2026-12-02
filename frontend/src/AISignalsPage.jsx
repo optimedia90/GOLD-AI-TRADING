@@ -20,6 +20,7 @@ export default function AISignalsPage() {
   const [payload, setPayload] = useState(null)
   const [feedState, setFeedState] = useState('loading')
   const [error, setError] = useState('')
+  const [shadowStats, setShadowStats] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -34,8 +35,15 @@ export default function AISignalsPage() {
         })
         const data = await response.json()
         if (!response.ok) throw new Error(data.detail || 'Signal API request failed.')
+        const shadowParams = new URLSearchParams({ symbol: asset, timeframe })
+        const shadowResponse = await fetch(API_BASE + '/api/v1/signals/shadow-stats?' + shadowParams, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        })
+        const shadowData = shadowResponse.ok ? await shadowResponse.json() : null
         if (!cancelled) {
           setPayload(data)
+          setShadowStats(shadowData?.status === 'ok' ? shadowData : null)
           setFeedState(data.status === 'ok' ? 'connected' : 'unavailable')
           setError(data.message || '')
         }
@@ -130,6 +138,28 @@ export default function AISignalsPage() {
         <section className="panel signal-insights-panel"><div className="panel-heading"><div className="heading-label"><Brain size={16} className="gold-text"/> Indicator Values</div></div><div className="data-row"><span>EMA 9</span><b>{formatPrice(signal?.indicators?.ema_9)}</b></div><div className="data-row"><span>EMA 21</span><b>{formatPrice(signal?.indicators?.ema_21)}</b></div><div className="data-row"><span>RSI 14</span><b>{formatPrice(signal?.indicators?.rsi_14)}</b></div><div className="data-row"><span>ATR 14</span><b>{formatPrice(signal?.indicators?.atr_14)}</b></div><div className="data-row"><span>AI prediction</span><b className="wait">Not used</b></div></section>
       </aside>
     </div>
+
+    <section className="panel confluence-panel">
+      <div className="panel-heading">
+        <div className="heading-label"><span className="gold-icon"><ShieldCheck size={16}/></span> SELL + New York Shadow Test</div>
+        <span className="confluence-mode">SHADOW ONLY · NO ORDERS</span>
+      </div>
+      <p className="signals-note">Experimental candidate: baseline SELL signals during the approximate 13:00–20:59 UTC New York session. The baseline signal is not modified. Session hours are fixed UTC buckets and do not adjust for daylight saving.</p>
+      {shadowStats ? <>
+        <div className="signal-kpi-grid">
+          <Metric label="Eligible signals" value={shadowStats.eligible_signals ?? 0} detail="Candidate passed fixed filter"/>
+          <Metric label="Closed shadow trades" value={shadowStats.closed_trades ?? 0} detail="TP1 / SL outcomes"/>
+          <Metric label="Win rate" value={shadowStats.win_rate_percent == null ? '—' : shadowStats.win_rate_percent + '%'} detail="Closed shadow trades only"/>
+          <Metric label="Net R" value={(shadowStats.net_r ?? 0).toFixed(2) + 'R'} detail="Historical shadow outcomes"/>
+          <Metric label="Profit factor" value={shadowStats.profit_factor_r ?? '—'} detail="Gross profit R / gross loss R"/>
+          <Metric label="Max drawdown" value={(shadowStats.max_drawdown_r ?? 0).toFixed(2) + 'R'} detail="Closed-trade R sequence"/>
+        </div>
+        <div className="signal-reasons">
+          <strong>{shadowStats.sample_warning || 'Shadow ledger is collecting observations.'}</strong>
+          <small>{shadowStats.pending ?? 0} eligible setups awaiting TP1/SL · {shadowStats.filtered_assessments ?? 0} assessments filtered · {shadowStats.assessments ?? 0} total assessments</small>
+        </div>
+      </> : <p className="muted">Shadow metrics are not available yet. Confirm that the updated backend is running.</p>}
+    </section>
 
     <section className="panel confluence-panel">
       <div className="panel-heading">
