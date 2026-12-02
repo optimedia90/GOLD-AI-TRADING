@@ -197,3 +197,13 @@ button{font:inherit}
 .sidebar-backdrop{display:none}
 .profile-popover{z-index:40}
 @media(max-width:850px){.sidebar-backdrop{display:block;position:fixed;inset:64px 0 46px 0;z-index:25;border:0;background:rgba(0,0,0,.48);backdrop-filter:blur(2px)}.sidebar{z-index:30}}
+
+
+/* User preference: compact workspace density */
+.app-shell.compact-ui .panel{border-radius:9px}
+.app-shell.compact-ui .market-strip{gap:7px;margin-bottom:9px}
+.app-shell.compact-ui .primary-grid,.app-shell.compact-ui .lower-grid{gap:8px}
+.app-shell.compact-ui .lower-panel{padding:8px 10px;min-height:150px}
+.app-shell.compact-ui .bot-row{min-height:27px}
+.app-shell.compact-ui .chart-panel{padding:8px 9px 6px}
+.app-shell.compact-ui .signal-panel,.app-shell.compact-ui .bots-panel{padding:9px 10px}
