@@ -356,6 +356,21 @@ function RiskPage() {
  const [symbolSpec,setSymbolSpec]=useState(null)
  const [specLoading,setSpecLoading]=useState(false)
  const [specError,setSpecError]=useState('')
+ const [riskMonitor,setRiskMonitor]=useState(null)
+ const [monitorLoading,setMonitorLoading]=useState(false)
+ const [monitorError,setMonitorError]=useState('')
+ const loadRiskMonitor=async()=>{
+  setMonitorLoading(true);setMonitorError('')
+  try{
+   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+   const query=new URLSearchParams({risk_per_trade_percent:String(inputs.risk),daily_loss_limit_percent:String(inputs.dailyLimit),max_drawdown_limit_r:'10'})
+   const response=await fetch(base+'/api/v1/risk/monitor?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Risk monitor request failed.')
+   setRiskMonitor(data)
+  }catch(error){setMonitorError(error.message||'Could not load risk monitor.')}
+  finally{setMonitorLoading(false)}
+ }
  const update=(key,value)=>{setInputs(old=>({...old,[key]:value}));setSaved(false)}
  const loadSymbolSpec=async()=>{
   setSpecLoading(true);setSpecError('')
@@ -423,6 +438,18 @@ function RiskPage() {
     <SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/>
     <SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/>
    </Panel></div>
+  <Panel title="Risk Monitor · Closed Signal Outcomes" icon={ShieldCheck}>
+   <div className="backtest-validation-controls"><p className="muted-paragraph">Estimate daily loss and historical drawdown from resolved signal outcomes using your configured risk assumptions.</p><button className="gold-action" onClick={loadRiskMonitor} disabled={monitorLoading}>{monitorLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {monitorLoading?'Checking…':'Refresh risk monitor'}</button></div>
+   {monitorError&&<p className="risk-warning">{monitorError}</p>}
+   {riskMonitor&&<>
+    <div className="risk-result"><span>Guardrail status</span><strong className={riskMonitor.guardrail_status==='review_required'?'red':'green'}>{riskMonitor.guardrail_status==='review_required'?'Review required':'Within configured thresholds'}</strong></div>
+    <div className="risk-result"><span>Today net outcome</span><strong>{Number(riskMonitor.today?.net_r||0).toFixed(2)}R · estimated loss {Number(riskMonitor.today?.estimated_loss_percent||0).toFixed(2)}%</strong></div>
+    <div className="risk-result"><span>Daily loss threshold</span><strong>{riskMonitor.daily_loss_limit_percent}% · {riskMonitor.today?.daily_loss_limit_reached?'Reached':'Not reached'}</strong></div>
+    <div className="risk-result"><span>Historical max drawdown</span><strong>{Number(riskMonitor.all_time?.max_drawdown_r||0).toFixed(2)}R / {riskMonitor.max_drawdown_limit_r}R</strong></div>
+    <div className="risk-result"><span>Longest loss streak</span><strong>{riskMonitor.all_time?.max_loss_streak??0}</strong></div>
+    <p className="muted-paragraph">Basis: {riskMonitor.basis}. This is a signal-history estimate, not broker account equity or actual filled trades. Enforcement: {riskMonitor.enforcement}. No signal is blocked and no order lockout is active.</p>
+   </>}
+  </Panel>
   <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
   <Disclaimer>Calculator is educational and frontend-only. Inputs can be saved in this browser, but no broker balance is fetched, no order is placed and no hard risk lockout is active.</Disclaimer>
  </div>
