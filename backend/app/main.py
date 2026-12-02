@@ -13,7 +13,7 @@ from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats
-from app.backtesting import run_backtest, build_validation_report
+from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report
 
 
 def _cors_origins() -> list[str]:
@@ -320,6 +320,49 @@ async def historical_strategy_validation(
         "minimum_validation_candles": 64,
     }
     return report
+
+
+@app.get("/api/v1/backtesting/walk-forward", tags=["backtesting"])
+async def historical_walk_forward(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    days: int = Query(default=90, ge=30, le=365),
+    folds: int = Query(default=4, ge=2, le=6),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+) -> dict[str, Any]:
+    """Run sequential chronological walk-forward tests across M5/M15/H1/H4; read-only."""
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    timeframes = ("M5", "M15", "H1", "H4")
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    sources: dict[str, Any] = {}
+    for timeframe in timeframes:
+        market_data = get_historical_candles(symbol, timeframe, start, end)
+        sources[timeframe] = {
+            "status": market_data.get("status"),
+            "provider": market_data.get("source"),
+            "count": market_data.get("count", 0),
+            "first_candle_time": market_data.get("first_candle_time"),
+            "last_candle_time": market_data.get("last_candle_time"),
+            "message": market_data.get("message"),
+        }
+        candles_by_timeframe[timeframe] = (
+            market_data.get("candles", []) if market_data.get("status") == "ok" else []
+        )
+    report = build_walk_forward_report(
+        candles_by_timeframe,
+        symbol=symbol,
+        spread_price=spread_price,
+        slippage_price=slippage_price,
+        fold_count=folds,
+    )
+    report["days_requested"] = days
+    report["data_sources"] = sources
+    report["broker_execution"] = {
+        "enabled": False, "orders_enabled": False, "mode": "walk_forward_simulation_only"
+    }
+    return report
+
 
 
 @app.get("/api/v1/backtesting/cost-sensitivity", tags=["backtesting"])
