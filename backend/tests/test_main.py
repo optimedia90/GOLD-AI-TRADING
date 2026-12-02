@@ -24,7 +24,8 @@ def test_system_status_does_not_claim_unconnected_services_are_online():
     payload = response.json()
     assert payload["api"]["status"] == "online"
     assert payload["market_data"]["status"] in {"not_connected", "not_installed", "connected", "terminal_ready"}
-    assert payload["database"]["status"] == "not_configured"
+    assert payload["database"]["status"] == "connected"
+    assert payload["database"]["engine"] == "SQLite"
     assert payload["ai_inference"]["status"] == "not_connected"
     assert payload["news"]["status"] == "not_connected"
     assert payload["broker_execution"]["status"] == "disabled"
