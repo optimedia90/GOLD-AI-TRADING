@@ -487,7 +487,7 @@ function RiskPage() {
   setMonitorLoading(true);setMonitorError('')
   try{
    const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
-   const query=new URLSearchParams({risk_per_trade_percent:String(inputs.risk),daily_loss_limit_percent:String(inputs.dailyLimit),max_drawdown_limit_r:String(inputs.maxDrawdownR)})
+   const query=new URLSearchParams({risk_per_trade_percent:String(inputs.risk),daily_loss_limit_percent:String(inputs.dailyLimit),max_drawdown_limit_r:String(inputs.maxDrawdownR),max_consecutive_losses:'3'})
    const response=await fetch(base+'/api/v1/risk/monitor?'+query.toString(),{headers:{Accept:'application/json'}})
    const data=await response.json()
    if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Risk monitor request failed.')
@@ -589,6 +589,7 @@ function RiskPage() {
     <div className="risk-result"><span>Daily loss threshold</span><strong>{riskMonitor.daily_loss_limit_percent}% · {riskMonitor.today?.daily_loss_limit_reached?'Reached':'Not reached'}</strong></div>
     <div className="risk-result"><span>Historical max drawdown</span><strong>{Number(riskMonitor.all_time?.max_drawdown_r||0).toFixed(2)}R / {riskMonitor.max_drawdown_limit_r}R</strong></div>
     <div className="risk-result"><span>Longest loss streak</span><strong>{riskMonitor.all_time?.max_loss_streak??0}</strong></div>
+    <div className="risk-result"><span>Current consecutive losses</span><strong className={riskMonitor.all_time?.loss_streak_limit_reached?'red':'green'}>{riskMonitor.all_time?.current_loss_streak??0} / {riskMonitor.max_consecutive_losses_limit} · {riskMonitor.all_time?.loss_streak_limit_reached?'Review threshold reached':'Below threshold'}</strong></div>
     <p className="muted-paragraph">Basis: {riskMonitor.basis}. This is a signal-history estimate, not broker account equity or actual filled trades. Enforcement: {riskMonitor.enforcement}. No signal is blocked and no order lockout is active.</p>
    </>}
   </Panel>
