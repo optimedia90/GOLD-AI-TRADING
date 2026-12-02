@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history
@@ -84,6 +84,14 @@ async def market_data_candles(
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
     return get_candles(symbol, normalized_timeframe, count)
+
+
+@app.get("/api/v1/market-data/tick", tags=["market-data"])
+async def market_data_tick(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+) -> dict[str, Any]:
+    """Return the latest lightweight MT5 bid/ask tick; read-only, no order execution."""
+    return get_tick(symbol)
 
 
 @app.get("/api/v1/market-data/indicators", tags=["market-data"])
