@@ -231,7 +231,7 @@ def detect_premium_discount(
     if lookback < 2:
         raise ValueError("lookback must be at least 2")
     data = candles[-lookback:]
-    if len(data) < 2:
+    if not data:
         return {"status": "insufficient_data", "range_high": None, "range_low": None,
                 "equilibrium": None, "zone": "unknown", "position_percent": None}
     range_high = max(float(c["high"]) for c in data)
