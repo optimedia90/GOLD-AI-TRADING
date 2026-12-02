@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Activity, AlertTriangle, ArrowDownRight, BarChart3, Bell, Bot, Brain, CalendarDays, CandlestickChart,
   Clock3, Crosshair, Gauge, Globe2, Home, Layers3,
@@ -6,8 +6,8 @@ import {
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
 } from 'lucide-react'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
-import AISignalsPage from './AISignalsPage'
-import AdditionalPages from './AdditionalPages'
+const AISignalsPage = lazy(() => import('./AISignalsPage'))
+const AdditionalPages = lazy(() => import('./AdditionalPages'))
 import './App.css'
 
 const botRows = [
@@ -433,6 +433,7 @@ function App() {
         {mobileMenu && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
 
         <main className="main-content">
+          <Suspense fallback={<div className="panel" role="status" style={{ padding: 24 }}>Loading workspace…</div>}>
           {activeNav === 'Dashboard' ? (
           <>
           <div className="page-title-row">
@@ -496,6 +497,7 @@ function App() {
           </section>
           </>
           ) : activeNav === 'AI Signals' ? <AISignalsPage /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
+          </Suspense>
         </main>
       </div>
       <footer className="news-ticker">
