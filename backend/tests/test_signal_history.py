@@ -70,3 +70,79 @@ def test_sell_setup_resolves_at_tp1(tmp_path, monkeypatch):
     item = store.list_history()[0]
     assert item["outcome"] == "win"
     assert item["pnl_points"] == 2.0
+
+
+def test_buy_setup_resolves_at_stop_loss(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "test.db"))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal("BUY"))
+    resolved = store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 100.5, "low": 97.8},
+    ])
+
+    item = store.list_history()[0]
+    assert resolved == 1
+    assert item["outcome"] == "loss"
+    assert item["exit_price"] == 98.0
+    assert item["pnl_points"] == -2.0
+
+
+def test_sell_setup_resolves_at_stop_loss(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "test.db"))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal("SELL"))
+    resolved = store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 102.2, "low": 99.5},
+    ])
+
+    item = store.list_history()[0]
+    assert resolved == 1
+    assert item["outcome"] == "loss"
+    assert item["exit_price"] == 102.0
+    assert item["pnl_points"] == -2.0
+
+
+def test_setup_stays_pending_when_no_level_is_touched(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "test.db"))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal())
+    resolved = store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 101.5, "low": 99.0},
+        {"time": "2026-12-01T10:30:00+00:00", "high": 101.8, "low": 99.2},
+    ])
+
+    item = store.list_history()[0]
+    assert resolved == 0
+    assert item["outcome"] == "pending"
+    assert item["pnl_points"] is None
+
+
+def test_candles_at_or_before_signal_time_are_ignored(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "test.db"))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal())
+    resolved = store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T09:45:00+00:00", "high": 103.0, "low": 97.0},
+        {"time": "2026-12-01T10:00:00+00:00", "high": 103.0, "low": 97.0},
+        {"time": "2026-12-01T10:15:00+00:00", "high": 101.0, "low": 99.0},
+    ])
+
+    item = store.list_history()[0]
+    assert resolved == 0
+    assert item["outcome"] == "pending"
+
+
+def test_resolved_setup_is_not_resolved_twice(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "test.db"))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal())
+    candles = [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 102.2, "low": 100.5},
+    ]
+
+    first_resolution = store.resolve_outcomes("XAUUSD", "M15", candles)
+    second_resolution = store.resolve_outcomes("XAUUSD", "M15", candles)
+
+    assert first_resolution == 1
+    assert second_resolution == 0
+    assert store.history_stats()["wins"] == 1
