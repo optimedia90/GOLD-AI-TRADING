@@ -497,6 +497,21 @@ function BacktestingPage() {
  const [report,setReport]=useState(null)
  const [loading,setLoading]=useState(false)
  const [error,setError]=useState('')
+ const [validationDays,setValidationDays]=useState('90')
+ const [validation,setValidation]=useState(null)
+ const [validationLoading,setValidationLoading]=useState(false)
+ const runValidation=async()=>{
+  setValidationLoading(true);setError('');setValidation(null)
+  try {
+   const query=new URLSearchParams({symbol,days:String(validationDays),spread_price:String(spread),slippage_price:String(slippage)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/validation?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok) throw new Error(data.detail||data.message||'Strategy validation failed (HTTP '+response.status+').')
+   if(data.status!=='ok') throw new Error(data.message||'Insufficient historical data for validation.')
+   setValidation(data)
+  } catch(e) { setError(e.message||'Could not validate strategy.') }
+  finally { setValidationLoading(false) }
+ }
  const params=()=>new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage)})
  const run=async()=>{
   setLoading(true);setError('');setReport(null)
@@ -537,6 +552,17 @@ function BacktestingPage() {
    </div>
    {error&&<p className="risk-warning">{error}</p>}
    <Disclaimer>Spread and slippage are entered in XAUUSD price units. Zero-cost settings are not realistic; use values measured from your broker before interpreting results. Historical availability depends on MT5 terminal history settings.</Disclaimer>
+  </Panel>
+  <Panel title="Strategy Validation · M5 / M15 / H1 / H4" icon={Activity}>
+   <div className="backtest-validation-controls">
+    <label className="field-label">Validation period<select value={validationDays} onChange={e=>setValidationDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">365 days</option></select></label>
+    <button className="gold-action" onClick={runValidation} disabled={validationLoading}>{validationLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {validationLoading?'Validating…':'Run strategy validation'}</button>
+   </div>
+   {validation&&<><p className="muted-paragraph">70% chronological in-sample / 30% out-of-sample. Earlier candles are retained only for indicator warm-up. Costs use the spread and slippage values above.</p>
+    <DataTable headers={['Timeframe','Candles','IS trades','IS Net R','OOS trades','OOS Net R','OOS Win rate','BUY trades','SELL trades']} rows={['M5','M15','H1','H4'].map(tf=>{const item=validation.timeframes?.[tf];if(!item||item.status!=='ok')return [tf,item?.candle_count??0,'—','—','Insufficient','—','—','—','—'];return [tf,item.candle_count,item.in_sample.closed_trades,fmt(item.in_sample.net_r)+'R',item.out_of_sample.closed_trades,fmt(item.out_of_sample.net_r)+'R',pct(item.out_of_sample.win_rate_percent),item.by_direction.BUY.closed_trades,item.by_direction.SELL.closed_trades]})}/>
+    <div className="backtest-validation-notes">{['M5','M15','H1','H4'].map(tf=>{const item=validation.timeframes?.[tf];return <div key={tf}><strong>{tf}</strong><span>{item?.status==='ok'?('OOS expectancy '+fmt(item.out_of_sample.expectancy_r)+'R · PF '+fmt(item.out_of_sample.profit_factor_r)):item?.message||'No data returned'}</span></div>})}</div>
+    <p className="muted-paragraph">Validation is descriptive, not an optimizer. Small out-of-sample samples are flagged and should not be treated as proof of an edge.</p>
+   </>}
   </Panel>
   {report&&<>
    <div className="backtest-report-heading"><div><strong>{report.symbol} · {report.timeframe} · {report.days_requested} days</strong><small>{report.data_source?.first_candle_time||'—'} to {report.data_source?.last_candle_time||'—'} · {report.data_source?.candles_received??report.candle_count??0} candles</small></div><button className="signal-export" onClick={exportCsv}><Download size={14}/> Export trade ledger</button></div>
