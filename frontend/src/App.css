@@ -207,3 +207,40 @@ button{font:inherit}
 .app-shell.compact-ui .bot-row{min-height:27px}
 .app-shell.compact-ui .chart-panel{padding:8px 9px 6px}
 .app-shell.compact-ui .signal-panel,.app-shell.compact-ui .bots-panel{padding:9px 10px}
+
+
+/* Technical confluence shadow-mode panel */
+.confluence-panel{padding:14px;display:flex;flex-direction:column;gap:13px}
+.confluence-mode{font-size:8px;letter-spacing:.6px;color:#e3c36e;border:1px solid rgba(218,177,80,.35);border-radius:20px;padding:5px 8px;white-space:nowrap}
+.confluence-summary{display:grid;grid-template-columns:minmax(170px,.8fr) minmax(240px,1.2fr);gap:16px;padding:13px;border:1px solid rgba(126,153,180,.16);border-radius:9px;background:rgba(8,20,32,.7)}
+.confluence-direction{display:flex;flex-direction:column;gap:5px}
+.confluence-direction>span,.confluence-direction small{font-size:9px;color:#91a1b4}
+.confluence-direction strong{font-size:26px;line-height:1.1;color:#e4c675}
+.confluence-direction strong.buy,.confluence-mtf-card b.bullish{color:#35d99a}
+.confluence-direction strong.sell,.confluence-mtf-card b.bearish{color:#f17880}
+.confluence-direction strong.wait{color:#e4c675}
+.confluence-score-list{display:flex;flex-direction:column;justify-content:center;gap:12px}
+.confluence-score-row{display:grid;grid-template-columns:38px minmax(60px,1fr) 42px;gap:9px;align-items:center}
+.confluence-score-row>span,.confluence-score-row>b{font-size:9px;color:#b9c5d2}
+.confluence-score-row>b{text-align:right;font-variant-numeric:tabular-nums}
+.confluence-track{height:8px;background:#203346;border-radius:20px;overflow:hidden}
+.confluence-track i{height:100%;display:block;border-radius:20px;background:#d8b45e}
+.confluence-track i.buy{background:#28d392}.confluence-track i.sell{background:#e86d78}
+.confluence-mtf-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.confluence-mtf-card{display:flex;flex-direction:column;gap:6px;padding:11px;border:1px solid rgba(126,153,180,.16);border-radius:8px;background:rgba(9,22,35,.65);min-width:0}
+.confluence-mtf-card>span{font-size:9px;color:#e2c16e;font-weight:800}
+.confluence-mtf-card b{font-size:11px;color:#9aaabd}
+.confluence-mtf-card b.mixed,.confluence-mtf-card b.unknown,.confluence-mtf-card b.ranging{color:#e0bd69}
+.confluence-mtf-card small{font-size:8px;color:#8294a8;line-height:1.5;overflow-wrap:anywhere}
+.confluence-meta{display:flex;gap:9px;flex-wrap:wrap}
+.confluence-meta>span{padding:7px 9px;border:1px solid rgba(126,153,180,.15);border-radius:6px;background:rgba(9,22,35,.55);font-size:8px;color:#8fa0b3}
+.confluence-meta b{color:#dce5ee;margin-left:3px}
+.confluence-meta b.aligned{color:#35d99a}.confluence-meta b.conflict{color:#e5bf69}
+.confluence-reasons-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.confluence-reason-card{padding:11px;border:1px solid rgba(126,153,180,.16);border-radius:8px;background:rgba(9,22,35,.55);min-width:0}
+.confluence-reason-card>strong{font-size:10px;color:#e3c675}
+.confluence-reason-card ul{margin:8px 0 0;padding-left:17px;display:flex;flex-direction:column;gap:6px}
+.confluence-reason-card li,.confluence-reason-card small{font-size:9px;line-height:1.5;color:#a8b6c5}
+.confluence-disclaimer{display:flex;align-items:flex-start;gap:6px;margin:0;color:#a99870;font-size:9px;line-height:1.5}
+.confluence-disclaimer svg{flex:0 0 auto;color:#d6b55e}
+@media(max-width:700px){.confluence-summary{grid-template-columns:1fr}.confluence-mtf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.confluence-reasons-grid{grid-template-columns:1fr}.confluence-mode{white-space:normal;text-align:center}}
