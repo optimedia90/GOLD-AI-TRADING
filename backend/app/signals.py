@@ -56,6 +56,7 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
             prior_trend = "bearish"
 
     last_close = float(candles[-1]["close"])
+    prior_close = float(candles[-2]["close"])
     bos = None
     choch = None
     if swing_highs and last_close > swing_highs[-1]["price"]:
@@ -67,9 +68,28 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
         if prior_trend == "bullish":
             choch = {"direction": "bearish", "level": swing_lows[-1]["price"]}
 
+    bos_validation = {"status": "not_present", "confirmation_closes": 0, "required_closes": 2}
+    if bos:
+        level = float(bos["level"])
+        if bos["direction"] == "bullish":
+            closes = int(last_close > level) + int(prior_close > level)
+            candle_range = max(float(candles[-1]["high"]) - float(candles[-1]["low"]), 1e-9)
+            close_location = (last_close - float(candles[-1]["low"])) / candle_range
+        else:
+            closes = int(last_close < level) + int(prior_close < level)
+            candle_range = max(float(candles[-1]["high"]) - float(candles[-1]["low"]), 1e-9)
+            close_location = (float(candles[-1]["high"]) - last_close) / candle_range
+        bos_validation = {
+            "status": "confirmed" if closes == 2 and close_location >= 0.6 else "weak",
+            "confirmation_closes": closes, "required_closes": 2,
+            "close_location_fraction": round(close_location, 4),
+            "rule": "two consecutive completed closes beyond swing level and latest close in outer 40% of candle",
+        }
+
     return {"status": "ok", "trend": trend, "swing_highs": swing_highs[-5:],
             "swing_lows": swing_lows[-5:], "high_structure": high_structure,
-            "low_structure": low_structure, "bos": bos, "choch": choch}
+            "low_structure": low_structure, "bos": bos, "choch": choch,
+            "bos_validation": bos_validation}
 
 
 def detect_support_resistance_and_liquidity(
@@ -128,6 +148,17 @@ def detect_support_resistance_and_liquidity(
         sweep = {"type": "sell_side", "level": float(prior_low["price"]),
                  "wick_extreme": low, "close": close, "confirmation": "wick_below_close_above"}
 
+    sweep_validation = {"status": "not_present", "rule": "wick crosses confirmed pivot and close returns beyond it"}
+    if sweep:
+        candle_range = max(high - low, 1e-9)
+        rejection_fraction = ((high - close) / candle_range if sweep["type"] == "buy_side"
+                              else (close - low) / candle_range)
+        sweep_validation = {
+            "status": "confirmed" if rejection_fraction >= 0.6 else "weak",
+            "rejection_fraction": round(rejection_fraction, 4),
+            "rule": "wick crosses prior confirmed swing, close returns beyond level, rejection closes in outer 40% of candle",
+        }
+
     return {
         "status": "ok",
         "support": zones(lows),
@@ -135,6 +166,7 @@ def detect_support_resistance_and_liquidity(
         "equal_highs": equal_highs[-5:],
         "equal_lows": equal_lows[-5:],
         "liquidity_sweep": sweep,
+        "sweep_validation": sweep_validation,
         "tolerance_price_units": tolerance,
     }
 
@@ -407,13 +439,16 @@ def build_confluence_analysis(
         award("market_structure", direction, 2, f"Market structure is {trend}")
 
     event = market_structure.get("choch") or market_structure.get("bos")
-    if isinstance(event, dict) and event.get("direction") in {"bullish", "bearish"}:
+    event_validation = market_structure.get("bos_validation", {})
+    if (isinstance(event, dict) and event.get("direction") in {"bullish", "bearish"}
+            and event_validation.get("status", "confirmed") == "confirmed"):
         direction = "BUY" if event["direction"] == "bullish" else "SELL"
         label = "CHoCH" if market_structure.get("choch") else "BOS"
         award("break_of_structure", direction, 1, f"{label} confirms {event['direction']} direction")
 
     sweep = liquidity.get("liquidity_sweep")
-    if isinstance(sweep, dict):
+    sweep_validation = liquidity.get("sweep_validation", {})
+    if isinstance(sweep, dict) and sweep_validation.get("status", "confirmed") == "confirmed":
         if sweep.get("type") == "sell_side":
             award("liquidity_sweep", "BUY", 2, "Sell-side liquidity sweep confirmed")
         elif sweep.get("type") == "buy_side":
