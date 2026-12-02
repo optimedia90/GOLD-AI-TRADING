@@ -13,6 +13,7 @@ from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
+from app.strategy_context import analyze_strategy_context
 from app.backtesting import run_backtest, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -202,6 +203,9 @@ async def latest_signal(
     resolve_outcomes(symbol, normalized_timeframe, completed_candles)
     resolve_shadow_outcomes(symbol, normalized_timeframe, completed_candles)
     signal = generate_signal(market_data["candles"])
+    signal["strategy_context"] = analyze_strategy_context(
+        completed_candles, signal.get("candle_time")
+    )
 
     # Shadow-mode integration: calculate confluence alongside the existing signal.
     # It is exposed for review but does not yet override BUY/SELL direction.
