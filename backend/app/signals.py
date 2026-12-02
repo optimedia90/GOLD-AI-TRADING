@@ -261,7 +261,12 @@ def detect_order_blocks_and_fvg(
             if overlap > 0:
                 if first_touch is None:
                     first_touch = candle.get("time")
-                penetration = max(penetration, min(1.0, overlap / max(high - low, 1e-12)))
+                width = max(high - low, 1e-12)
+                if bullish:
+                    depth = (high - candle_low) / width
+                else:
+                    depth = (candle_high - low) / width
+                penetration = max(penetration, min(1.0, max(0.0, depth)))
             close = float(candle["close"])
             if kind == "ob":
                 if (bullish and close < low) or (not bullish and close > high):
