@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Activity, AlertTriangle, CheckCircle2, Clock3, Layers3, RefreshCw,
-  ShieldAlert, ShieldCheck, TrendingDown, TrendingUp, Waves,
+  Activity, AlertTriangle, RefreshCw, ShieldAlert, ShieldCheck,
 } from 'lucide-react'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
@@ -49,9 +48,6 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
   const [error, setError] = useState('')
   const [lastUpdated, setLastUpdated] = useState(null)
 
-  useEffect(() => {
-    if (TIMEFRAMES.includes(timeframe)) setSelectedTimeframe(timeframe)
-  }, [timeframe])
 
   const refresh = useCallback(async (signal) => {
     setFeedState(previous => previous === 'connected' ? 'refreshing' : 'loading')
