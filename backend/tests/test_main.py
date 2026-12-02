@@ -136,3 +136,70 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
     assert signal["multi_timeframe"]["status"] == "ok"
     assert signal["confluence"]["direction"] == "WAIT"
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_backtest_endpoint_rejects_unsupported_timeframe():
+    response = client.get("/api/v1/backtesting/run?timeframe=M1")
+
+    assert response.status_code == 422
+
+
+def test_backtest_endpoint_limits_history_to_two_years():
+    response = client.get("/api/v1/backtesting/run?days=731")
+
+    assert response.status_code == 422
+
+
+def test_backtest_endpoint_returns_simulation_and_data_source(monkeypatch):
+    import app.main as main
+
+    candles = []
+    price = 2300.0
+    for index in range(80):
+        previous = price
+        price += 0.2 if index % 2 == 0 else -0.1
+        candles.append({
+            "time": f"2026-12-01T00:{index:02d}:00+00:00",
+            "open": previous, "high": max(previous, price) + 0.5,
+            "low": min(previous, price) - 0.5, "close": price,
+        })
+    monkeypatch.setattr(main, "get_historical_candles", lambda *args: {
+        "status": "ok", "source": "test MT5", "timezone": "UTC",
+        "requested_start": "2024-12-01T00:00:00+00:00",
+        "requested_end": "2026-12-01T00:00:00+00:00",
+        "first_candle_time": candles[0]["time"],
+        "last_candle_time": candles[-1]["time"],
+        "count": len(candles), "candles": candles,
+    })
+
+    response = client.get("/api/v1/backtesting/run?timeframe=M15&days=730")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["data_source"]["provider"] == "test MT5"
+    assert payload["data_source"]["timezone"] == "UTC"
+    assert payload["candle_count"] == 80
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_backtest_csv_export_returns_csv(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_historical_candles", lambda *args: {
+        "status": "ok", "source": "test MT5", "timezone": "UTC",
+        "requested_start": "2024-12-01T00:00:00+00:00",
+        "requested_end": "2026-12-01T00:00:00+00:00",
+        "first_candle_time": "2026-01-01T00:00:00+00:00",
+        "last_candle_time": "2026-01-01T01:00:00+00:00",
+        "count": 80, "candles": [
+            {"time": f"2026-01-01T00:{i:02d}:00+00:00", "open": 2000+i, "high": 2001+i, "low": 1999+i, "close": 2000.5+i}
+            for i in range(80)
+        ],
+    })
+
+    response = client.get("/api/v1/backtesting/export?timeframe=H1&days=30")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "symbol,timeframe,direction" in response.text
