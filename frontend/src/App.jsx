@@ -155,7 +155,7 @@ function App() {
           <div className="brand-mark">♞</div>
           <div><div className="brand-name">GOLD <em>AI</em></div><div className="brand-subtitle">TRADING PLATFORM</div></div>
         </div>
-        <div className="system-tag"><CpuIcon /> AI POWERED TRADING SYSTEM</div>
+        <div className="system-tag"><CpuIcon /> TRADING INTELLIGENCE WORKSPACE</div>
         <div className="topbar-spacer" />
         <div className="system-online"><i /> UI Preview</div>
         <div className="top-chip"><Activity size={15} /> Demo Feed</div>
