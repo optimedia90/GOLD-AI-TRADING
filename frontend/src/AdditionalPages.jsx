@@ -340,7 +340,7 @@ function SettingLine({title,detail,initial=false,value,onChange}) {
 }
 
 const RISK_STORAGE_KEY = 'gold-ai-risk-calculator-v1'
-const DEFAULT_RISK_INPUTS = {balance:'1000',currency:'USD',risk:'1',stop:'6.3',tickValue:'1',dailyLimit:'3',maxPositions:'2'}
+const DEFAULT_RISK_INPUTS = {balance:'1000',currency:'USD',risk:'1',stop:'6.3',tickValue:'1',dailyLimit:'3',maxDrawdownR:'10',maxPositions:'2'}
 
 function loadRiskInputs() {
  try {
@@ -378,7 +378,7 @@ function RiskPage() {
   setMonitorLoading(true);setMonitorError('')
   try{
    const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
-   const query=new URLSearchParams({risk_per_trade_percent:String(inputs.risk),daily_loss_limit_percent:String(inputs.dailyLimit),max_drawdown_limit_r:'10'})
+   const query=new URLSearchParams({risk_per_trade_percent:String(inputs.risk),daily_loss_limit_percent:String(inputs.dailyLimit),max_drawdown_limit_r:String(inputs.maxDrawdownR)})
    const response=await fetch(base+'/api/v1/risk/monitor?'+query.toString(),{headers:{Accept:'application/json'}})
    const data=await response.json()
    if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Risk monitor request failed.')
@@ -400,12 +400,13 @@ function RiskPage() {
   finally{setSpecLoading(false)}
  }
  const balance=Number(inputs.balance),riskPct=Number(inputs.risk),stopDistance=Number(inputs.stop),pointValue=Number(inputs.tickValue)
- const dailyLimit=Number(inputs.dailyLimit),maxPositions=Number(inputs.maxPositions)
+ const dailyLimit=Number(inputs.dailyLimit),maxDrawdownR=Number(inputs.maxDrawdownR),maxPositions=Number(inputs.maxPositions)
  const validBalance=Number.isFinite(balance)&&balance>0
  const validRisk=Number.isFinite(riskPct)&&riskPct>0&&riskPct<=100
  const validStop=Number.isFinite(stopDistance)&&stopDistance>0
  const validPointValue=Number.isFinite(pointValue)&&pointValue>0
  const validDaily=Number.isFinite(dailyLimit)&&dailyLimit>0&&dailyLimit<=100
+ const validMaxDrawdown=Number.isFinite(maxDrawdownR)&&maxDrawdownR>0&&maxDrawdownR<=10000
  const validPositions=Number.isInteger(maxPositions)&&maxPositions>=1&&maxPositions<=20
  const riskCash=validBalance&&validRisk?balance*riskPct/100:0
  const pointSize=Number(symbolSpec?.point)||1
@@ -446,8 +447,9 @@ function RiskPage() {
   </Panel>
    <Panel title="Account Protection Rules" icon={ShieldCheck}>
     <label className="field-label">Daily loss limit (%)<input type="number" min="0.01" max="100" step=".1" value={inputs.dailyLimit} onChange={e=>update('dailyLimit',e.target.value)}/></label>
+    <label className="field-label">Maximum historical drawdown (R)<input type="number" min="0.1" max="10000" step=".1" value={inputs.maxDrawdownR} onChange={e=>update('maxDrawdownR',e.target.value)}/></label>
     <label className="field-label">Maximum simultaneous positions<input type="number" min="1" max="20" step="1" value={inputs.maxPositions} onChange={e=>update('maxPositions',e.target.value)}/></label>
-    {(!validDaily||!validPositions)&&<p className="risk-warning">Daily loss limit must be between 0 and 100%; positions must be a whole number from 1 to 20.</p>}
+    {(!validDaily||!validMaxDrawdown||!validPositions)&&<p className="risk-warning">Daily loss limit must be between 0 and 100%, maximum drawdown must be above 0R, and positions must be a whole number from 1 to 20.</p>}
     <SettingLine title="Daily loss lockout" detail="UI preference only; does not block signals" initial/>
     <SettingLine title="Maximum exposure check" detail="UI preference only; open-position risk is not connected" initial/>
     <SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/>
@@ -481,6 +483,11 @@ function RiskPage() {
     <p className="muted-paragraph">Basis: {riskMonitor.basis}. This is a signal-history estimate, not broker account equity or actual filled trades. Enforcement: {riskMonitor.enforcement}. No signal is blocked and no order lockout is active.</p>
    </>}
   </Panel>
+  {(accountSnapshot||riskMonitor)&&<Panel title="Risk Limit Alerts" icon={BellRing}>
+   {accountSnapshot?.daily_loss_percent_estimate!=null&&Number.isFinite(Number(accountSnapshot.daily_loss_percent_estimate))?<div className="risk-result"><span>MT5 account daily loss alert (UTC)</span><strong className={Number(accountSnapshot.daily_loss_percent_estimate)>=dailyLimit?'red':'green'}>{Number(accountSnapshot.daily_loss_percent_estimate)>=dailyLimit?'LIMIT REACHED — REVIEW REQUIRED':'Within limit'} · {Number(accountSnapshot.daily_loss_percent_estimate).toFixed(2)}% / {dailyLimit}%</strong></div>:<p className="muted-paragraph">Daily loss alert unavailable until a valid MT5 account snapshot with deal history is loaded.</p>}
+   {riskMonitor?.all_time&&<div className="risk-result"><span>Signal-history maximum drawdown alert</span><strong className={Number(riskMonitor.all_time.max_drawdown_r)>=maxDrawdownR?'red':'green'}>{Number(riskMonitor.all_time.max_drawdown_r)>=maxDrawdownR?'LIMIT REACHED — REVIEW REQUIRED':'Within limit'} · {Number(riskMonitor.all_time.max_drawdown_r).toFixed(2)}R / {maxDrawdownR}R</strong></div>}
+   <p className="muted-paragraph">Alerts are monitoring-only. Daily loss uses the estimated MT5 account P/L for the UTC day; maximum drawdown uses closed signal-history R multiples, not broker equity. Refresh the account snapshot and risk monitor to update alerts. No signals are blocked and no orders are locked out.</p>
+  </Panel>}
   <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
   <Disclaimer>Calculator is educational and frontend-only. Inputs can be saved in this browser, but no broker balance is fetched, no order is placed and no hard risk lockout is active.</Disclaimer>
  </div>
