@@ -223,6 +223,94 @@ def detect_order_blocks_and_fvg(
     }
 
 
+def detect_premium_discount(
+    candles: list[dict[str, Any]],
+    lookback: int = 50,
+) -> dict[str, Any]:
+    """Locate the latest close within a recent high-low dealing range."""
+    if lookback < 2:
+        raise ValueError("lookback must be at least 2")
+    data = candles[-lookback:]
+    if len(data) < 2:
+        return {"status": "insufficient_data", "range_high": None, "range_low": None,
+                "equilibrium": None, "zone": "unknown", "position_percent": None}
+    range_high = max(float(c["high"]) for c in data)
+    range_low = min(float(c["low"]) for c in data)
+    close = float(data[-1]["close"])
+    span = range_high - range_low
+    if span <= 0:
+        return {"status": "invalid_range", "range_high": range_high, "range_low": range_low,
+                "equilibrium": range_low, "zone": "unknown", "position_percent": None}
+    equilibrium = (range_high + range_low) / 2
+    position = (close - range_low) / span * 100
+    zone = "discount" if close < equilibrium else "premium" if close > equilibrium else "equilibrium"
+    return {
+        "status": "ok", "range_high": round(range_high, 5),
+        "range_low": round(range_low, 5), "equilibrium": round(equilibrium, 5),
+        "zone": zone, "position_percent": round(position, 2),
+        "lookback": len(data),
+    }
+
+
+def analyze_multi_timeframe(
+    candles_by_timeframe: dict[str, list[dict[str, Any]]],
+    timeframes: tuple[str, ...] = ("M5", "M15", "H1", "H4"),
+) -> dict[str, Any]:
+    """Summarize EMA and swing-structure bias across supplied timeframes."""
+    analyses: dict[str, Any] = {}
+    for timeframe in timeframes:
+        candles = candles_by_timeframe.get(timeframe, [])
+        if len(candles) < 30:
+            analyses[timeframe] = {"status": "insufficient_data", "trend": "unknown",
+                                   "structure_trend": "unknown", "ema_bias": "unknown"}
+            continue
+        completed = candles[:-1]
+        indicator_result = calculate_indicators(completed)
+        structure = detect_market_structure(completed)
+        ema_bias = "unknown"
+        if indicator_result.get("status") == "ok" and indicator_result.get("indicators"):
+            values = indicator_result["indicators"][-1]
+            fast, slow = values.get("ema_9"), values.get("ema_21")
+            if fast is not None and slow is not None:
+                ema_bias = "bullish" if fast > slow else "bearish" if fast < slow else "neutral"
+        structure_trend = structure.get("trend", "unknown")
+        if ema_bias == structure_trend and ema_bias in {"bullish", "bearish"}:
+            trend = ema_bias
+        elif ema_bias in {"bullish", "bearish"} and structure_trend == "ranging":
+            trend = ema_bias
+        elif structure_trend in {"bullish", "bearish"} and ema_bias == "unknown":
+            trend = structure_trend
+        else:
+            trend = "mixed" if ema_bias != "unknown" or structure_trend != "unknown" else "unknown"
+        analyses[timeframe] = {
+            "status": "ok", "trend": trend, "ema_bias": ema_bias,
+            "structure_trend": structure_trend,
+            "last_completed_candle_time": completed[-1].get("time"),
+        }
+
+    higher = [analyses.get(tf, {}).get("trend", "unknown") for tf in ("H1", "H4")]
+    lower = [analyses.get(tf, {}).get("trend", "unknown") for tf in ("M5", "M15")]
+    known_higher = [trend for trend in higher if trend in {"bullish", "bearish"}]
+    known_lower = [trend for trend in lower if trend in {"bullish", "bearish"}]
+    if len(known_higher) == 2 and known_higher[0] == known_higher[1]:
+        higher_bias = known_higher[0]
+    else:
+        higher_bias = "mixed" if known_higher else "unknown"
+    if len(known_lower) == 2 and known_lower[0] == known_lower[1]:
+        lower_bias = known_lower[0]
+    else:
+        lower_bias = "mixed" if known_lower else "unknown"
+    alignment = "aligned" if higher_bias == lower_bias and higher_bias in {"bullish", "bearish"} else "conflict"
+    score = sum(1 for item in analyses.values() if item["trend"] == higher_bias and higher_bias in {"bullish", "bearish"})
+    return {
+        "status": "ok" if any(item["status"] == "ok" for item in analyses.values()) else "insufficient_data",
+        "timeframes": analyses, "higher_timeframe_bias": higher_bias,
+        "lower_timeframe_bias": lower_bias, "alignment": alignment,
+        "confluence_score": score, "max_confluence_score": len(timeframes),
+        "score_type": "timeframe agreement count, not probability",
+    }
+
+
 def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
     # MT5 position 0 is the currently-forming candle. Assess the last completed bar.
     if len(candles) < 30:
@@ -280,6 +368,7 @@ def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
         "market_structure": detect_market_structure(completed),
         "support_resistance_liquidity": detect_support_resistance_and_liquidity(completed),
         "order_blocks_fvg": detect_order_blocks_and_fvg(completed),
+        "premium_discount": detect_premium_discount(completed),
         "method": "Rule-based EMA(9/21) + RSI(14) + Bollinger(20,2) + ATR(14) + confirmed swing structure",
         "is_ai_prediction": False,
         "is_trade_recommendation": False,
