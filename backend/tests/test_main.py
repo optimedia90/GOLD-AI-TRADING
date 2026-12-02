@@ -42,3 +42,47 @@ def test_market_data_candles_endpoint_has_bounded_count():
     response = client.get("/api/v1/market-data/candles?symbol=XAUUSD&timeframe=M15&count=501")
 
     assert response.status_code == 422
+
+
+
+def test_indicator_endpoint_rejects_unsupported_timeframe():
+    response = client.get("/api/v1/market-data/indicators?symbol=XAUUSD&timeframe=M30&count=100")
+
+    assert response.status_code == 422
+
+
+def test_indicator_endpoint_requires_warmup_candle_count():
+    response = client.get("/api/v1/market-data/indicators?symbol=XAUUSD&timeframe=M15&count=20")
+
+    assert response.status_code == 422
+
+
+def test_indicator_calculation_returns_aligned_series_and_warmup_values():
+    from app.indicators import calculate_indicators
+
+    candles = []
+    for index in range(40):
+        close = 2000.0 + index
+        candles.append({
+            "time": f"2026-01-01T00:{index:02d}:00+00:00",
+            "open": close - 0.5,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "tick_volume": 100 + index,
+            "spread": 10,
+            "real_volume": 0,
+        })
+
+    result = calculate_indicators(candles)
+
+    assert result["count"] == 40
+    assert result["status"] == "ok"
+    assert len(result["indicators"]) == 40
+    assert result["indicators"][7]["ema_9"] is None
+    assert result["indicators"][8]["ema_9"] is not None
+    assert result["indicators"][-1]["ema_21"] is not None
+    assert result["indicators"][-1]["rsi_14"] == 100.0
+    assert result["indicators"][-1]["atr_14"] is not None
+    assert result["indicators"][-1]["bb_upper"] > result["indicators"][-1]["bb_middle"]
+    assert result["indicators"][-1]["bb_lower"] < result["indicators"][-1]["bb_middle"]
