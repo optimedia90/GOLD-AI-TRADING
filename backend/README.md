@@ -8,9 +8,12 @@ This is the first backend foundation for the Gold AI Trading workspace.
 - Explicit system integration status.
 - Read-only MetaTrader 5 connection status and historical candle endpoint.
 - Local frontend CORS allowlist.
+- SQLite persistence for completed-candle signal assessments (BUY, SELL and WAIT).
+- TP1/SL outcome tracking from subsequent completed MT5 candles, with conservative stop-first handling if both levels touch in one candle.
+- History and measured statistics endpoints. P/L is reported in price points, not account-currency money.
 - Broker execution remains disabled. No trading or broker credentials are accepted.
 
-The API can read historical candles only when the Windows machine has the MetaTrader 5 desktop terminal installed, signed in to the broker, and the `MetaTrader5` Python package installed in the backend virtual environment. It does not provide generated signals, account balances, news, AI analysis, or database persistence yet. The status endpoint reports these integrations as disconnected until they are genuinely implemented and tested.
+The API can read historical candles only when the Windows machine has the MetaTrader 5 desktop terminal installed, signed in to the broker, and the `MetaTrader5` Python package installed in the backend virtual environment. It does not provide account balances, news, AI inference, or broker execution. The status endpoint reports these integrations as disconnected until they are genuinely implemented and tested.
 
 ## Run locally (Windows PowerShell)
 
@@ -37,7 +40,7 @@ If PowerShell blocks virtual-environment activation, run the server with:
 - System status: http://127.0.0.1:8000/api/v1/system/status
 - API docs: http://127.0.0.1:8000/docs
 
-Expected: API online; market data, database, AI inference and news disconnected; broker execution disabled.
+Expected: API online; database connected (SQLite); market data depends on the local MT5 terminal; AI inference and news disconnected; broker execution disabled.
 
 ## Read-only MT5 market data
 
@@ -60,3 +63,12 @@ If the broker uses a symbol suffix (for example, `XAUUSD.` or `XAUUSDm`), use th
 This service is a local development API only. Do not add broker passwords, API keys, or account credentials to frontend code, Git, or chat. No order-placement endpoint exists.
 
 Indicator warm-up periods return `null` until enough real candles exist. The API labels the result `insufficient_data` until all configured indicators are available. These are deterministic technical calculations, not predictions or trading recommendations.
+
+
+## Signal history database
+
+SQLite is used for the local development history store; no database server is required. By default the file is created at `backend/data/signals.db`. Set `SIGNAL_DB_PATH` to override the location (absolute path or path relative to the backend directory). The database is created automatically when the API starts.
+
+Each symbol/timeframe/completed-candle combination is stored once. BUY/SELL setups remain pending until a later completed candle touches TP1 or SL. WAIT assessments are stored as `no_trade` and are excluded from the closed-trade win-rate denominator. If a single OHLC candle touches both SL and TP1, the resolver conservatively records SL first because OHLC data cannot establish intrabar ordering.
+
+The reported net P/L is a price-point measure only. It is not USD/USDT account profit, does not include spread, commission, swaps, slippage, contract size, or position sizing. A result is not evidence of a profitable strategy; collect data and backtest before considering any execution integration.
