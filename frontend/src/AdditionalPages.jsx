@@ -195,27 +195,66 @@ function SettingLine({title,detail,initial=false,value,onChange}) {
  return <div className="setting-row"><div><strong>{title}</strong><small>{detail}</small></div><Switch value={active} onChange={change} label={title}/></div>
 }
 
-function RiskPage() {
- const [balance,setBalance]=useState('1000')
- const [currency,setCurrency]=useState('USD')
- const [risk,setRisk]=useState('1')
- const [stop,setStop]=useState('6.3')
- const [tickValue,setTickValue]=useState('1')
- const [dailyLimit,setDailyLimit]=useState('3')
- const [maxPositions,setMaxPositions]=useState('2')
- const [saved,setSaved]=useState(false)
- const numericBalance=Math.max(0,Number(balance)||0),riskPct=Math.max(0,Math.min(100,Number(risk)||0)),riskCash=numericBalance*riskPct/100
- const stopDistance=Math.max(0,Number(stop)||0),perLotRisk=stopDistance*(Number(tickValue)||0),lots=perLotRisk>0?riskCash/perLotRisk:0
- return <div className="workspace-page">
-  <PageHeading eyebrow="CAPITAL PRESERVATION CENTER" title="Risk Management" description="Calculate planned risk, configure guardrails and keep execution controls transparent"/>
-  <Metrics items={[[ 'Account Balance',currency+' '+numericBalance.toFixed(2),'Manual demo input'],['Risk Per Trade',riskPct.toFixed(2)+'%','Selected risk'],['Risk Budget',currency+' '+riskCash.toFixed(2),'Maximum planned loss'],['Indicative Position',lots.toFixed(2)+' lots','Requires verified contract specs']]}/>
-  <div className="page-two-col"><Panel title="Position Size Calculator" icon={Gauge}><div className="calculator-grid"><label className="field-label">Account balance<input type="number" min="0" value={balance} onChange={e=>{setBalance(e.target.value);setSaved(false)}}/></label><label className="field-label">Account currency<select value={currency} onChange={e=>{setCurrency(e.target.value);setSaved(false)}}><option>USD</option><option>USDT</option><option>EUR</option></select></label><label className="field-label">Risk per trade (%)<input type="number" min="0" max="100" step=".1" value={risk} onChange={e=>{setRisk(e.target.value);setSaved(false)}}/></label><label className="field-label">Stop distance (points)<input type="number" min="0" step=".1" value={stop} onChange={e=>setStop(e.target.value)}/></label><label className="field-label">Value per point per lot<input type="number" min="0" step=".01" value={tickValue} onChange={e=>setTickValue(e.target.value)}/></label></div><div className="risk-result"><span>Maximum planned loss</span><strong>{currency} {riskCash.toFixed(2)}</strong></div><div className="risk-result"><span>Indicative lot size</span><strong>{lots.toFixed(3)}</strong></div><p className="muted-paragraph">Formula: risk budget ÷ (stop distance × point value per lot). Enter the correct broker contract specification manually. This is not an MT5-calibrated order size.</p><button className="gold-action" onClick={()=>setSaved(true)}><CheckCircle2 size={14}/> Save calculator inputs</button>{saved&&<span className="save-confirm">Saved in this page session only.</span>}</Panel>
-   <Panel title="Account Protection Rules" icon={ShieldCheck}><label className="field-label">Daily loss limit (%)<input type="number" min="0" max="100" value={dailyLimit} onChange={e=>setDailyLimit(e.target.value)}/></label><label className="field-label">Maximum simultaneous positions<input type="number" min="1" max="20" value={maxPositions} onChange={e=>setMaxPositions(e.target.value)}/></label><SettingLine title="Daily loss lockout" detail="Block new signals after daily threshold" initial/><SettingLine title="Maximum exposure check" detail="Check combined open-position risk" initial/><SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/><SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/></Panel></div>
-  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
-  <Disclaimer>Calculator is educational and frontend-only. No broker order is placed, no account balance is fetched and no hard risk lockout is active.</Disclaimer>
- </div>
+const RISK_STORAGE_KEY = 'gold-ai-risk-calculator-v1'
+const DEFAULT_RISK_INPUTS = {balance:'1000',currency:'USD',risk:'1',stop:'6.3',tickValue:'1',dailyLimit:'3',maxPositions:'2'}
+
+function loadRiskInputs() {
+ try {
+  const saved=JSON.parse(window.localStorage.getItem(RISK_STORAGE_KEY)||'null')
+  if(!saved||typeof saved!=='object') return DEFAULT_RISK_INPUTS
+  return Object.fromEntries(Object.keys(DEFAULT_RISK_INPUTS).map(key=>[key,typeof saved[key]==='string'?saved[key]:DEFAULT_RISK_INPUTS[key]]))
+ } catch { return DEFAULT_RISK_INPUTS }
 }
 
+function RiskPage() {
+ const [inputs,setInputs]=useState(loadRiskInputs)
+ const [saved,setSaved]=useState(false)
+ const update=(key,value)=>{setInputs(old=>({...old,[key]:value}));setSaved(false)}
+ const balance=Number(inputs.balance),riskPct=Number(inputs.risk),stopDistance=Number(inputs.stop),pointValue=Number(inputs.tickValue)
+ const dailyLimit=Number(inputs.dailyLimit),maxPositions=Number(inputs.maxPositions)
+ const validBalance=Number.isFinite(balance)&&balance>0
+ const validRisk=Number.isFinite(riskPct)&&riskPct>0&&riskPct<=100
+ const validStop=Number.isFinite(stopDistance)&&stopDistance>0
+ const validPointValue=Number.isFinite(pointValue)&&pointValue>0
+ const validDaily=Number.isFinite(dailyLimit)&&dailyLimit>0&&dailyLimit<=100
+ const validPositions=Number.isInteger(maxPositions)&&maxPositions>=1&&maxPositions<=20
+ const riskCash=validBalance&&validRisk?balance*riskPct/100:0
+ const perLotRisk=validStop&&validPointValue?stopDistance*pointValue:0
+ const lots=perLotRisk>0?riskCash/perLotRisk:0
+ const fmt=value=>inputs.currency+' '+value.toFixed(2)
+ const saveInputs=()=>{
+  try {window.localStorage.setItem(RISK_STORAGE_KEY,JSON.stringify(inputs));setSaved(true)}
+  catch {setSaved(false)}
+ }
+ return <div className="workspace-page">
+  <PageHeading eyebrow="CAPITAL PRESERVATION CENTER" title="Risk Management" description="Calculate planned risk, configure guardrails and keep execution controls transparent"/>
+  <Metrics items={[[ 'Account Balance',validBalance?fmt(balance):'Invalid input','Manual demo input'],['Risk Per Trade',validRisk?riskPct.toFixed(2)+'%':'Invalid input','Must be above 0 and at most 100%'],['Risk Budget',validBalance&&validRisk?fmt(riskCash):'—','Maximum planned loss'],['Indicative Position',validBalance&&validRisk&&validStop&&validPointValue?lots.toFixed(3)+' lots':'—','Requires verified contract specs']]}/>
+  <div className="page-two-col"><Panel title="Position Size Calculator" icon={Gauge}><div className="calculator-grid">
+   <label className="field-label">Account balance<input type="number" min="0.01" step="any" value={inputs.balance} onChange={e=>update('balance',e.target.value)}/></label>
+   <label className="field-label">Account currency<select value={inputs.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label>
+   <label className="field-label">Risk per trade (%)<input type="number" min="0.01" max="100" step=".1" value={inputs.risk} onChange={e=>update('risk',e.target.value)}/></label>
+   <label className="field-label">Stop distance (points)<input type="number" min="0.01" step="any" value={inputs.stop} onChange={e=>update('stop',e.target.value)}/></label>
+   <label className="field-label">Value per point per lot<input type="number" min="0.000001" step="any" value={inputs.tickValue} onChange={e=>update('tickValue',e.target.value)}/></label>
+  </div>
+  {(!validBalance||!validRisk||!validStop||!validPointValue)&&<p className="risk-warning">Enter a positive balance, risk percentage (up to 100%), stop distance and point value to calculate a position size.</p>}
+  <div className="risk-result"><span>Maximum planned loss</span><strong>{validBalance&&validRisk?fmt(riskCash):'—'}</strong></div>
+  <div className="risk-result"><span>Indicative lot size (unrounded)</span><strong>{validBalance&&validRisk&&validStop&&validPointValue?lots.toFixed(4):'—'}</strong></div>
+  <p className="muted-paragraph">Formula: risk budget ÷ (stop distance × value per point per lot). The result is theoretical and is not rounded to your broker's lot step. Confirm tick size, tick value, contract size, quote currency, conversion rate and symbol specification with Vantage MT5 before using it.</p>
+  <button className="gold-action" onClick={saveInputs}><CheckCircle2 size={14}/> Save calculator inputs</button>{saved&&<span className="save-confirm">Inputs saved in this browser on this device.</span>}
+  </Panel>
+   <Panel title="Account Protection Rules" icon={ShieldCheck}>
+    <label className="field-label">Daily loss limit (%)<input type="number" min="0.01" max="100" step=".1" value={inputs.dailyLimit} onChange={e=>update('dailyLimit',e.target.value)}/></label>
+    <label className="field-label">Maximum simultaneous positions<input type="number" min="1" max="20" step="1" value={inputs.maxPositions} onChange={e=>update('maxPositions',e.target.value)}/></label>
+    {(!validDaily||!validPositions)&&<p className="risk-warning">Daily loss limit must be between 0 and 100%; positions must be a whole number from 1 to 20.</p>}
+    <SettingLine title="Daily loss lockout" detail="UI preference only; does not block signals" initial/>
+    <SettingLine title="Maximum exposure check" detail="UI preference only; open-position risk is not connected" initial/>
+    <SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/>
+    <SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/>
+   </Panel></div>
+  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
+  <Disclaimer>Calculator is educational and frontend-only. Inputs can be saved in this browser, but no broker balance is fetched, no order is placed and no hard risk lockout is active.</Disclaimer>
+ </div>
+}
 function AssistantPage() {
  const [input,setInput]=useState('')
  const [messages,setMessages]=useState([{role:'assistant',text:'Welcome to Gold AI Assistant. The chat interface is ready, but the AI inference service is not connected yet. I cannot access live market data in this preview.'}])
