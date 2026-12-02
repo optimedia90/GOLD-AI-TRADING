@@ -426,3 +426,76 @@ def list_shadow_history(symbol: str | None = None, timeframe: str | None = None,
             (*params,max(1,min(int(limit),500)))
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def risk_monitor_stats(
+    risk_per_trade_percent: float = 1.0,
+    daily_loss_limit_percent: float = 3.0,
+    max_drawdown_limit_r: float = 10.0,
+) -> dict[str, Any]:
+    """Estimate risk guardrail status from closed signal outcomes, not broker fills."""
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    with _database() as connection:
+        rows = connection.execute("""
+            SELECT direction, entry, stop_loss, pnl_points, resolved_candle_time
+            FROM signal_history
+            WHERE outcome IN ('win','loss') AND pnl_points IS NOT NULL
+            ORDER BY COALESCE(resolved_candle_time, candle_time) ASC, id ASC
+        """).fetchall()
+
+    all_r: list[float] = []
+    today_r: list[float] = []
+    loss_streak = 0
+    current_loss_streak = 0
+    for row in rows:
+        try:
+            risk = abs(float(row["entry"]) - float(row["stop_loss"]))
+            if risk <= 0:
+                continue
+            value = float(row["pnl_points"]) / risk
+        except (TypeError, ValueError):
+            continue
+        all_r.append(value)
+        resolved = str(row["resolved_candle_time"] or "")
+        if resolved[:10] == today:
+            today_r.append(value)
+    cumulative = peak = max_drawdown = 0.0
+    for value in all_r:
+        cumulative += value
+        peak = max(peak, cumulative)
+        max_drawdown = max(max_drawdown, peak - cumulative)
+        if value < 0:
+            current_loss_streak += 1
+            loss_streak = max(loss_streak, current_loss_streak)
+        else:
+            current_loss_streak = 0
+
+    daily_net_r = sum(today_r)
+    estimated_daily_loss_percent = max(0.0, -daily_net_r * risk_per_trade_percent)
+    daily_limit_reached = estimated_daily_loss_percent >= daily_loss_limit_percent
+    drawdown_reached = max_drawdown >= max_drawdown_limit_r
+    return {
+        "status": "ok",
+        "basis": "closed_signal_outcomes_estimate_not_broker_account_equity",
+        "date_utc": today,
+        "risk_per_trade_percent": risk_per_trade_percent,
+        "daily_loss_limit_percent": daily_loss_limit_percent,
+        "max_drawdown_limit_r": max_drawdown_limit_r,
+        "today": {
+            "closed_signals": len(today_r),
+            "net_r": round(daily_net_r, 4),
+            "estimated_loss_percent": round(estimated_daily_loss_percent, 4),
+            "daily_loss_limit_reached": daily_limit_reached,
+        },
+        "all_time": {
+            "closed_signals": len(all_r),
+            "max_drawdown_r": round(max_drawdown, 4),
+            "max_loss_streak": loss_streak,
+            "max_drawdown_limit_reached": drawdown_reached,
+        },
+        "guardrail_status": "review_required" if daily_limit_reached or drawdown_reached else "within_configured_thresholds",
+        "enforcement": "monitor_only_no_signal_block_or_order_lockout",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
