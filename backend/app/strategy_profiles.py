@@ -56,12 +56,31 @@ def evaluate_strategy_profile(
     ]
     news = strategy_context.get("news_risk", {})
     passed = all(item["passed"] for item in checks)
+    raw_contributions = confluence.get("contributions", {})
+    directional_breakdown = {
+        component: {
+            "points": values.get(side, 0) if side else 0,
+            "opposing_points": values.get("SELL" if side == "BUY" else "BUY", 0) if side else 0,
+        }
+        for component, values in raw_contributions.items()
+    }
+    directional_breakdown["profile_gate"] = {
+        "points": score, "required_points": settings["minimum_confluence"],
+        "passed": bool(side and score >= settings["minimum_confluence"]),
+    }
     return {
         "status": "review_candidate" if passed and news.get("status") == "ok" else
                   "manual_review_required" if passed else "criteria_not_met",
         "profile": key, "label": settings["label"], "direction_context": direction,
         "checks": checks, "passed_checks": sum(item["passed"] for item in checks),
         "total_checks": len(checks),
+        "confluence_breakdown": directional_breakdown,
+        "profile_thresholds": {
+            "minimum_confluence": settings["minimum_confluence"],
+            "minimum_adx": settings["minimum_adx"],
+            "require_timeframe_alignment": settings["require_timeframe_alignment"],
+            "allowed_volatility": list(settings["allowed_volatility"]),
+        },
         "news_gate": {"status": news.get("status", "unavailable"),
                       "risk": news.get("risk", "unknown"),
                       "blocks_clearance": news.get("status") != "ok"},
