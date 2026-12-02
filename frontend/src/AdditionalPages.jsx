@@ -509,6 +509,9 @@ function BacktestingPage() {
  const [diagnostics,setDiagnostics]=useState(null)
  const [diagnosticsLoading,setDiagnosticsLoading]=useState(false)
  const [diagnosticsTimeframe,setDiagnosticsTimeframe]=useState('M15')
+ const [comparison,setComparison]=useState(null)
+ const [comparisonLoading,setComparisonLoading]=useState(false)
+ const [commissionPrice,setCommissionPrice]=useState('0')
  const runValidation=async()=>{
   setValidationLoading(true);setError('');setValidation(null)
   try {
@@ -553,6 +556,17 @@ function BacktestingPage() {
    setDiagnostics(data)
   }catch(e){setError(e.message||'Could not run strategy diagnostics.')}
   finally{setDiagnosticsLoading(false)}
+ }
+ const runStrategyComparison=async()=>{
+  setComparisonLoading(true);setError('');setComparison(null)
+  try{
+   const query=new URLSearchParams({symbol,timeframe:diagnosticsTimeframe,days:String(validationDays),spread_price:String(spread),slippage_price:String(slippage),commission_price:String(commissionPrice)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/strategy-comparison?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Strategy comparison failed.')
+   setComparison(data)
+  }catch(e){setError(e.message||'Could not run strategy comparison.')}
+  finally{setComparisonLoading(false)}
  }
  const params=()=>new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage)})
  const run=async()=>{
@@ -609,6 +623,18 @@ function BacktestingPage() {
   <Panel title="M15 Cost Sensitivity · Stress Scenarios" icon={Gauge}>
    <div className="backtest-validation-controls"><p className="muted-paragraph">Uses the selected validation period. Scenario costs are illustrative XAUUSD price-unit stress tests, not your broker's measured spread.</p><button className="gold-action" onClick={runCostSensitivity} disabled={costLoading}>{costLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {costLoading?'Testing costs…':'Run cost sensitivity'}</button></div>
    {costReport&&<><p className="muted-paragraph">{costReport.scenario_note} · {costReport.candle_count} M15 candles</p><DataTable headers={['Spread','Slippage','Closed','Win rate','Net R','Expectancy R','PF (R)','Max DD (R)']} rows={(Array.isArray(costReport.scenarios)?costReport.scenarios:[]).map(s=>[fmt(s.spread_price,2),fmt(s.slippage_price,2),s.closed_trades,pct(s.win_rate_percent),fmt(s.net_r)+'R',fmt(s.expectancy_r)+'R',fmt(s.profit_factor_r),fmt(s.max_drawdown_r)+'R'])}/><p className="muted-paragraph">Monthly zero-cost breakdown</p><DataTable headers={['Month','Trades','Wins','Losses','Win rate','Net R','Net points']} rows={(Array.isArray(costReport.monthly_performance_zero_cost)?costReport.monthly_performance_zero_cost:[]).map(m=>[m.month,m.trades,m.wins,m.losses,pct(m.win_rate_percent),fmt(m.net_r)+'R',fmt(m.net_points)])}/></>}
+  </Panel>
+  <Panel title="Strategy Comparison · Fixed Filter Experiments" icon={GitCompare}>
+   <div className="backtest-validation-controls">
+    <label className="field-label">Commission (round-turn XAUUSD price equivalent)<input type="number" min="0" step="0.01" value={commissionPrice} onChange={e=>setCommissionPrice(e.target.value)}/></label>
+    <button className="gold-action" onClick={runStrategyComparison} disabled={comparisonLoading}>{comparisonLoading?<RefreshCw size={14} className="spin"/>:<GitCompare size={14}/>} {comparisonLoading?'Comparing…':'Run strategy comparison'}</button>
+   </div>
+   <p className="muted-paragraph">Compares predeclared filters only: baseline, BUY/SELL, New York session, trend-down regime and combinations. No parameter optimization and no automatic signal changes. Commission must be converted to XAUUSD price units per round-turn trade; leave zero only if you are intentionally testing without commission.</p>
+   {comparison&&<>
+    <div className="backtest-report-heading"><strong>{comparison.symbol} · {comparison.timeframe} · {comparison.trades_analyzed} closed trades analyzed</strong><span>{comparison.days_requested} days · {comparison.data_source?.provider||'MT5'}</span></div>
+    <DataTable headers={['Scenario','Closed','Win rate','Net R after costs','Expectancy R','PF (R)','Max DD (R)','Sample']} rows={(comparison.scenarios||[]).map(x=>[x.label,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—',fmt(x.max_drawdown_r)+'R',x.minimum_sample_met?'30+ trades':'Small sample'])}/>
+    <p className="muted-paragraph">{comparison.comparison_policy} {comparison.cost_model?.commission_note}</p>
+   </>}
   </Panel>
   <Panel title="Strategy Diagnostics · Market Behaviour Breakdown" icon={Activity}>
    <div className="backtest-validation-controls">
