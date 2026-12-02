@@ -295,21 +295,36 @@ function SettingsPage() {
  const [statusLoading,setStatusLoading]=useState(true)
  const [statusError,setStatusError]=useState('')
  const loadSystemStatus=async(signal)=>{
-  setStatusLoading(true)
-  setStatusError('')
   try {
    const response=await fetch(API_BASE_URL+'/api/v1/system/status',{signal,headers:{Accept:'application/json'}})
    if(!response.ok) throw new Error('Status API returned HTTP '+response.status)
    setSystemStatus(await response.json())
+   setStatusError('')
   } catch(error) {
    if(error.name!=='AbortError') setStatusError(error.message||'Could not connect to the backend API.')
   } finally {
    if(!signal?.aborted) setStatusLoading(false)
   }
  }
+ const refreshSystemStatus=()=>{
+  setStatusLoading(true)
+  setStatusError('')
+  loadSystemStatus()
+ }
  useEffect(()=>{
   const controller=new AbortController()
-  loadSystemStatus(controller.signal)
+  const fetchInitialStatus=async()=>{
+   try {
+    const response=await fetch(API_BASE_URL+'/api/v1/system/status',{signal:controller.signal,headers:{Accept:'application/json'}})
+    if(!response.ok) throw new Error('Status API returned HTTP '+response.status)
+    setSystemStatus(await response.json())
+   } catch(error) {
+    if(error.name!=='AbortError') setStatusError(error.message||'Could not connect to the backend API.')
+   } finally {
+    if(!controller.signal.aborted) setStatusLoading(false)
+   }
+  }
+  fetchInitialStatus()
   return ()=>controller.abort()
  },[])
  const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaveMessage('')}
@@ -326,7 +341,7 @@ function SettingsPage() {
   <PageHeading eyebrow="PLATFORM CONFIGURATION" title="Settings" description="Manage workspace defaults, alert preferences and service connection status"/>
   <div className="page-two-col"><Panel title="Trading Workspace Defaults" icon={Settings2}><label className="field-label">Default instrument<select value={settings.asset} onChange={e=>update('asset',e.target.value)}>{['XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Default timeframe<select value={settings.timeframe} onChange={e=>update('timeframe',e.target.value)}>{['M1','M5','M15','H1','H4','D1'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Display currency<select value={settings.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label><label className="field-label">Appearance<select value={settings.theme} onChange={e=>update('theme',e.target.value)}><option>Dark</option><option>Dark · High contrast</option></select></label></Panel><Panel title="Notifications & Behaviour" icon={BellRing}><SettingLine title="Signal notifications" detail="Show alerts for newly generated signals" value={settings.notifications} onChange={v=>update("notifications",v)}/><SettingLine title="Sound alerts" detail="Play sound for priority alerts" value={settings.sound} onChange={v=>update("sound",v)}/><SettingLine title="Compact cards" detail="Use denser card spacing" value={settings.compact} onChange={v=>update("compact",v)}/><SettingLine title="Confirm risky actions" detail="Require confirmation before sensitive actions" value={settings.confirm} onChange={v=>update("confirm",v)}/></Panel></div>
   <Panel title="System Connections" icon={Zap}>
-   <div className="system-status-toolbar"><span>{statusLoading?'Checking backend status…':statusError?'Backend status unavailable':'Live status from backend API'}</span><button className="signal-filter-reset" onClick={()=>loadSystemStatus()} disabled={statusLoading}><RefreshCw size={13}/> Refresh status</button></div>
+   <div className="system-status-toolbar"><span>{statusLoading?'Checking backend status…':statusError?'Backend status unavailable':'Live status from backend API'}</span><button className="signal-filter-reset" onClick={refreshSystemStatus} disabled={statusLoading}><RefreshCw size={13}/> Refresh status</button></div>
    {statusError&&<p className="risk-warning">{statusError} Check that the FastAPI server is running at {API_BASE_URL}.</p>}
    <div className="connection-grid">
     <div><span>Frontend</span><b className="green">Running</b><small>React + Vite workspace</small></div>
