@@ -17,7 +17,16 @@ def _candles(count=100, direction=1):
     return rows
 
 
-def test_strategy_context_returns_adx_atr_session_and_explicit_news_unavailable():
+def test_strategy_context_returns_adx_atr_session_and_explicit_news_unavailable(monkeypatch):
+    # Keep this strategy-context unit test deterministic; provider freshness and
+    # network behavior are covered by the news-calendar tests.
+    from app import strategy_context
+
+    monkeypatch.setattr(
+        strategy_context,
+        "assess_news_risk",
+        lambda _timestamp: {"status": "unavailable", "risk": "unknown"},
+    )
     candles = _candles()
     result = analyze_strategy_context(candles, "2026-12-02T14:30:00+00:00")
 
