@@ -641,6 +641,9 @@ function RiskPage() {
  const [accountSnapshot,setAccountSnapshot]=useState(null)
  const [accountLoading,setAccountLoading]=useState(false)
  const [accountError,setAccountError]=useState('')
+ const [riskAssessment,setRiskAssessment]=useState(null)
+ const [assessmentLoading,setAssessmentLoading]=useState(false)
+ const [assessmentError,setAssessmentError]=useState('')
  const loadAccountSnapshot=async()=>{
   setAccountLoading(true);setAccountError('')
   try{
@@ -665,7 +668,20 @@ function RiskPage() {
   }catch(error){setMonitorError(error.message||'Could not load risk monitor.')}
   finally{setMonitorLoading(false)}
  }
- const update=(key,value)=>{setInputs(old=>({...old,[key]:value}));setSaved(false)}
+
+ const loadRiskAssessment=async()=>{
+  setAssessmentLoading(true);setAssessmentError('')
+  try{
+   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+   const query=new URLSearchParams({risk_percent:String(inputs.risk),daily_limit_percent:String(inputs.dailyLimit),max_concurrent_trades:String(inputs.maxPositions)})
+   const response=await fetch(base+'/api/v1/risk/assessment?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.message||'Risk assessment unavailable.')
+   setRiskAssessment(data)
+  }catch(error){setAssessmentError(error.message||'Could not load risk assessment.')}
+  finally{setAssessmentLoading(false)}
+ }
+\n const update=(key,value)=>{setInputs(old=>({...old,[key]:value}));setSaved(false)}
  const loadSymbolSpec=async()=>{
   setSpecLoading(true);setSpecError('')
   try{
@@ -764,8 +780,24 @@ function RiskPage() {
    {riskMonitor?.all_time&&<div className="risk-result"><span>Signal-history maximum drawdown alert</span><strong className={Number(riskMonitor.all_time.max_drawdown_r)>=maxDrawdownR?'red':'green'}>{Number(riskMonitor.all_time.max_drawdown_r)>=maxDrawdownR?'LIMIT REACHED — REVIEW REQUIRED':'Within limit'} · {Number(riskMonitor.all_time.max_drawdown_r).toFixed(2)}R / {maxDrawdownR}R</strong></div>}
    <p className="muted-paragraph">Alerts are monitoring-only. Daily loss uses the estimated MT5 account P/L for the UTC day; maximum drawdown uses closed signal-history R multiples, not broker equity. Refresh the account snapshot and risk monitor to update alerts. No signals are blocked and no orders are locked out.</p>
   </Panel>}
-  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
-  <Disclaimer>Calculator is educational and frontend-only. Inputs can be saved in this browser, but no broker balance is fetched, no order is placed and no hard risk lockout is active.</Disclaimer>
+
+  <Panel title="Phase 10 · Live Exposure & Risk Diagnostics" icon={ShieldCheck}>
+   <div className="backtest-validation-controls"><p className="muted-paragraph">Read-only MT5 open positions, actual gross lots, symbol exposure and account-aware risk guardrails.</p><button className="gold-action" onClick={loadRiskAssessment} disabled={assessmentLoading}>{assessmentLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {assessmentLoading?'Assessing…':'Refresh Phase 10 assessment'}</button></div>
+   {assessmentError&&<p className="risk-warning">{assessmentError}</p>}
+   {riskAssessment&&<>
+    <div className="risk-result"><span>Risk limit status</span><strong className={riskAssessment.risk_limits?.status==='blocked'?'red':riskAssessment.risk_limits?.status==='caution'?'gold':'green'}>{String(riskAssessment.risk_limits?.status||'unknown').toUpperCase()}</strong></div>
+    <div className="risk-result"><span>Open positions / concurrent limit</span><strong>{riskAssessment.exposure?.open_positions??'—'} / {riskAssessment.exposure?.max_concurrent_trades??'—'}</strong></div>
+    <div className="risk-result"><span>Gross open lots</span><strong>{Number(riskAssessment.exposure?.gross_lots||0).toFixed(3)}</strong></div>
+    <div className="risk-result"><span>Floating P/L + swap across positions</span><strong>{accountSnapshot?.currency||'Account currency'} {Number(riskAssessment.exposure?.floating_pnl_plus_swap||0).toFixed(2)}</strong></div>
+    {(riskAssessment.risk_limits?.breaches||[]).map(item=><p className="risk-warning" key={item}>Limit reached: {item.replaceAll('_',' ')}</p>)}
+    {(riskAssessment.risk_limits?.warnings||[]).map(item=><p className="muted-paragraph" key={item}>Measurement warning: {item}</p>)}
+    <div className="table-scroll"><table className="workspace-table"><thead><tr><th>Symbol</th><th>Positions</th><th>Buy lots</th><th>Sell lots</th><th>Floating P/L + swap</th></tr></thead><tbody>{Object.entries(riskAssessment.exposure?.by_symbol||{}).map(([symbol,row])=><tr key={symbol}><td>{symbol}</td><td>{row.positions}</td><td>{Number(row.buy_lots||0).toFixed(3)}</td><td>{Number(row.sell_lots||0).toFixed(3)}</td><td>{Number(row.floating_pnl||0).toFixed(2)}</td></tr>)}</tbody></table></div>
+    <p className="muted-paragraph">Correlation risk: {riskAssessment.exposure?.correlation_risk?.reason||'Not available'}</p>
+    <p className="muted-paragraph">Unknown weekly loss, peak drawdown and loss streaks are explicitly reported as unknown unless supplied; no safety clearance is inferred from missing data.</p>
+   </>}
+  </Panel>
+\n  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
+  <Disclaimer>Position sizing is indicative and requires verified broker tick economics and account-currency conversion. Phase 10 diagnostics are read-only; no order is placed, modified, blocked or closed.</Disclaimer>
  </div>
 }
 function AssistantPage({timeframe='M15'}) {
