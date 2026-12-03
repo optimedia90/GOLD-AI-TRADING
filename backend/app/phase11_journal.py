@@ -141,6 +141,10 @@ def list_trades(symbol: str | None = None, timeframe: str | None = None, limit: 
         clauses.append("symbol=?"); params.append(symbol)
     if timeframe:
         clauses.append("timeframe=?"); params.append(timeframe)
+    if start:
+        clauses.append("COALESCE(closed_at,opened_at)>=?"); params.append(start)
+    if end:
+        clauses.append("COALESCE(closed_at,opened_at)<=?"); params.append(end)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with _database() as db:
         rows = db.execute("SELECT * FROM trade_journal"+where+" ORDER BY COALESCE(closed_at,opened_at) DESC,id DESC LIMIT ?",
