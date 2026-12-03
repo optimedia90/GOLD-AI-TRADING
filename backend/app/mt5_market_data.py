@@ -239,9 +239,15 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
                 1 for left, right in zip(candles, candles[1:])
                 if (datetime.fromisoformat(right["time"]) - datetime.fromisoformat(left["time"])).total_seconds() > seconds * 1.5
             )
+            latest_age_ms = (
+                max(0, int((now_epoch - (int(datetime.fromisoformat(candles[-1]["time"]).timestamp()) + seconds)) * 1000))
+                if candles else None
+            )
+            candle_feed_status = "stale" if latest_age_ms is not None and latest_age_ms > seconds * 2500 else "live"
             return {
                 "status": "ok" if candles else "empty", "symbol": symbol, "timeframe": timeframe,
                 "count": len(candles), "source": "MetaTrader 5 terminal", "timezone": "UTC",
+                "latest_candle_age_ms": latest_age_ms, "candle_feed_status": candle_feed_status,
                 "duplicate_count_removed": len(rates) - len(candles), "gap_count": gaps,
                 "gap_note": "Large time gaps can represent normal broker market closures.",
                 "first_candle_time": candles[0]["time"] if candles else None,
