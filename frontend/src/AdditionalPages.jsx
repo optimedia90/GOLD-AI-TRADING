@@ -1096,6 +1096,9 @@ function BacktestingPage() {
  const rCurve=trades.filter(t=>Number.isFinite(Number(t.r_multiple))).reduce((acc,t)=>{acc.push((acc[acc.length-1]||0)+Number(t.r_multiple));return acc},[])
  const minR=Math.min(0,...rCurve),maxR=Math.max(0,...rCurve),span=Math.max(maxR-minR,0.01)
  const points=rCurve.map((v,i)=>((i/Math.max(rCurve.length-1,1))*780+10)+','+(180-((v-minR)/span)*150)).join(' ')
+ const phase9Equity=phase4Grid?.phase9_analytics?.equity_curve||[]
+ const phase9Drawdown=phase4Grid?.phase9_analytics?.drawdown_curve||[]
+ const curvePoints=(rows,key)=>{const values=rows.map(x=>Number(x[key]||0));const low=Math.min(0,...values),high=Math.max(0,...values),range=Math.max(high-low,0.01);return values.map((v,i)=>((i/Math.max(values.length-1,1))*780+10)+','+(180-((v-low)/range)*150)).join(' ')}
  return <div className="workspace-page backtesting-page">
   <PageHeading eyebrow="HISTORICAL STRATEGY LAB" title="Backtesting" description="Simulate the rule-based XAUUSD signal engine against historical MT5 candles. No broker orders are placed." tag="READ-ONLY SIMULATION"/>
   <Panel title="Backtest Configuration" icon={SlidersHorizontal}>
@@ -1205,6 +1208,11 @@ function BacktestingPage() {
     ]}/>
     <DataTable headers={['Selected parameter','Value']} rows={Object.entries(phase4Grid.optimization?.selected_parameters||{}).map(([key,value])=>[key,String(value)])}/>
     {phase4Grid.phase9_analytics&&<>
+     <Panel title="Equity & Drawdown Curves · R Multiples" icon={LineChart}>
+      {phase9Equity.length>1?<><div className="backtest-equity-chart"><svg viewBox="0 0 800 205" role="img" aria-label="Closed trade equity curve"><polyline points={curvePoints(phase9Equity,'equity_r')} fill="none" stroke="#e6c36c" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/></svg><div><span>Trade 1</span><span>Trade {phase9Equity.length}</span></div></div><div className="backtest-equity-chart"><svg viewBox="0 0 800 205" role="img" aria-label="Closed trade drawdown curve"><polyline points={curvePoints(phase9Drawdown,'drawdown_r')} fill="none" stroke="#e58b8b" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/></svg><div><span>Trade 1</span><span>Trade {phase9Drawdown.length}</span></div></div></>:<div className="empty-state">Not enough closed trades to draw curves.</div>}
+     </Panel>
+     <p className="muted-paragraph">Monthly performance · UTC</p>
+     <DataTable headers={['Month','Trades','Win rate','Net R','Expectancy R','Profit factor']} rows={(phase4Grid.phase9_analytics.monthly_performance||[]).map(x=>[x.period,x.trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—'])}/>
      <Metrics items={[
       ['Average win',fmt(phase4Grid.phase9_analytics.average_win_r)+'R','Closed winners'],
       ['Average loss',fmt(phase4Grid.phase9_analytics.average_loss_r)+'R','Closed losers'],
