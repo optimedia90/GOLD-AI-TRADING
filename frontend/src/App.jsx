@@ -397,7 +397,56 @@ function App() {
   }, [])
 
   const formattedGoldPrice = Number.isFinite(Number(marketFeed.price))
-    ? '  const [showNotifications, setShowNotifications] = useState(false)
+    ? '$' + Number(marketFeed.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : '—'
+  const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, session: null, trend: null, rsi: null, message: null, timestamp: null })
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const refreshDashboardAnalysis = async () => {
+      try {
+        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: '200' })
+        const response = await fetch(apiBase + '/api/v1/market-data/indicators?' + params, {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Indicator request failed.')
+        if (cancelled) return
+        const latest = data.latest || data.indicators?.[data.indicators.length - 1] || null
+        const ema9 = Number(latest?.ema_9)
+        const ema21 = Number(latest?.ema_21)
+        const rsi = Number(latest?.rsi_14)
+        const validEma = Number.isFinite(ema9) && Number.isFinite(ema21)
+        const sentiment = validEma && Number.isFinite(rsi)
+          ? (ema9 > ema21 && rsi >= 55 ? 'Bullish' : ema9 < ema21 && rsi <= 45 ? 'Bearish' : 'Neutral')
+          : null
+        const candleTime = data.latest_candle?.time || latest?.time || null
+        const hour = candleTime ? new Date(candleTime).getUTCHours() : null
+        const session = hour === null ? null
+          : hour < 7 ? 'Asia'
+          : hour < 12 ? 'London'
+          : hour < 16 ? 'London / New York'
+          : hour < 21 ? 'New York'
+          : 'Rollover'
+        setDashboardAnalysis({
+          status: data.status === 'ok' && latest ? 'connected' : 'unavailable',
+          sentiment, session, trend: validEma ? (ema9 > ema21 ? 'BULLISH' : ema9 < ema21 ? 'BEARISH' : 'NEUTRAL') : null,
+          rsi: Number.isFinite(rsi) ? rsi : null,
+          message: data.message || null, timestamp: candleTime,
+        })
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') setDashboardAnalysis({
+          status: 'offline', sentiment: null, session: null, trend: null, rsi: null, message: error.message, timestamp: null,
+        })
+      }
+    }
+    refreshDashboardAnalysis()
+    const timer = setInterval(refreshDashboardAnalysis, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [timeframe])
+  const [mobileMenu, setMobileMenu] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
 
   return (
