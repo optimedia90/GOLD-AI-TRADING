@@ -149,10 +149,29 @@ function LiveChartPage({timeframe,setTimeframe}) {
    }catch(error){if(error.name!=='AbortError')setAdvancedOverlay(null)}
   }
   loadQuote();loadSignal();loadStructure()
+  const refreshFullSnapshot=async()=>{
+   try{
+    const params=new URLSearchParams({symbol:asset,timeframe,count:'200'})
+    const response=await fetch(apiBase+'/api/v1/market-data/candles?'+params,{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(response.ok&&data.status==='ok'&&Array.isArray(data.candles)){
+     setCandles(data.candles)
+     setHistoryMessage((data.gap_count||0)+' detected time gaps in recent history (may include market closures).')
+    }
+    const indicatorParams=new URLSearchParams({symbol:asset,timeframe,count:'200'})
+    const indicatorResponse=await fetch(apiBase+'/api/v1/market-data/indicators?'+indicatorParams,{signal:controller.signal,headers:{Accept:'application/json'}})
+    const indicatorData=await indicatorResponse.json()
+    if(indicatorResponse.ok&&Array.isArray(indicatorData.indicators)){
+     setIndicatorRows(indicatorData.indicators)
+     setIndicatorStatus(indicatorData.status||'insufficient_data')
+    }
+   }catch(error){if(error.name!=='AbortError')setFeedMessage(error.message||'Market snapshot refresh failed.')}
+  }
   const quoteInterval=setInterval(loadQuote,500)
   const signalInterval=setInterval(loadSignal,30000)
   const structureInterval=setInterval(loadStructure,30000)
-  return ()=>{controller.abort();clearInterval(interval);clearInterval(quoteInterval);clearInterval(signalInterval);clearInterval(structureInterval)}
+  const snapshotInterval=setInterval(refreshFullSnapshot,15000)
+  return ()=>{controller.abort();clearInterval(interval);clearInterval(quoteInterval);clearInterval(signalInterval);clearInterval(structureInterval);clearInterval(snapshotInterval)}
  },[asset,timeframe,apiBase,refreshNonce])
  const endIndex=Math.max(0,candles.length-chartOffset)
  const startIndex=Math.max(0,endIndex-visibleBars)
