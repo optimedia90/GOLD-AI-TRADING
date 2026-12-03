@@ -20,6 +20,7 @@ from app.phase7_signal_lifecycle import build_signal_lifecycle
 from app.phase8_smc import build_smc_analysis
 from app.phase10_risk import calculate_position_size, assess_risk_limits, build_exposure_diagnostics, build_risk_analytics
 from app.phase10_tracking import record_equity_snapshot, calculate_portfolio_correlation
+from app.phase11_journal import init_trade_journal, create_trade, update_trade, list_trades, build_trade_analytics, export_csv, build_pdf_report
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, database_health
 from app.strategy_context import analyze_strategy_context
 from app.advanced_strategy import analyze_advanced_strategy
@@ -805,6 +806,73 @@ async def signals_stats(
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
     return {"status": "ok", **history_stats(symbol=symbol, timeframe=normalized_timeframe)}
+
+
+@app.post("/api/v1/trade-journal", tags=["trade-journal"])
+async def create_trade_journal_entry(payload: dict[str, Any]) -> dict[str, Any]:
+    """Create a manual or verified execution journal record; no broker order is sent."""
+    try:
+        item = create_trade(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"status": "ok", "item": item, "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_journal"}}
+
+
+@app.patch("/api/v1/trade-journal/{trade_id}", tags=["trade-journal"])
+async def patch_trade_journal_entry(trade_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        item = update_trade(trade_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="Trade journal record not found.")
+    return {"status": "ok", "item": item, "broker_execution": {"enabled": False, "orders_enabled": False}}
+
+
+@app.get("/api/v1/trade-journal", tags=["trade-journal"])
+async def get_trade_journal(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None, max_length=10),
+    limit: int = Query(default=500, ge=1, le=5000),
+) -> dict[str, Any]:
+    items = list_trades(symbol=symbol, timeframe=timeframe.upper() if timeframe else None, limit=limit)
+    return {"status": "ok", "items": items, "count": len(items), "analytics": build_trade_analytics(items),
+            "broker_execution": {"enabled": False, "orders_enabled": False}}
+
+
+@app.get("/api/v1/trade-journal/analytics", tags=["trade-journal"])
+async def get_trade_journal_analytics(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None, max_length=10),
+    limit: int = Query(default=5000, ge=1, le=5000),
+) -> dict[str, Any]:
+    items = list_trades(symbol=symbol, timeframe=timeframe.upper() if timeframe else None, limit=limit)
+    return {"status": "ok", **build_trade_analytics(items)}
+
+
+@app.get("/api/v1/trade-journal/export.csv", tags=["trade-journal"])
+async def export_trade_journal_csv(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None, max_length=10),
+) -> Response:
+    items = list_trades(symbol=symbol, timeframe=timeframe.upper() if timeframe else None, limit=5000)
+    return Response(content=export_csv(items), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="gold-ai-trade-journal.csv"'})
+
+
+@app.get("/api/v1/trade-journal/report.pdf", tags=["trade-journal"])
+async def export_trade_journal_pdf(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None, max_length=10),
+) -> Response:
+    items = list_trades(symbol=symbol, timeframe=timeframe.upper() if timeframe else None, limit=5000)
+    analytics = build_trade_analytics(items)
+    try:
+        content = build_pdf_report(items, analytics)
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="PDF reporting requires reportlab in the backend environment.") from exc
+    return Response(content=content, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="gold-ai-performance-report.pdf"'})
 
 
 
