@@ -148,7 +148,7 @@ def backup_database(destination: str | None = None) -> dict[str, Any]:
     if backup_path == source_path.resolve():
         raise ValueError("Backup destination must not be the live database file.")
     backup_path.parent.mkdir(parents=True, exist_ok=True)
-    source = sqlite3.connect(f"file:{source_path.resolve().as_posix()}?mode=ro", uri=True, timeout=10)
+    source = sqlite3.connect(f"{source_path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
     target = sqlite3.connect(backup_path, timeout=10)
     try:
         source.backup(target)
@@ -174,7 +174,7 @@ def restore_database(backup_source: str) -> dict[str, Any]:
     if source_path == live_path:
         raise ValueError("Restore source must be different from the live database.")
     live_path.parent.mkdir(parents=True, exist_ok=True)
-    check_source = sqlite3.connect(f"file:{source_path.as_posix()}?mode=ro", uri=True, timeout=10)
+    check_source = sqlite3.connect(f"{source_path.as_uri()}?mode=ro", uri=True, timeout=10)
     try:
         integrity = check_source.execute("PRAGMA quick_check").fetchone()
         tables = {row[0] for row in check_source.execute(
