@@ -94,11 +94,14 @@ async def readiness() -> dict[str, Any]:
     """Readiness checks the persistent store separately from process liveness."""
     database = database_health()
     ready = database.get("status") == "connected"
-    return {
-        "status": "ready" if ready else "not_ready",
-        "database": database,
-        "broker_execution": {"enabled": False, "orders_enabled": False},
-    }
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            "status": "ready" if ready else "not_ready",
+            "database": database,
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        },
+    )
 
 
 @app.get("/api/v1/system/metrics", tags=["system"])
