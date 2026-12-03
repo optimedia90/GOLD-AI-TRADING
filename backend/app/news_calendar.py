@@ -124,7 +124,7 @@ def _fetch_finance_api(stamp: datetime) -> dict[str, Any]:
                        "source": row.get("source") or row.get("agency"),
                        "actual": row.get("actual"), "forecast": row.get("forecast"),
                        "previous": row.get("previous")})
-    payload = {"updatedAt": raw.get("updated_at") or raw.get("updatedAt") or datetime.now(timezone.utc).isoformat(),
+    payload = {"updatedAt": raw.get("updated_at") or raw.get("updatedAt"),
                "data": events, "source": "configured finance API"}
     _cache.update({"key": cache_key, "expires": now + CACHE_TTL_SECONDS, "payload": payload, "etag": etag})
     return payload
@@ -241,11 +241,11 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30,
         payload = _fetch_finance_api(stamp) if provider == "finance_api" else _fetch_free_calendar(stamp)
         updated = _parse_aware(payload.get("updatedAt"))
         if updated is None:
-            return {"status": "partial", "risk": "unknown", "source": "XOOMAR free calendar",
+            return {"status": "partial", "risk": "unknown", "source": "Configured calendar provider",
                     "reason": "Calendar update timestamp is missing; news clearance is not safe."}
         age_hours = max(0.0, (datetime.now(timezone.utc) - updated).total_seconds() / 3600)
         if age_hours > MAX_FEED_AGE_HOURS:
-            return {"status": "stale", "risk": "unknown", "source": "XOOMAR free calendar",
+            return {"status": "stale", "risk": "unknown", "source": "Configured calendar provider",
                     "updated_at": updated.isoformat(), "age_hours": round(age_hours, 1),
                     "reason": "Free calendar is older than 36 hours; news clearance is not assumed."}
         events = _normalize_free_events(payload)
@@ -258,5 +258,5 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30,
                        "license": payload.get("license")})
         return result
     except (RuntimeError, TypeError, ValueError) as exc:
-        return {"status": "error", "risk": "unknown", "source": "XOOMAR free calendar",
+        return {"status": "error", "risk": "unknown", "source": "Configured calendar provider",
                 "reason": str(exc)}
