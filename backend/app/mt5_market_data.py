@@ -24,6 +24,7 @@ DEFAULT_SYMBOL = "XAUUSD"
 _mt5_lock = RLock()
 _mt5_module: Any = None
 _mt5_initialized = False
+_last_tick_by_symbol: dict[str, dict[str, Any]] = {}
 
 
 def _load_mt5():
@@ -315,14 +316,25 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 return {"status": "data_unavailable", "message": "MT5 returned an empty bid/ask quote."}
             time_msc = int(getattr(tick, "time_msc", 0) or 0)
             timestamp = time_msc / 1000 if time_msc > 0 else int(tick.time)
-            return {
+            tick_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+            age_ms = max(0, int((datetime.now(timezone.utc) - tick_time).total_seconds() * 1000))
+            feed_state = "stale" if age_ms > 5000 else "live"
+            result = {
                 "status": "ok", "symbol": symbol, "price": price,
                 "bid": bid, "ask": ask, "spread": round(ask - bid, 10) if bid and ask else None,
-                "time": datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat(),
+                "time": tick_time.isoformat(),
                 "time_msc": time_msc or None,
+                "tick_age_ms": age_ms,
+                "feed_status": feed_state,
+                "is_stale": feed_state == "stale",
                 "source": "MetaTrader 5 terminal",
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
             }
+            _last_tick_by_symbol[symbol] = {
+                "time": tick_time.isoformat(), "time_msc": time_msc or None,
+                "tick_age_ms": age_ms, "feed_status": feed_state,
+            }
+            return result
         except Exception as exc:
             return {"status": "error", "message": str(exc)}
 
