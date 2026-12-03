@@ -137,7 +137,7 @@ def _normalize_free_events(payload: dict[str, Any]) -> list[dict[str, Any]]:
         if not _parse_aware(scheduled):
             continue
         importance = str(event.get("importance") or "").lower()
-        impact = "high" if importance == "high" else "medium" if importance in {"med", "medium"} else "low"
+        impact = "high" if importance == "high" else "medium" if importance in {"med", "medium"} else "low" if importance == "low" else "unknown"
         title = event.get("eventName") or "USD macro release"
         normalized.append({
             "time": scheduled, "title": title, "impact": impact,
