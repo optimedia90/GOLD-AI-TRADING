@@ -294,18 +294,80 @@ function AnalysisPage() {
   <Disclaimer>All displayed values come from the local FastAPI analysis endpoints. Missing MT5 or calendar data is shown as unavailable; no sample market values are substituted.</Disclaimer>
  </div>
 }
-function BotsPage() {
+function BotsPage({timeframe='M15'}) {
  const [category,setCategory]=useState('All')
+ const [health,setHealth]=useState(null)
+ const [result,setResult]=useState(null)
+ const [audit,setAudit]=useState([])
+ const [loading,setLoading]=useState(false)
+ const [error,setError]=useState('')
+ const [symbol,setSymbol]=useState('XAUUSD')
+ const [tf,setTf]=useState(timeframe)
  const categories=['All','Technical','Structure','Levels','Validation','News','Risk','Execution']
+ const loadMeta=useCallback(async()=>{
+  try{
+   const [h,a]=await Promise.all([fetch(API_BASE_URL+'/api/v1/orchestration/health'),fetch(API_BASE_URL+'/api/v1/orchestration/audit?limit=20')])
+   if(h.ok)setHealth(await h.json())
+   if(a.ok){const data=await a.json();setAudit(data.items||[])}
+  }catch(e){setError('Orchestration API unavailable: '+(e.message||'connection error'))}
+ },[])
+ useEffect(()=>{loadMeta()},[loadMeta])
+ const run=async()=>{
+  if(loading)return
+  setLoading(true);setError('')
+  try{
+   const query=new URLSearchParams({symbol,timeframe:tf,strategy_profile:'balanced',timeout_seconds:'1.5'})
+   const response=await fetch(API_BASE_URL+'/api/v1/orchestration/run?'+query.toString())
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.message||'Orchestration run failed')
+   setResult(data);setAudit(old=>[data,...old.filter(x=>x.run_id!==data.run_id)].slice(0,20))
+  }catch(e){setError(e.message||'Unable to run orchestration')}
+  finally{setLoading(false)}
+ }
+ const bots=result?.bots||[]
+ const voteColor=v=>v==='BUY'?'green':v==='SELL'?'red':'wait'
  return <div className="workspace-page">
-  <PageHeading eyebrow="ANALYSIS MODULE REGISTRY" title="AI Analysis Modules" description="Reference list of analysis responsibilities available in the current design. These are not independently running agents." tag="REFERENCE ONLY"/>
-  <Metrics items={[[ 'Defined Modules',String(agents.length),'Architecture reference'],['Background Workers','0','No agent workers configured'],['Autonomous Execution','Disabled','No broker orders'],['Module Health','Not measured','No per-agent telemetry']]}/>
-  <Panel title="System Orchestration Status" icon={Bot}><div className="master-control-wide"><div><strong>Rule-based analysis pipeline</strong><p>Market analysis runs through the FastAPI request pipeline when a dashboard endpoint is requested. No separate autonomous agent processes are running.</p></div><div className="master-control-actions"><span className="wait">REQUEST-DRIVEN</span></div></div><p className="muted-paragraph">The module registry below documents intended responsibilities only. It does not start, stop or enable software workers.</p></Panel>
-  <section className="panel page-panel"><div className="panel-heading"><b><Bot size={15} className="gold-text"/> Analysis Module Registry</b><span className="muted">Design reference · not runtime telemetry</span></div><div className="bot-category-tabs">{categories.map(c=><button key={c} className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}</button>)}</div><div className="agent-grid">{agents.map(([name,desc,group],i)=>({name,desc,group,i})).filter(x=>category==='All'||x.group===category).map(x=><article className="agent-card rich-agent" key={x.name}><div className="agent-card-top"><span className="agent-index">{String(x.i+1).padStart(2,'0')}</span><span className="wait">REFERENCE</span></div><strong>{x.name}</strong><p>{x.desc}</p><div className="agent-detail">Role: {x.group}<br/>Runtime state: Not independently deployed<br/>Output: Used as design input for the deterministic analysis pipeline</div></article>)}</div></section>
-  <Disclaimer>These labels are architecture documentation only. They are not evidence of 12 active bots, model health scores, background processing or autonomous trading. Broker execution remains disabled.</Disclaimer>
+  <PageHeading eyebrow="PHASE 14 · MULTI-BOT INTELLIGENCE" title="Multi-Bot Orchestration" description="Independent analytical workers, weighted evidence, conflict handling and auditable signal-only decisions" tag="READ-ONLY ORCHESTRATION"/>
+  <Metrics items={[
+   ['Analytical Bots',String(health?.bots?.length??13),'Independent request workers'],
+   ['Bot Health',result?bots.filter(x=>x.status==='ok').length+'/'+bots.length:'Not run','Per-run worker status'],
+   ['Decision',result?.decision||'—','Conservative consensus'],
+   ['Broker Execution','Disabled','No order tools']
+  ]}/>
+  <Panel title="Run orchestration" icon={Bot} action={<button className="primary-button" onClick={run} disabled={loading}>{loading?'Running 13 bots…':'Run all analytical bots'} <ArrowUpRight size={14}/></button>}>
+   <div className="toolbar-row">
+    <label>Symbol <select value={symbol} onChange={e=>setSymbol(e.target.value)}><option>XAUUSD</option><option>XAGUSD</option><option>USOIL</option></select></label>
+    <label>Timeframe <select value={tf} onChange={e=>setTf(e.target.value)}>{MT5_SUPPORTED_TIMEFRAMES.map(x=><option key={x}>{x}</option>)}</select></label>
+    <span className="muted">Balanced profile · 1.5s per-worker deadline</span>
+   </div>
+   {error&&<p className="risk-warning">{error}</p>}
+   {result&&<div className="master-control-wide"><div><strong>Final decision: <span className={voteColor(result.decision)}>{result.decision}</span></strong><p>{result.warnings?.join(' · ')||'No orchestration warnings reported.'}</p><small>Run {result.run_id} · {result.audit?.total_duration_ms??'—'} ms · confidence agreement {result.confidence}%</small></div><div className="master-control-actions"><span className={result.decision==='WAIT'?'wait':'live'}>{result.decision==='WAIT'?'NO TRADE':'CONSENSUS'}</span></div></div>}
+  </Panel>
+  <Panel title="Independent bot results" icon={Brain}>
+   {!result?<p className="muted-paragraph">Run orchestration to inspect each worker's vote, evidence, warnings, execution time and health. Health registry reports configured workers, not background daemons.</p>:
+   <div className="agent-grid">{bots.map(bot=><article className="agent-card rich-agent" key={bot.bot_id}>
+    <div className="agent-card-top"><span className="agent-index">{String(bot.bot_id).toUpperCase()}</span><span className={bot.status==='ok'?'green':bot.status==='timeout'||bot.status==='error'?'red':'wait'}>{bot.status}</span></div>
+    <strong>{bot.bot_name}</strong><p>Vote: <b className={voteColor(bot.vote)}>{bot.vote}</b> · {bot.confidence}% · weight {bot.weight}</p>
+    <div className="agent-detail"><b>Evidence</b><br/>{(bot.evidence||[]).join(' · ')||'No evidence'}<br/><br/><b>Warnings</b><br/>{(bot.warnings||[]).join(' · ')||'None'}<br/><br/>Execution: {bot.duration_ms} ms</div>
+   </article>)}</div>}
+  </Panel>
+  {result&&<Panel title="Conflicting opinions & weighted aggregation" icon={SlidersHorizontal}>
+   <Metrics items={[
+    ['BUY weighted vote',Number(result.audit?.weighted_votes?.BUY||0).toFixed(2),'Weight × confidence'],
+    ['SELL weighted vote',Number(result.audit?.weighted_votes?.SELL||0).toFixed(2),'Weight × confidence'],
+    ['Directional bots',String(result.audit?.eligible_directional_bots?.length||0),'Minimum 4 required'],
+    ['Vote margin',Math.abs((result.audit?.weighted_votes?.BUY||0)-(result.audit?.weighted_votes?.SELL||0)).toFixed(2),'Minimum normalized margin 15%']
+   ]}/>
+   <p className="muted-paragraph">Decision policy: baseline WAIT cannot be upgraded; measured risk or validation veto suppresses directional output; at least four independent directional votes, 60% winner share and 15% normalized margin are required.</p>
+   <pre className="agent-detail">{JSON.stringify(result.audit,null,2)}</pre>
+  </Panel>}
+  <Panel title="Orchestration audit trail" icon={Clock3}>
+   {audit.length===0?<p className="muted-paragraph">No orchestration runs recorded yet.</p>:<div className="table-scroll"><table className="data-table"><thead><tr><th>Time (UTC)</th><th>Symbol</th><th>TF</th><th>Decision</th><th>Confidence</th><th>Run ID</th></tr></thead><tbody>{audit.map(x=><tr key={x.run_id}><td>{x.created_at}</td><td>{x.symbol}</td><td>{x.timeframe}</td><td className={voteColor(x.decision)}>{x.decision}</td><td>{x.confidence}%</td><td>{x.run_id}</td></tr>)}</tbody></table></div>}
+  </Panel>
+  <section className="panel page-panel"><div className="panel-heading"><b><Bot size={15} className="gold-text"/> Bot registry</b><span className="muted">Configured workers · not persistent daemons</span></div><div className="bot-category-tabs">{categories.map(c=><button key={c} className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}</button>)}</div><div className="agent-grid">{(health?.bots||[]).filter(x=>category==='All'||(category==='Technical'&&['trend','indicator','volatility'].includes(x.bot_id))||(category==='Structure'&&['structure','liquidity','ob_fvg'].includes(x.bot_id))||(category==='Levels'&&['entry_exit'].includes(x.bot_id))||(category==='Validation'&&['mtf','validation'].includes(x.bot_id))||(category==='News'&&x.bot_id==='news')||(category==='Risk'&&['risk','portfolio'].includes(x.bot_id))||(category==='Execution'&&x.bot_id==='entry_exit')).map((bot,i)=><article className="agent-card rich-agent" key={bot.bot_id}><div className="agent-card-top"><span className="agent-index">{String(i+1).padStart(2,'0')}</span><span className="green">REGISTERED</span></div><strong>{bot.name}</strong><p>Weight: {bot.weight} · {bot.worker} worker</p><div className="agent-detail">Independent analysis · isolated errors · deadline controlled</div></article>)}</div></section>
+  <Disclaimer>Bot outputs are deterministic analytical opinions, not independent AI models or autonomous trading agents. Weighted confidence is evidence agreement, not a win probability. Missing broker risk measurements force WAIT. All decisions are advisory; broker order execution remains disabled.</Disclaimer>
  </div>
 }
-
 function HistoryPage() {
  const [asset,setAsset]=useState('All')
  const [timeframe,setTimeframe]=useState('All')
@@ -1590,7 +1652,7 @@ export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
  if(page==='AI Analysis') return <AnalysisPage/>
  if(page==='AI Intelligence') return <IntelligencePage/>
- if(page==='AI Bots Control') return <BotsPage/>
+ if(page==='AI Bots Control') return <BotsPage timeframe={timeframe}/>
  if(page==='Signal History') return <HistoryPage/>
  if(page==='Performance') return <PerformancePage/>
  if(page==='Trade Journal') return <TradeJournalPage/>
