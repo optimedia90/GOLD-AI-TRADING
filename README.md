@@ -272,3 +272,15 @@ All account and position reads are read-only. Risk-limit status is advisory in t
 - Expectancy and average R are mean recorded Net R per closed trade. Maximum drawdown is measured on cumulative R from the journal sample's starting point, not account-currency equity.
 - A monthly heatmap is represented as monthly Net R buckets; daily/weekly/monthly tables are UTC/date-string grouped from the recorded close timestamps.
 - Manual execution records require the user to supply actual net R and net P/L; the system does not claim broker verification without a broker execution integration.
+
+## Phase 12 — Economic Calendar & News Risk
+
+- The News & Calendar workspace now uses live backend calendar data rather than demo event rows. The backend supports provider selection through `ECONOMIC_CALENDAR_PROVIDER`: `auto`, `xoomar`, `local_json`, `finance_api`, or `disabled`.
+- `auto` uses a configured local JSON calendar when `ECONOMIC_CALENDAR_JSON` is set; otherwise it uses the no-key XOOMAR free calendar adapter. `local_json` requires an events array. `finance_api` requires `FINANCE_CALENDAR_API_URL` and optionally uses server-side `FINANCE_CALENDAR_API_KEY` as Bearer and X-API-Key headers. The generic finance API adapter expects an `events` or `data` JSON array with event time, title, impact, country/currency, source, previous, forecast and actual fields.
+- Provider requests are cached for 15 minutes. Provider health, freshness, update timestamp, attribution and API-key configuration status are exposed without returning secret values. A provider error, stale feed, unsupported provider or missing timestamp yields unknown risk rather than a false all-clear.
+- Event normalization classifies FOMC/rate decisions, CPI, PCE, NFP/payrolls, unemployment, GDP, retail sales and PPI when the provider event title contains recognizable terms. Event details include UTC event time, country, currency, impact, previous, forecast, actual, agency/source URL and event category when supplied.
+- `GET /api/v1/news/calendar` accepts `window_minutes`, `pre_event_minutes` and `post_event_minutes`. It returns countdown minutes, before/after phase, high-impact event context, data freshness, provider health and USD/XAUUSD relevance context. Defaults for the pre/post windows are 30 minutes.
+- `GET /api/v1/news/provider` reports provider selection and configuration status without exposing secrets.
+- The frontend calendar shows event countdown/phase, country, currency, impact, previous, forecast, actual, source, feed freshness, provider health and a high-impact warning. Times are returned in UTC and rendered in the browser's local timezone.
+- After-event monitoring is represented by the event phase and post-event window. ATR-based volatility regime remains a separate completed-candle measure; it must not be interpreted as causal proof that an event caused a price move.
+- News risk is informational/advisory. No broker orders are submitted, modified or blocked. Missing or unknown impact is not silently downgraded to low risk.
