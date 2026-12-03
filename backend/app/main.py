@@ -13,12 +13,13 @@ from fastapi import HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, get_open_positions
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, get_open_positions, get_closed_trade_streak
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.phase7_signal_lifecycle import build_signal_lifecycle
 from app.phase8_smc import build_smc_analysis
 from app.phase10_risk import calculate_position_size, assess_risk_limits, build_exposure_diagnostics, build_risk_analytics
+from app.phase10_tracking import record_equity_snapshot, calculate_portfolio_correlation
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, database_health
 from app.strategy_context import analyze_strategy_context
 from app.advanced_strategy import analyze_advanced_strategy
@@ -614,7 +615,25 @@ async def risk_assessment(
     open_data = get_open_positions()
     positions_available = open_data.get("status") == "ok"
     positions = open_data.get("positions", []) if positions_available else []
+    # Persist periodic equity snapshots; drawdown is explicitly scoped to monitoring start.
+    equity_tracking = record_equity_snapshot(account)
+    actual_streak = get_closed_trade_streak() if consecutive_losses is None else None
+    measured_streak = consecutive_losses if consecutive_losses is not None else (
+        actual_streak.get("current_consecutive_losses") if actual_streak and actual_streak.get("status") == "ok" else None
+    )
+    measured_drawdown = drawdown_percent if drawdown_percent is not None else equity_tracking.get("drawdown_percent")
     exposure = build_exposure_diagnostics(positions, max_concurrent_trades=max_concurrent_trades)
+    # Correlation is computed only when at least two open symbols have enough aligned,
+    # completed M15 bars. Never infer correlation from instrument names.
+    correlation_symbols = sorted({str(p.get("symbol")) for p in positions if p.get("symbol")})
+    correlation_data = {}
+    if positions_available and len(correlation_symbols) >= 2:
+        for correlation_symbol in correlation_symbols:
+            candle_result = get_candles(correlation_symbol, "M15", 500)
+            if candle_result.get("status") == "ok":
+                correlation_data[correlation_symbol] = candle_result.get("candles", [])
+    correlation = calculate_portfolio_correlation(correlation_data)
+    exposure["correlation_risk"] = correlation
     if not positions_available:
         exposure.update({"status": "unavailable", "open_positions": None, "gross_lots": None,
                          "floating_pnl_plus_swap": None, "by_symbol": {},
@@ -622,7 +641,7 @@ async def risk_assessment(
     daily_loss = account.get("daily_loss_percent_estimate") if account.get("status") == "ok" else None
     limits = assess_risk_limits(
         daily_loss_percent=daily_loss, weekly_loss_percent=(weekly_loss_percent if weekly_loss_percent is not None else account.get("weekly_loss_percent_estimate") if account.get("status") == "ok" else None),
-        drawdown_percent=drawdown_percent, consecutive_losses=consecutive_losses,
+        drawdown_percent=measured_drawdown, consecutive_losses=measured_streak,
         open_positions=len(positions) if positions_available else None, risk_per_trade_percent=risk_percent,
         daily_limit_percent=daily_limit_percent, weekly_limit_percent=weekly_limit_percent,
         max_drawdown_percent=max_drawdown_percent, max_consecutive_losses=max_consecutive_losses,
@@ -656,6 +675,8 @@ async def risk_assessment(
         "symbol_specification": spec, "open_positions": open_data,
         "position_sizing": sizing, "position_sizing_error": sizing_error,
         "risk_limits": limits, "exposure": exposure, "risk_analytics": analytics, "live_quote": live_quote,
+        "equity_drawdown_tracking": equity_tracking, "actual_closed_trade_streak": actual_streak,
+        "portfolio_correlation": correlation,
         "input_measurement_notes": {
             "weekly_loss_percent": "Caller-supplied override." if weekly_loss_percent is not None else "Estimated from MT5 week-to-date deal history plus floating P/L; UTC Monday baseline.",
             "drawdown_percent": "Caller-supplied peak-to-equity drawdown." if drawdown_percent is not None else "Unknown; no persisted equity high-water mark is assumed.",
