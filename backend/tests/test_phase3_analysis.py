@@ -57,8 +57,9 @@ def test_historical_pattern_recognition_is_sample_gated():
 
 
 def test_false_signal_detection_flags_timeframe_conflict():
-    signal = {"direction": "BUY", "multi_timeframe": {"alignment": "conflict"}}
-    confluence = {"opposing_weight": 0}
+    signal = {"direction": "BUY", "multi_timeframe": {"alignment": "conflict"},
+              "strategy_context": {"news_risk": {"status": "ok", "risk": "low"}}}
+    confluence = {"opposing_weight": 0, "quality_score": 70}
     result = detect_false_signal_risk(signal, confluence, {"volatility": "normal"})
     assert result["risk_score"] == 25
     assert result["flags"][0]["code"] == "timeframe_conflict"
@@ -71,3 +72,24 @@ def test_phase3_report_always_explains_and_never_enables_execution():
     assert result["signal_explanation"]["headline"].startswith("WAIT:")
     assert result["broker_execution"]["orders_enabled"] is False
     assert result["mode"] == "shadow_only_no_signal_override"
+
+
+def test_false_signal_detection_flags_unknown_news_and_weak_confluence():
+    signal = {
+        "direction": "BUY",
+        "strategy_context": {"news_risk": {"status": "unknown", "risk": "unknown"}},
+    }
+    result = detect_false_signal_risk(
+        signal, {"opposing_weight": 0, "quality_score": 35},
+        {"volatility": "normal", "trend_state": "trending"},
+    )
+    codes = {item["code"] for item in result["flags"]}
+    assert "news_context_unknown" in codes
+    assert "weak_weighted_confluence" in codes
+
+
+def test_historical_analogues_report_directional_favorable_share():
+    result = recognize_historical_patterns(_candles(100, direction=1), direction="BUY")
+    assert result["direction"] == "BUY"
+    assert result["favorable_matches"] == result["matches"]
+    assert result["favorable_share_percent"] == 100.0
