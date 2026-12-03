@@ -423,7 +423,7 @@ function App() {
         <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' ? 'MT5 Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 ' + terminalStatus.replaceAll('_', ' ')} {terminalStatus !== 'connected' && <AlertTriangle size={14} className="red" />}</div>
         <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
         <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
-        {showProfile && <div className="notification-popover profile-popover"><strong>Demo Operator</strong><p>Gold AI workspace</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
+        {showProfile && <div className="notification-popover profile-popover"><strong>Local Workspace</strong><p>Gold AI · Signal-only mode</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
         {showNotifications && <div className="notification-popover"><strong>Notifications</strong>{savedAppSettings.notifications ? <><p>No live alerts connected yet.</p><small>Notification preference is enabled; live alert delivery is not connected.</small></> : <><p>Notifications are turned off.</p><small>Enable Signal notifications in Settings to show alert status here.</small></>}</div>}
       </header>
 
@@ -439,7 +439,7 @@ function App() {
           <div className="sidebar-bottom">
             <div className="gold-bars">▰ ▰ ▰</div>
             <span>GOLD AI <b>INTELLIGENCE</b></span>
-            <small>Signal platform preview v0.2 · Demo</small>
+            <small>Local analysis workspace · Signal-only</small>
           </div>
         </aside>
         {mobileMenu && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
