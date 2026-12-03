@@ -269,9 +269,9 @@ def run_orchestration(context: dict[str, Any], *, timeout_seconds: float = 1.5,
     weighted = {"BUY": 0.0, "SELL": 0.0}; eligible = []
     vetoes = []
     for item in results:
-        if item["status"] not in {"ok", "degraded"}: continue
         if item["bot_id"] in {"risk", "validation"} and item["status"] == "blocked":
             vetoes.extend(item["warnings"] or [f"{item['bot_name']} veto"])
+        if item["status"] not in {"ok", "degraded"}: continue
         if item["vote"] in weighted and item["confidence"] >= 50:
             contribution = item["weight"] * item["confidence"] / 100
             weighted[item["vote"]] += contribution
