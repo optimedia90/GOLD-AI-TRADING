@@ -142,18 +142,62 @@ function LiveChartPage({timeframe,setTimeframe}) {
 function AnalysisPage() {
  const [tf,setTf]=useState('M15')
  const [factor,setFactor]=useState('All Factors')
- const scores=[['Trend & Structure',86,'gold'],['Momentum',79],['Liquidity',82],['Volatility',68],['Volume Profile',74],['News Context',55,'gold'],['Multi-timeframe',88]]
+ const [payload,setPayload]=useState(null)
+ const [advanced,setAdvanced]=useState(null)
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const apiBase=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+ useEffect(()=>{
+  const controller=new AbortController()
+  let cancelled=false
+  const load=async()=>{
+   setLoading(true);setError('')
+   try{
+    const params=new URLSearchParams({symbol:'XAUUSD',timeframe:tf})
+    const [signalResponse,advancedResponse]=await Promise.all([
+     fetch(apiBase+'/api/v1/signals/latest?'+params,{signal:controller.signal,headers:{Accept:'application/json'}}),
+     fetch(apiBase+'/api/v1/strategy/advanced?'+params,{signal:controller.signal,headers:{Accept:'application/json'}}),
+    ])
+    const [signalData,advancedData]=await Promise.all([signalResponse.json(),advancedResponse.json()])
+    if(!signalResponse.ok)throw new Error(signalData.detail||signalData.message||'Signal analysis is unavailable.')
+    if(!cancelled){setPayload(signalData);setAdvanced(advancedResponse.ok?advancedData:null);setError(advancedResponse.ok?'':advancedData.detail||advancedData.message||'Advanced strategy context is unavailable.')}
+   }catch(e){if(!cancelled&&e.name!=='AbortError'){setPayload(null);setAdvanced(null);setError(e.message||'Backend unavailable.')}}
+   finally{if(!cancelled)setLoading(false)}
+  }
+  load()
+  return()=>{cancelled=true;controller.abort()}
+ },[tf,apiBase])
+ const signal=payload?.signal||{}
+ const context=signal.strategy_context||{}
+ const indicators=signal.indicators||{}
+ const structure=signal.market_structure||{}
+ const zones=signal.support_resistance_liquidity||{}
+ const mtf=signal.multi_timeframe||{}
+ const confluence=signal.confluence||{}
+ const price=value=>Number.isFinite(Number(value))?Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'
+ const activeFactors=[
+  ['Trend & Structure',structure.trend||structure.direction||'Unavailable'],
+  ['Momentum',indicators.rsi_14==null?'Unavailable':'RSI '+Number(indicators.rsi_14).toFixed(2)],
+  ['Liquidity',zones.status||'Unavailable'],
+  ['Volatility',context.volatility_regime?.label||'Unavailable'],
+  ['News Context',context.news_risk?.risk||'Unknown'],
+  ['Multi-timeframe',mtf.alignment||'Unknown'],
+  ['Weighted Confluence',confluence.direction||'Unknown'],
+ ]
+ const shown=activeFactors.filter(([name])=>factor==='All Factors'||(factor==='Technical'&&['Trend & Structure','Momentum','Volatility'].includes(name))||(factor==='Structure'&&['Trend & Structure','Liquidity','Multi-timeframe','Weighted Confluence'].includes(name))||(factor==='Risk'&&['Volatility','News Context'].includes(name)))
  return <div className="workspace-page">
-  <PageHeading eyebrow="MARKET INTELLIGENCE ENGINE" title="AI Analysis" description="Explainable technical, structure, liquidity and macro context in one analysis workspace"/>
-  <Metrics items={[[ 'Market Bias','BULLISH','Sample composite view','green'],['Trend Strength','82 / 100','Illustrative score'],['Volatility','MODERATE','ATR sample'],['Confluence','5 / 7','Demo factor checks']]}/>
-  <section className="panel page-panel"><div className="analysis-toolbar"><div className="timeframes">{['M1','M5','M15','H1','H4','D1'].map(x=><button key={x} className={tf===x?'selected':''} onClick={()=>setTf(x)}>{x}</button>)}</div><select className="dark-select" value={factor} onChange={e=>setFactor(e.target.value)}><option>All Factors</option><option>Technical</option><option>Structure</option><option>Risk</option></select><span className="muted">Analysis timeframe: {tf}</span></div></section>
-  <div className="page-two-col"><Panel title="Technical Breakdown" icon={Activity}><div className="data-row"><span>Trend direction</span><b className="green">Bullish</b></div><div className="data-row"><span>Market structure</span><b>Higher High · Higher Low</b></div><div className="data-row"><span>RSI (14)</span><b>62.35 · Bullish momentum</b></div><div className="data-row"><span>MACD</span><b className="green">Positive crossover</b></div><div className="data-row"><span>EMA 9 / 21</span><b className="green">Bullish alignment</b></div><div className="data-row"><span>ATR</span><b>8.42 · Moderate</b></div></Panel><Panel title="AI Factor Scores" icon={Brain}>{scores.filter(x=>factor==='All Factors'||(factor==='Technical'&&['Trend & Structure','Momentum','Volume Profile','Multi-timeframe'].includes(x[0]))||(factor==='Structure'&&['Trend & Structure','Liquidity','Multi-timeframe'].includes(x[0]))||(factor==='Risk'&&['Volatility','News Context'].includes(x[0]))).map(x=><Progress key={x[0]} label={x[0]} value={x[1]} color={x[2]}/>)}</Panel></div>
-  <div className="page-two-col"><Panel title="Key Price Zones" icon={Target}><div className="zone-row support"><span>Major Support</span><b>2,640.00</b><small>Sample demand zone</small></div><div className="zone-row support"><span>Intraday Support</span><b>2,644.20</b><small>Illustrative level</small></div><div className="zone-row resistance"><span>Intraday Resistance</span><b>2,655.50</b><small>Illustrative level</small></div><div className="zone-row resistance"><span>Major Resistance</span><b>2,662.00</b><small>Sample supply zone</small></div></Panel><Panel title="Multi-Timeframe Confirmation" icon={BarChart3}><DataTable headers={['Timeframe','Trend','Momentum','Bias']} rows={[['H4','Bullish','Strong','BUY'],['H1','Bullish','Positive','BUY'],['M15','Bullish','Positive','BUY'],['M5','Neutral','Mixed','WAIT'],['M1','Neutral','Weak','WAIT']]}/></Panel></div>
-  <Panel title="AI Reasoning & Validation" icon={Sparkles}><div className="reasoning-list"><div><CheckCircle2/><span><b>Trend confluence</b><small>Higher timeframes show a bullish structure in this sample.</small></span></div><div><CheckCircle2/><span><b>Momentum support</b><small>Illustrative RSI and EMA states agree with the directional bias.</small></span></div><div><AlertTriangle/><span><b>Event risk needs review</b><small>Macro calendar and live feed are not connected.</small></span></div></div></Panel>
-  <Disclaimer>All analysis values are illustrative UI data. The AI inference and live market-data services are not connected.</Disclaimer>
+  <PageHeading eyebrow="MARKET INTELLIGENCE ENGINE" title="AI Analysis" description="Live, explainable analysis from completed MetaTrader 5 candles" tag={payload?.status==='ok'?'LIVE MT5':'WAITING FOR DATA'}/>
+  <Metrics items={[[ 'Market Bias',signal.direction||'WAIT',signal.reason||'No completed-candle assessment','gold'],['Trend Strength',context.trend_strength?.adx_14??'—','ADX 14'],['Volatility',context.volatility_regime?.label||'Unknown','ATR-based regime'],['Confluence',confluence.direction||'Unknown','Weighted technical checklist']]}/>
+  <section className="panel page-panel"><div className="analysis-toolbar"><div className="timeframes">{['M1','M5','M15','H1','H4'].map(x=><button key={x} className={tf===x?'selected':''} onClick={()=>setTf(x)}>{x}</button>)}</div><select className="dark-select" value={factor} onChange={e=>setFactor(e.target.value)}><option>All Factors</option><option>Technical</option><option>Structure</option><option>Risk</option></select><span className="muted">XAUUSD · {tf} · {loading?'Refreshing…':'Completed candle'}</span></div></section>
+  {error&&<div className="risk-warning">{error}</div>}
+  {loading&&!payload?<div className="empty-state">Loading live MT5 analysis…</div>:!payload?<div className="empty-state"><AlertTriangle/><strong>Live analysis unavailable</strong><p>Start the backend and confirm the MT5 terminal and broker feed.</p></div>:<>
+   <div className="page-two-col"><Panel title="Technical Breakdown" icon={Activity}><div className="data-row"><span>Direction</span><b>{signal.direction||'WAIT'}</b></div><div className="data-row"><span>Market structure</span><b>{structure.trend||structure.direction||'—'}</b></div><div className="data-row"><span>RSI (14)</span><b>{indicators.rsi_14??'—'}</b></div><div className="data-row"><span>EMA 9 / 21</span><b>{price(indicators.ema_9)} / {price(indicators.ema_21)}</b></div><div className="data-row"><span>ATR 14</span><b>{price(indicators.atr_14)}</b></div><div className="data-row"><span>Entry / SL</span><b>{price(signal.entry)} / {price(signal.stop_loss)}</b></div></Panel><Panel title="Live Analysis Factors" icon={Brain}>{shown.map(([name,value])=><div className="data-row" key={name}><span>{name}</span><b>{String(value).replaceAll('_',' ')}</b></div>)}</Panel></div>
+   <div className="page-two-col"><Panel title="Liquidity & Price Zones" icon={Target}><div className="data-row"><span>Support / demand</span><b>{price(zones.support)}</b></div><div className="data-row"><span>Resistance / supply</span><b>{price(zones.resistance)}</b></div><div className="data-row"><span>Liquidity sweep</span><b>{zones.liquidity_sweep?.status||zones.sweep?.status||'Not detected / unavailable'}</b></div><div className="data-row"><span>Premium / Discount</span><b>{signal.premium_discount?.zone||signal.premium_discount?.position||'—'}</b></div></Panel><Panel title="Multi-Timeframe Confirmation" icon={BarChart3}>{['M5','M15','H1','H4'].map(frame=>{const item=mtf.timeframes?.[frame];return <div className="data-row" key={frame}><span>{frame}</span><b>{item?.trend||item?.bias||'Unavailable'} · {item?.ema_bias||'—'}</b></div>})}<div className="data-row"><span>Alignment</span><b>{mtf.alignment||'Unknown'}</b></div></Panel></div>
+   <Panel title="Advanced Readiness & Validation" icon={Sparkles}><div className="data-row"><span>Readiness</span><b>{advanced?.readiness?.status||advanced?.status||'Unavailable'}</b></div><div className="data-row"><span>Decision</span><b>{advanced?.readiness?.decision||'WAIT'}</b></div><div className="data-row"><span>News risk</span><b>{context.news_risk?.risk||'Unknown'} · {context.news_risk?.status||'unavailable'}</b></div><p className="muted-paragraph">{advanced?.readiness?.summary||advanced?.message||signal.reason||'No validated assessment available.'}</p><p className="muted-paragraph">Analysis is deterministic and based on broker-provided market data. No AI prediction or broker orders are enabled.</p></Panel>
+  </>}
+  <Disclaimer>All displayed values come from the local FastAPI analysis endpoints. Missing MT5 or calendar data is shown as unavailable; no sample market values are substituted.</Disclaimer>
  </div>
 }
-
 function BotsPage() {
  const [enabled,setEnabled]=useState(agents.map(()=>true))
  const [master,setMaster]=useState(false)
