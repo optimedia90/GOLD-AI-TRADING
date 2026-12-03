@@ -143,3 +143,59 @@ def test_account_snapshot_includes_utc_daily_realized_and_floating_pnl(monkeypat
     assert result["daily_pnl_timezone"] == "UTC"
     assert result["broker_execution"]["orders_enabled"] is False
     mt5_market_data._shutdown_mt5()
+
+
+
+def test_cached_mt5_session_reinitializes_after_terminal_disconnect(monkeypatch):
+    calls = {"initialize": 0, "shutdown": 0}
+    terminal = SimpleNamespace(connected=False)
+    rates = [{
+        "time": 1735689600, "open": 1, "high": 2, "low": 0,
+        "close": 1.5, "tick_volume": 10, "spread": 8, "real_volume": 0,
+    }]
+
+    def initialize():
+        calls["initialize"] += 1
+        terminal.connected = True
+        return True
+
+    fake = SimpleNamespace(
+        TIMEFRAME_M1=1,
+        initialize=initialize,
+        shutdown=lambda: calls.__setitem__("shutdown", calls["shutdown"] + 1),
+        terminal_info=lambda: terminal,
+        account_info=lambda: SimpleNamespace(server="Demo"),
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_from_pos=lambda *args: rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = fake
+    mt5_market_data._mt5_initialized = True
+
+    result = mt5_market_data.get_candles("XAUUSD", "M1", 1)
+
+    assert result["status"] == "ok"
+    assert calls["shutdown"] == 1
+    assert calls["initialize"] == 1
+
+    mt5_market_data._shutdown_mt5()
+
+
+def test_connection_status_does_not_report_disconnected_terminal_as_connected(monkeypatch):
+    fake = SimpleNamespace(
+        initialize=lambda: True,
+        terminal_info=lambda: SimpleNamespace(connected=False),
+        account_info=lambda: SimpleNamespace(server="Demo"),
+        shutdown=lambda: None,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.connection_status()
+
+    assert result["status"] == "not_connected"
+    assert result["connected"] is False
+    mt5_market_data._shutdown_mt5()
