@@ -350,7 +350,7 @@ async def news_calendar(
 @app.get("/api/v1/news/provider", tags=["news"])
 async def news_provider_status() -> dict[str, Any]:
     """Expose provider configuration status, never secret API-key values."""
-    provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "xoomar").strip().lower()
+    provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "auto").strip().lower()
     return {
         "provider": provider, "supported_providers": ["auto", "xoomar", "local_json", "finance_api", "disabled"],
         "local_json_configured": bool(os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()),
