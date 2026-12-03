@@ -755,10 +755,29 @@ function BacktestingPage() {
  const [commissionPrice,setCommissionPrice]=useState('0')
  const [walkComparison,setWalkComparison]=useState(null)
  const [walkComparisonLoading,setWalkComparisonLoading]=useState(false)
+ const [phase4Grid,setPhase4Grid]=useState(null)
+ const [phase4GridLoading,setPhase4GridLoading]=useState(false)
  const [phase41,setPhase41]=useState(null)
  const [phase41Loading,setPhase41Loading]=useState(false)
  const [swapLong,setSwapLong]=useState('0')
  const [swapShort,setSwapShort]=useState('0')
+ const runPhase4Grid=async()=>{
+  setPhase4GridLoading(true);setError('');setPhase4Grid(null)
+  try{
+   const query=new URLSearchParams({
+    symbol,timeframe,days:String(Math.max(30,Number(days)||30)),
+    spread_price:String(spread),slippage_price:String(slippage),
+    commission_price:String(commissionPrice),swap_long_price_per_lot:String(swapLong),
+    swap_short_price_per_lot:String(swapShort),lot_size:'0.01',max_open_trades:'1',
+    monte_carlo_simulations:'1000'
+   })
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/phase4?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Phase 4 parameter grid failed.')
+   setPhase4Grid(data)
+  }catch(e){setError(e.message||'Could not run Phase 4 parameter grid.')}
+  finally{setPhase4GridLoading(false)}
+ }
  const runPhase41Validation=async()=>{
   setPhase41Loading(true);setError('');setPhase41(null)
   try{
@@ -976,6 +995,24 @@ function BacktestingPage() {
     <p className="muted-paragraph">Per-fold breakdown</p>
     <DataTable headers={['Fold','Scenario','Closed','Win rate','Net R','Expectancy R','PF (R)']} rows={(walkComparison.folds||[]).flatMap(f=>(f.scenarios||[]).map(x=>['Fold '+f.fold,x.label,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—']))}/>
     <p className="muted-paragraph">Only the historical out-of-sample windows are included in combined results. Minimum 30 trades is a basic sample warning, not statistical proof. Use measured broker costs; commission is supplied in XAUUSD price-unit equivalent.</p>
+   </>}
+  </Panel>
+  <Panel title="Phase 4 · Parameter Grid & Chronological Holdout" icon={SlidersHorizontal}>
+   <div className="backtest-validation-controls">
+    <button className="gold-action" onClick={runPhase4Grid} disabled={phase4GridLoading||Number(days)<30}>{phase4GridLoading?<RefreshCw size={14} className="spin"/>:<SlidersHorizontal size={14}/>} {phase4GridLoading?'Optimizing…':'Run parameter grid & holdout'}</button>
+   </div>
+   <p className="muted-paragraph">The predeclared grid compares break-even and ATR-trailing configurations. Parameters are selected on the first 70% chronological training segment, then evaluated once on the final 30% holdout. It never changes live strategy settings.</p>
+   {phase4Grid&&<>
+    <div className="backtest-report-heading"><strong>{phase4Grid.symbol} · {phase4Grid.timeframe} · {phase4Grid.optimization?.candidate_count??0} candidates</strong><span>{phase4Grid.optimization?.split||'Holdout report'}</span></div>
+    <Metrics items={[
+     ['Training trades',phase4Grid.optimization?.training_selection?.train_closed_trades??'—','Selected candidate'],
+     ['Training expectancy',fmt(phase4Grid.optimization?.training_selection?.train_expectancy_r)+'R','Selection only'],
+     ['OOS closed trades',phase4Grid.optimization?.out_of_sample_metrics?.closed_trades??'—','Untouched holdout'],
+     ['OOS Net R',fmt(phase4Grid.optimization?.out_of_sample_metrics?.net_r)+'R','Not a forecast']
+    ]}/>
+    <DataTable headers={['Selected parameter','Value']} rows={Object.entries(phase4Grid.optimization?.selected_parameters||{}).map(([key,value])=>[key,String(value)])}/>
+    <p className="muted-paragraph">{phase4Grid.optimization?.policy||phase4Grid.optimization?.overfitting_controls?.join(' ')||'No parameter selection was possible with the available training sample.'}</p>
+    <p className="muted-paragraph">Monte Carlo: {phase4Grid.monte_carlo?.status||'unavailable'} · {phase4Grid.monte_carlo?.sample_trades??0} closed trades · {phase4Grid.monte_carlo?.simulations??0} simulations</p>
    </>}
   </Panel>
   <Panel title="Phase 4.1 · Full Validation Suite (90 / 180 / 365 days)" icon={ShieldCheck}>
