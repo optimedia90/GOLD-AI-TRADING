@@ -241,6 +241,11 @@ def run_orchestration(context: dict[str, Any], *, timeout_seconds: float = 1.5,
     symbol = str(context.get("symbol", "XAUUSD")); timeframe = str(context.get("timeframe", "M15"))
     payload = dict(context)
     payload.setdefault("signal", {})
+    signal_snapshot = _dict(payload.get("signal"))
+    # Standardize the common worker envelope from the same baseline signal snapshot.
+    for field in ("indicators", "strategy_context", "market_structure", "multi_timeframe",
+                  "support_resistance_liquidity", "order_blocks_fvg", "premium_discount"):
+        payload.setdefault(field, signal_snapshot.get(field, {}))
     input_digest = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
     executor = ThreadPoolExecutor(max_workers=len(_BOTS), thread_name_prefix="gold-bot")
     futures = {name: executor.submit(fn, payload) for name, fn in _BOTS.items()}
