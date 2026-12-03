@@ -99,7 +99,9 @@ def build_strategy_confluence(signal: dict[str, Any]) -> dict[str, Any]:
             "score_definition": "Weighted evidence agreement score; not probability, win rate, or guaranteed accuracy."}
 
 
-def recognize_historical_patterns(candles: list[dict[str, Any]], lookback: int = 5, horizon: int = 5) -> dict[str, Any]:
+def recognize_historical_patterns(
+    candles: list[dict[str, Any]], lookback: int = 5, horizon: int = 5, direction: str = "WAIT"
+) -> dict[str, Any]:
     """Find prior windows with the same candle-direction signature and report later outcomes."""
     if len(candles) < 60:
         return {"status": "insufficient_data", "matches": 0, "minimum_matches": 5,
@@ -122,9 +124,15 @@ def recognize_historical_patterns(candles: list[dict[str, Any]], lookback: int =
                             "outcome": "up" if move > 0 else "down" if move < 0 else "flat"})
     up = sum(item["outcome"] == "up" for item in matches)
     down = sum(item["outcome"] == "down" for item in matches)
+    favorable = sum(item["outcome"] == ("up" if direction == "BUY" else "down") for item in matches) if direction in {"BUY", "SELL"} else 0
+    adverse = sum(item["outcome"] == ("down" if direction == "BUY" else "up") for item in matches) if direction in {"BUY", "SELL"} else 0
     return {"status": "ok", "matches": len(matches), "up": up, "down": down,
             "flat": len(matches) - up - down,
             "up_share_percent": round(up / len(matches) * 100, 2) if matches else None,
+            "direction": direction if direction in {"BUY", "SELL"} else None,
+            "favorable_matches": favorable if direction in {"BUY", "SELL"} else None,
+            "adverse_matches": adverse if direction in {"BUY", "SELL"} else None,
+            "favorable_share_percent": round(favorable / len(matches) * 100, 2) if matches and direction in {"BUY", "SELL"} else None,
             "minimum_matches": 5,
             "sample_warning": "Insufficient analogues; no directional interpretation." if len(matches) < 5 else "Historical analogues are descriptive, not predictive.",
             "method": f"Last {lookback} candle body directions; >=80% match; outcome measured over next {horizon} candles.",
@@ -147,8 +155,17 @@ def detect_false_signal_risk(signal: dict[str, Any], confluence: dict[str, Any],
         flags.append(("high_volatility", 15, "High volatility can widen noise and invalidate tight setups."))
     if confluence.get("opposing_weight", 0) >= 20:
         flags.append(("opposing_strategy_votes", 15, "Several strategy families oppose the baseline direction."))
-    if (signal.get("strategy_context") or {}).get("news_risk", {}).get("risk") == "high":
+    news = (signal.get("strategy_context") or {}).get("news_risk") or {}
+    if news.get("risk") == "high":
         flags.append(("high_news_risk", 25, "High-impact news risk is flagged by the configured calendar."))
+    elif news.get("status") != "ok" or news.get("risk") in {"unknown", None}:
+        flags.append(("news_context_unknown", 15, "News context is unavailable, stale or incomplete; event risk cannot be cleared."))
+    if confluence.get("quality_score", 0) < 50:
+        flags.append(("weak_weighted_confluence", 15, "Fewer than half of weighted strategy points support the baseline direction."))
+    if regime.get("trend_state") in {"ranging", "transitioning"} and direction in {"BUY", "SELL"}:
+        flags.append(("non_trending_regime", 10, "Current market regime is ranging or transitioning; directional follow-through may be less reliable."))
+    if (signal.get("market_structure") or {}).get("trend") == "ranging":
+        flags.append(("ranging_market_structure", 10, "Swing structure is classified as ranging rather than directional."))
     score = min(100, sum(item[1] for item in flags))
     return {"status": "ok", "risk_score": score,
             "risk_label": "high" if score >= 60 else "elevated" if score >= 30 else "low",
@@ -161,7 +178,7 @@ def build_phase3_analysis(signal: dict[str, Any], candles: list[dict[str, Any]],
     regime = classify_market_regime(candles, signal.get("strategy_context"))
     confluence = build_strategy_confluence(signal)
     false_risk = detect_false_signal_risk(signal, confluence, regime)
-    patterns = recognize_historical_patterns(candles)
+    patterns = recognize_historical_patterns(candles, direction=signal.get("direction", "WAIT"))
     direction = signal.get("direction", "WAIT")
     supporting = [item["strategy"] for item in confluence["strategy_votes"] if item["vote"] == direction and direction != "WAIT"]
     opposing = [item["strategy"] for item in confluence["strategy_votes"] if item["vote"] in {"BUY", "SELL"} and item["vote"] != direction]
