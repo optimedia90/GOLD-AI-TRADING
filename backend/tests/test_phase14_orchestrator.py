@@ -39,7 +39,7 @@ def test_phase14_registry_contains_all_13_independent_analytical_bots():
 def test_phase14_directional_decision_needs_weighted_consensus_and_risk_clearance(monkeypatch, tmp_path):
     monkeypatch.setattr(orch, "_audit_path", lambda: tmp_path / "audit.db")
     result = orch.run_orchestration(context(), timeout_seconds=1.0)
-    assert result["decision"] == "BUY"
+    assert result["decision"] == "BUY", {"bots": [(x["bot_id"], x["status"], x["vote"], x["warnings"]) for x in result["bots"]], "audit": result["audit"], "warnings": result["warnings"]}
     assert result["audit"]["baseline_direction"] == "BUY"
     assert len(result["bots"]) == 13
     assert result["broker_execution"]["orders_enabled"] is False
