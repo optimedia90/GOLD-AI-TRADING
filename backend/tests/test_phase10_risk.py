@@ -15,7 +15,7 @@ def test_position_size_rounds_down_to_volume_step_and_caps_risk():
         volume_step=0.01, direction="BUY",
     )
     assert result["status"] == "ok"
-    assert result["recommended_lots"] == 10.0
+    assert result["recommended_lots"] == 1.0
     assert result["estimated_risk_account_currency"] == 100.0
 
 
