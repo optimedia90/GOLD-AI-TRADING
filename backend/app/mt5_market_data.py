@@ -393,8 +393,10 @@ def get_tick(symbol: str) -> dict[str, Any]:
             time_msc = int(getattr(tick, "time_msc", 0) or 0)
             timestamp = time_msc / 1000 if time_msc > 0 else int(tick.time)
             tick_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
-            age_ms = max(0, int((datetime.now(timezone.utc) - tick_time).total_seconds() * 1000))
-            feed_state = "stale" if age_ms > 5000 else "live"
+            raw_age_ms = int((datetime.now(timezone.utc) - tick_time).total_seconds() * 1000)
+            age_ms = max(0, raw_age_ms)
+            timestamp_suspect = raw_age_ms < -5000
+            feed_state = "stale" if age_ms > 5000 or timestamp_suspect else "live"
             result = {
                 "status": "ok", "symbol": symbol, "price": price,
                 "bid": bid, "ask": ask, "spread": round(ask - bid, 10) if bid and ask else None,
@@ -403,6 +405,7 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 "tick_age_ms": age_ms,
                 "feed_status": feed_state,
                 "is_stale": feed_state == "stale",
+                "timestamp_suspect": timestamp_suspect,
                 "source": "MetaTrader 5 terminal",
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
             }
