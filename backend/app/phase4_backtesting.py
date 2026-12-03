@@ -99,7 +99,7 @@ def _simulate(
                 swap = swap_rate * lot_size * rollovers
                 trade["swap_cost_price"] = round(swap, 6)
                 trade["commission_cost_price"] = round(commission_price, 6)
-                trade["net_pnl_price"] = round(trade["realized"] - commission_price - swap, 6)
+                trade["net_pnl_price"] = round(trade["realized"] - trade["exit_cost_price"] - commission_price - swap, 6)
                 trade["r_multiple"] = round(trade["net_pnl_price"] / trade["initial_risk"], 6)
                 trade["remaining_fraction"] = round(trade["remaining"], 4)
                 trades.append(trade)
