@@ -749,7 +749,10 @@ function SettingsPage() {
    else setApiMetrics(null)
    setStatusError('')
   } catch(error) {
-   if(error.name!=='AbortError') setStatusError(error.message||'Could not connect to the backend API.')
+   if(error.name!=='AbortError') {
+    setSystemStatus(null);setReadiness(null);setApiMetrics(null)
+    setStatusError(error.message||'Could not connect to the backend API.')
+   }
   } finally {
    if(!signal?.aborted) setStatusLoading(false)
   }
