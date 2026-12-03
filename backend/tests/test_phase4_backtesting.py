@@ -87,4 +87,5 @@ def test_phase4_charges_exit_cost_on_closed_fractions(monkeypatch):
     closed = [trade for trade in result["trades"] if trade["outcome"] in {"win", "loss"}]
     assert len(closed) == 1
     assert closed[0]["closed_fraction"] == pytest.approx(1.0)
-    assert closed[0]["net_pnl_price"] == pytest.approx(closed[0]["realized"] - 0.15)
+    assert closed[0]["exit_cost_price"] == pytest.approx(0.15)
+    assert closed[0]["net_pnl_price"] == pytest.approx(closed[0]["realized"])
