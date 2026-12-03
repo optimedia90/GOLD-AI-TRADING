@@ -135,30 +135,38 @@ def _zones(
 
 
 def _kill_zone(session_context: dict[str, Any]) -> dict[str, Any]:
+    """Classify approximate ICT kill-zone windows using DST-aware New York local time."""
     session = session_context.get("session", "unknown")
     active = session_context.get("active_sessions", [])
-    hour = session_context.get("utc_hour")
+    local_time = session_context.get("new_york_local_time")
     windows = {
-        "Asia": "00:00-03:00 UTC (approximate)",
-        "London": "07:00-10:00 UTC (approximate)",
-        "New York": "12:00-15:00 UTC (approximate)",
+        "Asia": "20:00-00:00 New York time",
+        "London": "02:00-05:00 New York time",
+        "New York AM": "07:00-10:00 New York time",
+        "New York PM": "13:00-15:00 New York time",
     }
     labels = []
-    if isinstance(hour, int):
-        if 0 <= hour < 3:
+    try:
+        hour, minute = (int(part) for part in str(local_time).split(":"))
+        minute_of_day = hour * 60 + minute
+        if minute_of_day >= 20 * 60 or minute_of_day < 0:
             labels.append("Asia")
-        if 7 <= hour < 10:
+        if 2 * 60 <= minute_of_day < 5 * 60:
             labels.append("London")
-        if 12 <= hour < 15:
-            labels.append("New York")
+        if 7 * 60 <= minute_of_day < 10 * 60:
+            labels.append("New York AM")
+        if 13 * 60 <= minute_of_day < 15 * 60:
+            labels.append("New York PM")
+    except (TypeError, ValueError):
+        pass
     return {
         "status": session_context.get("status", "unavailable"),
         "active_sessions": active,
         "primary_session": session,
         "kill_zone_candidates": labels,
-        "reference_windows_utc": windows,
-        "utc_hour": hour,
-        "note": "Approximate UTC reference windows, not exact exchange-defined kill zones. DST shifts local session relationships; session presence is context, not a trade trigger.",
+        "reference_windows_new_york": windows,
+        "new_york_local_time": local_time,
+        "note": "Approximate ICT-style windows in New York local time; the source clock is DST-aware. These windows are context, not a trade trigger.",
     }
 
 
