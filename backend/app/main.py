@@ -200,7 +200,7 @@ async def system_metrics() -> dict[str, Any]:
 @app.get("/api/v1/phase15/stability", tags=["phase15"])
 async def phase15_stability() -> dict[str, Any]:
     """SQLite integrity, persisted shadow recovery and duplicate-candle guard status."""
-    return stability_report()
+    return {**stability_report(), "market_data_connection": connection_status()}
 
 
 @app.get("/api/v1/phase15/shadow", tags=["phase15"])
