@@ -29,6 +29,7 @@ from app.intelligence import build_intelligence_report
 from app.phase3_analysis import build_phase3_analysis
 from app.assistant import answer_market_question
 from app.phase13_ai import answer_with_optional_llm, provider_status as ai_provider_status, monthly_usage as ai_monthly_usage
+from app.phase14_orchestrator import run_orchestration, orchestration_health, list_orchestration_audit
 from app.news_calendar import assess_news_risk
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -1436,6 +1437,71 @@ async def root() -> JSONResponse:
             "api_docs": "/docs",
         }
     )
+
+
+@app.get("/api/v1/orchestration/health", tags=["orchestration"])
+async def phase14_orchestration_health() -> dict[str, Any]:
+    """Return the configured analytical bot roster and orchestration safeguards."""
+    return orchestration_health()
+
+
+@app.get("/api/v1/orchestration/audit", tags=["orchestration"])
+async def phase14_orchestration_audit(
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Return recent append-only multi-bot decision audit records."""
+    items = list_orchestration_audit(limit)
+    return {"status": "ok", "items": items, "count": len(items),
+            "broker_execution": {"enabled": False, "orders_enabled": False}}
+
+
+@app.get("/api/v1/orchestration/run", tags=["orchestration"])
+async def phase14_run_orchestration(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    strategy_profile: str = Query(default="balanced", pattern=r"^(conservative|balanced|aggressive)$"),
+    timeout_seconds: float = Query(default=1.5, ge=0.1, le=10.0),
+) -> dict[str, Any]:
+    """Run independent analytical bots over one completed-candle signal snapshot."""
+    normalized = timeframe.upper()
+    if normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}")
+    live = await latest_signal(symbol, normalized, strategy_profile)
+    if live.get("status") != "ok":
+        return {"status": "unavailable", "message": live.get("message", "Market data unavailable."),
+                "symbol": symbol, "timeframe": normalized, "decision": "WAIT",
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
+    signal = live.get("signal") or {}
+    market_data = get_candles(symbol, normalized, 500)
+    candles = market_data.get("candles", [])[:-1] if market_data.get("status") == "ok" else []
+    history = list_history(symbol=symbol, timeframe=normalized, limit=500)
+    phase3 = build_phase3_analysis(signal, candles, history) if len(candles) >= 60 else {
+        "status": "insufficient_data", "false_signal_detection": {},
+        "strategy_confluence": {}, "message": "At least 60 completed candles are required for full validation."
+    }
+    positions_result = get_open_positions()
+    positions = positions_result.get("positions") if positions_result.get("status") == "ok" else None
+    portfolio_context = {
+        "positions": positions,
+        "gross_lots": round(sum(float(item.get("volume", 0) or 0) for item in positions), 4) if positions is not None else None,
+        "warnings": [] if positions is not None else ["MT5 open-position snapshot unavailable"],
+    }
+    risk_context = risk_monitor_stats()
+    session_context = (signal.get("strategy_context") or {}).get("session_context", {})
+    context = {
+        "symbol": symbol, "timeframe": normalized, "strategy_profile": strategy_profile,
+        "signal": signal, "candles": candles, "phase3": phase3,
+        "confluence": phase3.get("strategy_confluence", {}),
+        "risk_context": risk_context, "portfolio_context": portfolio_context,
+        "session_context": session_context,
+        "market_data_source": market_data.get("source", "MetaTrader 5 terminal"),
+        "snapshot_time": datetime.now(timezone.utc).isoformat(),
+    }
+    result = run_orchestration(context, timeout_seconds=timeout_seconds)
+    return {**result, "symbol": symbol, "timeframe": normalized,
+            "baseline_signal": signal, "phase3": phase3,
+            "portfolio_source_status": positions_result.get("status"),
+            "market_data_source": market_data.get("source", "MetaTrader 5 terminal")}
 
 
 @app.get("/api/v1/analysis/phase3", tags=["intelligence"])
