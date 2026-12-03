@@ -105,6 +105,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
     }
     setFeedStatus(data.candle_feed_status==='stale'?'stale':'live')
     setFeedMessage((data.candle_feed_status==='stale'?'Latest MT5 candle is stale · ':'Live forming candles from ')+(data.source||'MetaTrader 5 terminal'))
+    setHistoryMessage((data.gap_count||0)+' detected time gaps · '+(data.duplicate_count_removed||0)+' duplicate candles removed (market closures may explain gaps).')
     setLastUpdated(new Date().toLocaleTimeString())
    }catch(error){
     if(error.name!=='AbortError'&&initialLoad){
