@@ -405,3 +405,72 @@ def test_database_restore_rejects_invalid_backup_without_changing_live_database(
     history = store.list_history()
     assert len(history) == 1
     assert history[0]["direction"] == "BUY"
+
+
+def test_multi_target_history_tracks_partial_targets_until_final_target(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "multi-target.db"))
+    store.init_db()
+    signal = _signal()
+    signal["take_profits"] = [
+        {"level": "TP1", "price": 101.0},
+        {"level": "TP2", "price": 102.0},
+        {"level": "TP3", "price": 103.0},
+    ]
+    store.record_signal("XAUUSD", "M15", signal)
+
+    first = store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 101.2, "low": 99.5, "close": 100.8},
+    ])
+    row = store.list_history("XAUUSD", "M15")[0]
+    assert first == 0
+    assert row["outcome"] == "pending"
+    assert [item["target"] for item in row["touch_sequence"]] == ["TP1"]
+
+    second = store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:30:00+00:00", "high": 103.2, "low": 100.5, "close": 102.8},
+    ])
+    row = store.list_history("XAUUSD", "M15")[0]
+    assert second == 1
+    assert row["outcome"] == "win"
+    assert [item["target"] for item in row["touch_sequence"]] == ["TP1", "TP2", "TP3"]
+    assert row["outcome_detail"]["resolution_rule"] == "final_configured_target_reached"
+
+
+def test_multi_target_same_candle_stop_is_conservatively_ambiguous(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "multi-target-ambiguous.db"))
+    store.init_db()
+    signal = _signal()
+    signal["take_profits"] = [
+        {"level": "TP1", "price": 101.0},
+        {"level": "TP2", "price": 102.0},
+    ]
+    store.record_signal("XAUUSD", "M15", signal)
+    store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 103.0, "low": 97.0, "close": 100.0},
+    ])
+    row = store.list_history("XAUUSD", "M15")[0]
+    assert row["outcome"] == "loss"
+    assert row["outcome_detail"]["ambiguous_same_candle_targets"] == ["TP1", "TP2"]
+
+
+def test_signal_lifecycle_expiry_is_persisted_and_resolved(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "expiry.db"))
+    store.init_db()
+    signal = _signal()
+    signal["phase7"] = {
+        "lifecycle": {
+            "status": "active",
+            "expires_at": "2026-12-01T10:30:00+00:00",
+            "invalidation": {"type": "completed_candle_close_beyond_stop", "price": 98.0},
+        }
+    }
+    store.record_signal("XAUUSD", "M15", signal)
+    store.resolve_outcomes("XAUUSD", "M15", [
+        {"time": "2026-12-01T10:15:00+00:00", "high": 100.5, "low": 99.0, "close": 100.0},
+        {"time": "2026-12-01T10:30:00+00:00", "high": 100.5, "low": 99.0, "close": 100.0},
+    ])
+    row = store.list_history("XAUUSD", "M15")[0]
+    assert row["outcome"] == "no_trade"
+    assert row["lifecycle_status"] == "expired"
+    assert row["outcome_detail"]["resolution_rule"] == "expired_before_final_target"
