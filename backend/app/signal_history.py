@@ -467,9 +467,17 @@ def init_shadow_db() -> None:
                 resolved_candle_time TEXT,
                 reason TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                take_profits_json TEXT NOT NULL DEFAULT '[]',
+                touch_sequence_json TEXT NOT NULL DEFAULT '[]',
                 UNIQUE(symbol,timeframe,candle_time)
             )
         """)
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(shadow_signal_history)")}
+        for column in ("take_profits_json", "touch_sequence_json"):
+            if column not in columns:
+                connection.execute(
+                    f"ALTER TABLE shadow_signal_history ADD COLUMN {column} TEXT NOT NULL DEFAULT '[]'"
+                )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_shadow_history_time "
             "ON shadow_signal_history(symbol,timeframe,candle_time)"
@@ -509,8 +517,8 @@ def record_shadow_assessment(symbol: str, timeframe: str, signal: dict[str, Any]
             INSERT INTO shadow_signal_history (
                 symbol,timeframe,candle_time,baseline_direction,candidate_direction,
                 candidate_eligible,session_utc,entry,stop_loss,take_profit_1,
-                outcome,reason
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                outcome,reason,take_profits_json,touch_sequence_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(symbol,timeframe,candle_time) DO NOTHING
         """, (
             symbol,timeframe,candle_time,baseline_direction,
@@ -518,6 +526,10 @@ def record_shadow_assessment(symbol: str, timeframe: str, signal: dict[str, Any]
             signal.get("entry") if valid_setup else None,
             signal.get("stop_loss") if valid_setup else None,
             tp1 if valid_setup else None,outcome,reason,
+            json.dumps([{"level": item.get("level", f"TP{index + 1}"), "price": item.get("price")}
+                        for index, item in enumerate(take_profits)
+                        if isinstance(item, dict) and item.get("price") is not None] if valid_setup else []),
+            "[]",
         ))
         row = connection.execute(
             "SELECT id FROM shadow_signal_history WHERE symbol=? AND timeframe=? AND candle_time=?",
@@ -527,31 +539,87 @@ def record_shadow_assessment(symbol: str, timeframe: str, signal: dict[str, Any]
 
 
 def resolve_shadow_outcomes(symbol: str, timeframe: str, completed_candles: list[dict[str, Any]]) -> int:
-    """Resolve eligible shadow setups against later completed candles, SL-first."""
+    """Track ordered TP1/TP2/TP3 touches and resolve only at SL or final target.
+
+    If SL and any target occur in one OHLC candle, intrabar order is unknowable;
+    record the ambiguity and conservatively resolve SL first.
+    """
     resolved = 0
     with _database() as connection:
         rows = connection.execute("""
             SELECT * FROM shadow_signal_history
             WHERE symbol=? AND timeframe=? AND outcome='pending'
             ORDER BY candle_time ASC
-        """,(symbol,timeframe)).fetchall()
+        """, (symbol, timeframe)).fetchall()
         for row in rows:
-            sl,tp = row["stop_loss"],row["take_profit_1"]
+            sl = float(row["stop_loss"])
+            targets = json.loads(row["take_profits_json"] or "[]")
+            if not targets and row["take_profit_1"] is not None:
+                targets = [{"level": "TP1", "price": float(row["take_profit_1"])}]
+            sequence = json.loads(row["touch_sequence_json"] or "[]")
+            touched = {item.get("level") for item in sequence if item.get("event") == "target_touch"}
             for candle in completed_candles:
-                if candle.get("time","") <= row["candle_time"]:
+                candle_time = candle.get("time", "")
+                if candle_time <= row["candle_time"]:
                     continue
-                high,low=float(candle["high"]),float(candle["low"])
-                hit_sl,hit_tp=high>=sl,low<=tp
-                if not hit_sl and not hit_tp:
-                    continue
-                outcome,exit_price=("loss",float(sl)) if hit_sl else ("win",float(tp))
-                pnl=float(row["entry"])-exit_price
-                connection.execute("""
-                    UPDATE shadow_signal_history SET outcome=?,exit_price=?,pnl_points=?,resolved_candle_time=?
-                    WHERE id=? AND outcome='pending'
-                """,(outcome,exit_price,round(pnl,5),candle["time"],row["id"]))
-                resolved+=1
-                break
+                high, low = float(candle["high"]), float(candle["low"])
+                hit_sl = high >= sl
+                newly_hit = []
+                for target in targets:
+                    level = str(target.get("level", "TP"))
+                    price = float(target["price"])
+                    if level in touched:
+                        continue
+                    if low <= price:
+                        newly_hit.append((level, price))
+                if hit_sl:
+                    sequence.append({
+                        "event": "stop_loss_touch", "price": sl,
+                        "candle_time": candle_time,
+                        "ambiguous_same_candle_targets": [level for level, _ in newly_hit],
+                        "resolution_rule": "stop_first_when_intrabar_order_is_unknown",
+                    })
+                    entry = float(row["entry"])
+                    pnl = entry - sl
+                    connection.execute("""
+                        UPDATE shadow_signal_history
+                        SET outcome='loss',exit_price=?,pnl_points=?,resolved_candle_time=?,
+                            touch_sequence_json=?
+                        WHERE id=? AND outcome='pending'
+                    """, (sl, round(pnl, 5), candle_time,
+                          json.dumps(sequence, separators=(",", ":")), row["id"]))
+                    resolved += 1
+                    break
+                if newly_hit:
+                    for level, price in newly_hit:
+                        sequence.append({
+                            "event": "target_touch", "level": level,
+                            "price": price, "candle_time": candle_time,
+                            "sequence_note": "OHLC proves level was touched; intrabar order between targets is unknown",
+                        })
+                        touched.add(level)
+                    last_target = newly_hit[-1]
+                    is_final_target = bool(targets) and all(
+                        str(item.get("level", "TP")) in touched for item in targets
+                    )
+                    if is_final_target:
+                        entry = float(row["entry"])
+                        pnl = entry - last_target[1]
+                        connection.execute("""
+                            UPDATE shadow_signal_history
+                            SET outcome='win',exit_price=?,pnl_points=?,resolved_candle_time=?,
+                                touch_sequence_json=?
+                            WHERE id=? AND outcome='pending'
+                        """, (last_target[1], round(pnl, 5), candle_time,
+                              json.dumps(sequence, separators=(",", ":")), row["id"]))
+                        resolved += 1
+                        break
+            else:
+                if sequence != json.loads(row["touch_sequence_json"] or "[]"):
+                    connection.execute("""
+                        UPDATE shadow_signal_history SET touch_sequence_json=?
+                        WHERE id=? AND outcome='pending'
+                    """, (json.dumps(sequence, separators=(",", ":")), row["id"]))
     return resolved
 
 
