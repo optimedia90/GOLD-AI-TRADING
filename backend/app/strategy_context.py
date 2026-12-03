@@ -71,7 +71,11 @@ def _utc_session(candle_time: str | None) -> dict[str, Any]:
     else:
         session = "Rollover"
     return {"status": "ok", "session": session, "active_sessions": active,
-            "utc_hour": utc.hour, "overlap": "London-New York" if "London" in active and "New York" in active else None,
+            "utc_hour": utc.hour,
+            "new_york_local_time": new_york.strftime("%H:%M"),
+            "london_local_time": london.strftime("%H:%M"),
+            "tokyo_local_time": tokyo.strftime("%H:%M"),
+            "overlap": "London-New York" if "London" in active and "New York" in active else None,
             "timezone": "IANA local zones; daylight-saving aware"}
 
 
