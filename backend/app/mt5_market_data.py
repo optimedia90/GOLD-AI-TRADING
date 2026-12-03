@@ -469,21 +469,36 @@ def get_account_snapshot() -> dict[str, Any]:
             daily_realized_pnl = None
             daily_deals_count = None
             daily_pnl_error = None
+            weekly_realized_pnl = None
+            weekly_deals_count = None
+            weekly_pnl_error = None
+            week_start_utc = (now_utc - __import__("datetime").timedelta(days=now_utc.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+            def _deal_net(deals: Any) -> float:
+                return sum(
+                    float(getattr(deal, "profit", 0.0) or 0.0)
+                    + float(getattr(deal, "commission", 0.0) or 0.0)
+                    + float(getattr(deal, "swap", 0.0) or 0.0)
+                    + float(getattr(deal, "fee", 0.0) or 0.0)
+                    for deal in deals
+                )
             try:
                 deals = mt5.history_deals_get(day_start_utc, now_utc)
                 if deals is not None:
                     daily_deals_count = len(deals)
-                    daily_realized_pnl = round(sum(
-                        float(getattr(deal, "profit", 0.0) or 0.0)
-                        + float(getattr(deal, "commission", 0.0) or 0.0)
-                        + float(getattr(deal, "swap", 0.0) or 0.0)
-                        + float(getattr(deal, "fee", 0.0) or 0.0)
-                        for deal in deals
-                    ), 2)
+                    daily_realized_pnl = round(_deal_net(deals), 2)
                 else:
                     daily_pnl_error = str(mt5.last_error())
             except Exception as history_exc:
                 daily_pnl_error = str(history_exc)
+            try:
+                week_deals = mt5.history_deals_get(week_start_utc, now_utc)
+                if week_deals is not None:
+                    weekly_deals_count = len(week_deals)
+                    weekly_realized_pnl = round(_deal_net(week_deals), 2)
+                else:
+                    weekly_pnl_error = str(mt5.last_error())
+            except Exception as history_exc:
+                weekly_pnl_error = str(history_exc)
             day_start_balance = (
                 round(balance - daily_realized_pnl, 2)
                 if balance is not None and daily_realized_pnl is not None else None
@@ -495,6 +510,18 @@ def get_account_snapshot() -> dict[str, Any]:
             daily_loss_percent = (
                 round(max(0.0, -daily_total_pnl) / day_start_balance * 100, 4)
                 if daily_total_pnl is not None and day_start_balance is not None and day_start_balance > 0 else None
+            )
+            week_start_balance = (
+                round(balance - weekly_realized_pnl, 2)
+                if balance is not None and weekly_realized_pnl is not None else None
+            )
+            weekly_total_pnl = (
+                round(weekly_realized_pnl + floating_profit, 2)
+                if weekly_realized_pnl is not None and floating_profit is not None else None
+            )
+            weekly_loss_percent = (
+                round(max(0.0, -weekly_total_pnl) / week_start_balance * 100, 4)
+                if weekly_total_pnl is not None and week_start_balance is not None and week_start_balance > 0 else None
             )
             return {
                 "status": "ok",
@@ -510,6 +537,13 @@ def get_account_snapshot() -> dict[str, Any]:
                 "day_start_balance_estimate": day_start_balance,
                 "daily_loss_percent_estimate": daily_loss_percent,
                 "daily_pnl_error": daily_pnl_error,
+                "weekly_realized_pnl": weekly_realized_pnl,
+                "weekly_deals_count": weekly_deals_count,
+                "weekly_total_pnl": weekly_total_pnl,
+                "week_start_balance_estimate": week_start_balance,
+                "weekly_loss_percent_estimate": weekly_loss_percent,
+                "weekly_pnl_error": weekly_pnl_error,
+                "weekly_pnl_timezone": "UTC",
                 "daily_pnl_timezone": "UTC",
                 "margin_used": margin,
                 "free_margin": margin_free,
