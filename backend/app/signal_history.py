@@ -82,6 +82,13 @@ def init_db() -> None:
             "setup_quality": "INTEGER",
             "entry_review": "TEXT NOT NULL DEFAULT ''",
             "exit_review": "TEXT NOT NULL DEFAULT ''",
+            "take_profits_json": "TEXT NOT NULL DEFAULT '[]'",
+            "touch_sequence_json": "TEXT NOT NULL DEFAULT '[]'",
+            "lifecycle_status": "TEXT NOT NULL DEFAULT 'unknown'",
+            "expires_at": "TEXT",
+            "invalidation_json": "TEXT NOT NULL DEFAULT '{}'",
+            "lifecycle_updated_at": "TEXT",
+            "outcome_detail": "TEXT NOT NULL DEFAULT '{}'",
         }.items():
             if column not in existing_columns:
                 connection.execute(
@@ -218,6 +225,7 @@ def restore_database(backup_source: str) -> dict[str, Any]:
 
 
 def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | None:
+    """Persist one completed-candle assessment and its complete Phase 7 lifecycle metadata."""
     candle_time = signal.get("candle_time")
     if not candle_time:
         return None
@@ -227,6 +235,9 @@ def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | 
         direction = "WAIT"
     take_profits = signal.get("take_profits") or []
     tp1 = take_profits[0].get("price") if take_profits else None
+    phase7 = signal.get("phase7") or {}
+    lifecycle = phase7.get("lifecycle") or {}
+    invalidation = lifecycle.get("invalidation") or {}
     is_trade_setup = direction in {"BUY", "SELL"} and signal.get("entry") is not None and signal.get("stop_loss") is not None and tp1 is not None
     outcome = "pending" if is_trade_setup else "no_trade"
 
@@ -235,8 +246,10 @@ def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | 
             INSERT INTO signal_history (
                 symbol, timeframe, candle_time, direction, signal_status,
                 entry, stop_loss, take_profit_1, confidence, indicators_json,
-                reason, method, outcome
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                reason, method, outcome, take_profits_json, touch_sequence_json,
+                lifecycle_status, expires_at, invalidation_json, lifecycle_updated_at,
+                outcome_detail
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, '{}')
             ON CONFLICT(symbol, timeframe, candle_time) DO NOTHING
         """, (
             symbol, timeframe, candle_time, direction, signal.get("status", "unknown"),
@@ -244,6 +257,10 @@ def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | 
             int(signal.get("confidence") or 0),
             json.dumps(signal.get("indicators") or {}, separators=(",", ":")),
             signal.get("reason", ""), signal.get("method", ""), outcome,
+            json.dumps(take_profits, separators=(",", ":")),
+            lifecycle.get("status", "unknown"), lifecycle.get("expires_at"),
+            json.dumps(invalidation, separators=(",", ":")),
+            datetime.now(timezone.utc).isoformat(),
         ))
         row = connection.execute(
             "SELECT id FROM signal_history WHERE symbol=? AND timeframe=? AND candle_time=?",
@@ -253,10 +270,14 @@ def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | 
 
 
 def resolve_outcomes(symbol: str, timeframe: str, completed_candles: list[dict[str, Any]]) -> int:
-    """Resolve open setups against later completed candles; if SL and TP1 both touch,
-    conservatively count the stop loss first because intrabar order is unknown.
+    """Track target touch order, expiry and close-based invalidation using later closed candles.
+
+    If SL and one or more targets occur in the same OHLC candle, SL wins because
+    intrabar ordering cannot be inferred from OHLC data. A signal is a win only
+    after its furthest configured target is reached; earlier targets remain partial.
     """
     resolved = 0
+    now = datetime.now(timezone.utc).isoformat()
     with _database() as connection:
         rows = connection.execute("""
             SELECT * FROM signal_history
@@ -267,29 +288,93 @@ def resolve_outcomes(symbol: str, timeframe: str, completed_candles: list[dict[s
         for row in rows:
             direction = row["direction"]
             sl = row["stop_loss"]
-            tp = row["take_profit_1"]
-            if sl is None or tp is None:
+            entry = row["entry"]
+            try:
+                targets = json.loads(row["take_profits_json"] or "[]")
+            except (TypeError, json.JSONDecodeError):
+                targets = []
+            targets = [item for item in targets if isinstance(item, dict) and item.get("price") is not None]
+            if sl is None or entry is None or not targets:
                 continue
+            sequence = json.loads(row["touch_sequence_json"] or "[]")
+            touched = {item.get("target") for item in sequence}
             later = [c for c in completed_candles if c.get("time", "") > row["candle_time"]]
+            expiry = row["expires_at"]
+            final_outcome = None
+            exit_price = None
+            resolved_time = None
+            detail: dict[str, Any] = {}
+
             for candle in later:
-                high, low = float(candle["high"]), float(candle["low"])
-                hit_sl = low <= sl if direction == "BUY" else high >= sl
-                hit_tp = high >= tp if direction == "BUY" else low <= tp
-                if not hit_sl and not hit_tp:
-                    continue
-                if hit_sl:  # conservative tie-break if both levels occur in one OHLC candle
-                    outcome, exit_price = "loss", float(sl)
-                else:
-                    outcome, exit_price = "win", float(tp)
-                entry = float(row["entry"])
-                pnl_points = exit_price - entry if direction == "BUY" else entry - exit_price
+                high, low, close = float(candle["high"]), float(candle["low"]), float(candle["close"])
+                hit_sl = low <= float(sl) if direction == "BUY" else high >= float(sl)
+                touched_now = []
+                for index, target in enumerate(targets, start=1):
+                    label = str(target.get("level") or f"TP{index}")
+                    price = float(target["price"])
+                    hit = high >= price if direction == "BUY" else low <= price
+                    if hit and label not in touched:
+                        touched_now.append((index, label, price))
+                if hit_sl:
+                    final_outcome, exit_price, resolved_time = "loss", float(sl), candle["time"]
+                    detail = {
+                        "resolution_rule": "stop_first_when_same_candle_is_ambiguous",
+                        "ambiguous_same_candle_targets": [label for _, label, _ in touched_now],
+                        "targets_touched_before_stop": sorted(touched),
+                    }
+                    break
+                for index, label, price in touched_now:
+                    sequence.append({"target": label, "price": price, "candle_time": candle["time"], "sequence": len(sequence) + 1})
+                    touched.add(label)
+                # The final configured target closes the shadow outcome.
+                final_label = str(targets[-1].get("level") or f"TP{len(targets)}")
+                if final_label in touched:
+                    final_outcome, exit_price, resolved_time = "win", float(targets[-1]["price"]), candle["time"]
+                    detail = {"resolution_rule": "final_configured_target_reached", "targets_touched": sorted(touched)}
+                    break
+                if expiry and candle["time"] >= expiry:
+                    final_outcome, exit_price, resolved_time = "no_trade", close, candle["time"]
+                    detail = {"resolution_rule": "expired_before_final_target", "targets_touched": sorted(touched)}
+                    break
+                invalidation = json.loads(row["invalidation_json"] or "{}")
+                invalidation_price = invalidation.get("price")
+                if invalidation_price is not None:
+                    invalidated = close <= float(invalidation_price) if direction == "BUY" else close >= float(invalidation_price)
+                    if invalidated:
+                        final_outcome, exit_price, resolved_time = "loss", float(invalidation_price), candle["time"]
+                        detail = {"resolution_rule": "completed_candle_close_beyond_invalidation", "targets_touched": sorted(touched)}
+                        break
+
+            if final_outcome:
+                pnl_points = (
+                    float(exit_price) - float(entry)
+                    if direction == "BUY" else float(entry) - float(exit_price)
+                )
                 connection.execute("""
                     UPDATE signal_history
-                    SET outcome=?, exit_price=?, pnl_points=?, resolved_candle_time=?
+                    SET outcome=?, exit_price=?, pnl_points=?, resolved_candle_time=?,
+                        touch_sequence_json=?, lifecycle_status=?, lifecycle_updated_at=?,
+                        outcome_detail=?
                     WHERE id=? AND outcome='pending'
-                """, (outcome, exit_price, round(pnl_points, 5), candle["time"], row["id"]))
+                """, (
+                    final_outcome, exit_price, round(pnl_points, 5), resolved_time,
+                    json.dumps(sequence, separators=(",", ":")),
+                    "expired" if final_outcome == "no_trade" else "resolved",
+                    now, json.dumps(detail, separators=(",", ":")), row["id"],
+                ))
                 resolved += 1
-                break
+            else:
+                lifecycle_status = "active"
+                if expiry and later and later[-1].get("time", "") >= expiry:
+                    lifecycle_status = "expired"
+                connection.execute("""
+                    UPDATE signal_history
+                    SET touch_sequence_json=?, lifecycle_status=?, lifecycle_updated_at=?
+                    WHERE id=? AND outcome='pending'
+                """, (
+                    json.dumps(sequence, separators=(",", ":")),
+                    lifecycle_status, now, row["id"],
+                ))
     return resolved
 
 
