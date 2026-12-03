@@ -61,12 +61,13 @@ def test_risk_limits_detect_daily_weekly_drawdown_and_position_breaches():
 def test_unknown_risk_measurements_are_not_assumed_safe():
     result = assess_risk_limits(
         daily_loss_percent=None, weekly_loss_percent=None, drawdown_percent=None,
-        consecutive_losses=0, open_positions=0, risk_per_trade_percent=1,
+        consecutive_losses=None, open_positions=0, risk_per_trade_percent=1,
         daily_limit_percent=3, weekly_limit_percent=6, max_drawdown_percent=10,
         max_consecutive_losses=3, max_concurrent_trades=3,
     )
     assert result["status"] == "caution"
-    assert len(result["warnings"]) == 3
+    assert len(result["warnings"]) == 4
+    assert result["checks"]["consecutive_losses"]["status"] == "unknown"
 
 
 def test_exposure_groups_open_positions_without_guessing_stop_risk_or_correlation():
