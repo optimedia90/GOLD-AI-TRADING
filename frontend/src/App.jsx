@@ -450,7 +450,7 @@ function App() {
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [timeframe])
 
-  const formattedGoldPrice = Number.isFinite(marketFeed.price) ? '
+  const formattedGoldPrice = Number.isFinite(marketFeed.price) ? '$' + marketFeed.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
