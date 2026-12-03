@@ -114,6 +114,7 @@ def connection_status() -> dict[str, Any]:
                     "status": "not_connected",
                     "provider": "MetaTrader 5",
                     "message": str(mt5.last_error()),
+                    "connected": False,
                 }
             terminal = mt5.terminal_info()
             account = mt5.account_info()
@@ -141,7 +142,12 @@ def connection_status() -> dict[str, Any]:
                 "connected": True,
             }
         except Exception as exc:
-            return {"status": "error", "provider": "MetaTrader 5", "message": str(exc)}
+            return {
+                "status": "error",
+                "provider": "MetaTrader 5",
+                "message": str(exc),
+                "connected": False,
+            }
 
 
 def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
