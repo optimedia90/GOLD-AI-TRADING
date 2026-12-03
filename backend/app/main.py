@@ -607,7 +607,7 @@ async def risk_assessment(
     exposure = build_exposure_diagnostics(positions, max_concurrent_trades=max_concurrent_trades)
     daily_loss = account.get("daily_loss_percent_estimate") if account.get("status") == "ok" else None
     limits = assess_risk_limits(
-        daily_loss_percent=daily_loss, weekly_loss_percent=weekly_loss_percent,
+        daily_loss_percent=daily_loss, weekly_loss_percent=(weekly_loss_percent if weekly_loss_percent is not None else account.get("weekly_loss_percent_estimate") if account.get("status") == "ok" else None),
         drawdown_percent=drawdown_percent, consecutive_losses=consecutive_losses,
         open_positions=len(positions), risk_per_trade_percent=risk_percent,
         daily_limit_percent=daily_limit_percent, weekly_limit_percent=weekly_limit_percent,
@@ -642,7 +642,7 @@ async def risk_assessment(
         "position_sizing": sizing, "position_sizing_error": sizing_error,
         "risk_limits": limits, "exposure": exposure, "risk_analytics": analytics,
         "input_measurement_notes": {
-            "weekly_loss_percent": "Caller-supplied until broker deal-history weekly baseline is available." if weekly_loss_percent is not None else "Unknown; not inferred.",
+            "weekly_loss_percent": "Caller-supplied override." if weekly_loss_percent is not None else "Estimated from MT5 week-to-date deal history plus floating P/L; UTC Monday baseline.",
             "drawdown_percent": "Caller-supplied peak-to-equity drawdown." if drawdown_percent is not None else "Unknown; no persisted equity high-water mark is assumed.",
             "consecutive_losses": "Caller-supplied closed-trade streak; zero is a default, not an inferred broker statistic.",
             "conversion_rate": "Explicit account conversion factor; default 1.0 is valid only when profit currency equals account currency.",
