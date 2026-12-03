@@ -138,7 +138,7 @@ export default function AISignalsPage() {
         <p className="signals-note"><AlertTriangle size={13}/> This is a rule-based technical assessment, not an AI prediction or a trade recommendation. Broker orders are disabled.</p>
       </section>
       <aside className="signals-side-stack">
-        <section className="panel signal-radar-panel"><div className="panel-heading"><div className="heading-label"><Gauge size={16} className="gold-text"/> Signal Status</div><span className="muted">{feedState.toUpperCase()}</span></div><div className="radar-content"><div className="radar-checks"><span><CheckCircle2/>MT5 candle source</span><span><CheckCircle2/>Completed-candle analysis</span><span><CheckCircle2/>EMA / RSI / ATR filters</span><span><AlertTriangle/>News filter not connected</span></div></div></section>
+        <section className="panel signal-radar-panel"><div className="panel-heading"><div className="heading-label"><Gauge size={16} className="gold-text"/> Signal Status</div><span className="muted">{feedState.toUpperCase()}</span></div><div className="radar-content"><div className="radar-checks"><span><CheckCircle2/>MT5 candle source</span><span><CheckCircle2/>Completed-candle analysis</span><span><CheckCircle2/>EMA / RSI / ATR filters</span><span>{signal?.strategy_context?.news_risk?.status === 'ok' ? <CheckCircle2/> : <AlertTriangle/>}News calendar: {signal?.strategy_context?.news_risk?.status || 'unknown'}</span></div></div></section>
         <section className="panel signal-insights-panel"><div className="panel-heading"><div className="heading-label"><Brain size={16} className="gold-text"/> Indicator Values</div></div><div className="data-row"><span>EMA 9</span><b>{formatPrice(signal?.indicators?.ema_9)}</b></div><div className="data-row"><span>EMA 21</span><b>{formatPrice(signal?.indicators?.ema_21)}</b></div><div className="data-row"><span>RSI 14</span><b>{formatPrice(signal?.indicators?.rsi_14)}</b></div><div className="data-row"><span>ATR 14</span><b>{formatPrice(signal?.indicators?.atr_14)}</b></div><div className="data-row"><span>AI prediction</span><b className="wait">Not used</b></div></section>
       </aside>
     </div>
@@ -174,7 +174,7 @@ export default function AISignalsPage() {
         <Metric label="Trend Strength · ADX 14" value={signal?.strategy_context?.trend_strength?.adx_14 ?? '—'} detail={signal?.strategy_context?.trend_strength?.label || 'Insufficient data'}/>
         <Metric label="Volatility Regime" value={signal?.strategy_context?.volatility_regime?.label || '—'} detail={signal?.strategy_context?.volatility_regime?.percentile == null ? 'ATR percentile unavailable' : 'ATR percentile '+signal.strategy_context.volatility_regime.percentile+'%'}/>
         <Metric label="Market Session" value={signal?.strategy_context?.session?.session || '—'} detail={signal?.strategy_context?.session?.timezone || 'Session unavailable'}/>
-        <Metric label="News Risk" value={signal?.strategy_context?.news_risk?.risk || 'unknown'} detail="Economic calendar not connected"/>
+        <Metric label="News Risk" value={signal?.strategy_context?.news_risk?.risk || 'unknown'} detail={signal?.strategy_context?.news_risk?.source || 'Free calendar unavailable'}/>
       </div>
       <p className="signals-note">{signal?.strategy_context?.news_risk?.reason || 'News risk cannot be assessed without an economic calendar feed.'} Session windows use fixed UTC hours and do not adjust for daylight saving. These context fields do not block or change BUY/SELL/WAIT.</p>
     </section>
