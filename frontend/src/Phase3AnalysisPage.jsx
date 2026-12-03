@@ -27,7 +27,10 @@ export default function Phase3AnalysisPage({ timeframe = 'M15' }) {
       setPayload(data)
       setError('')
     } catch (requestError) {
-      if (requestError.name !== 'AbortError') setError(requestError.message || 'Unable to load Phase 3 analysis.')
+      if (requestError.name !== 'AbortError') {
+        setPayload(null)
+        setError(requestError.message || 'Unable to load Phase 3 analysis.')
+      }
     } finally {
       if (!signal?.aborted) setLoading(false)
     }
