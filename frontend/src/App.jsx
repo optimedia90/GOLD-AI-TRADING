@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Activity, AlertTriangle, ArrowDownRight, BarChart3, Bell, Bot, Brain, CalendarDays, CandlestickChart,
-  Clock3, Crosshair, Gauge, Globe2, Home, Layers3,
+  Clock3, Crosshair, Gauge, Globe2, Home, Layers3, BookOpen,
   LineChart, Menu, MessageSquare, Settings, ShieldCheck, SlidersHorizontal,
   Sparkles, Target, TrendingUp, UserRound, Wallet, Zap
 } from 'lucide-react'
@@ -28,7 +28,7 @@ const navItems = [
   { label: 'AI Intelligence', icon: Sparkles },
   { label: 'AI Bots Control', icon: Bot },
   { label: 'Signal History', icon: Clock3 },
-  { label: 'Performance', icon: Activity },
+  { label: 'Performance', icon: Activity },\n  { label: 'Trade Journal', icon: BookOpen },
   { label: 'Backtesting', icon: BarChart3 },
   { label: 'News & Calendar', icon: CalendarDays },
   { label: 'Risk Management', icon: ShieldCheck },
