@@ -504,9 +504,14 @@ async def latest_signal(
         signal.get("premium_discount", {}),
     )
     signal["multi_timeframe"] = multi_timeframe
+    smc_completed_by_timeframe = {
+        tf: (values[:-1] if values else [])
+        for tf, values in candles_by_timeframe.items()
+    }
+    smc_multi_timeframe = analyze_multi_timeframe(smc_completed_by_timeframe, timeframes)
     signal["smc"] = build_smc_analysis(
         completed_candles,
-        multi_timeframe=multi_timeframe,
+        multi_timeframe=smc_multi_timeframe,
         session_context=signal.get("strategy_context", {}).get("session", {}),
     )
     signal["confluence"] = confluence
