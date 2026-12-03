@@ -60,7 +60,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let lastTickTimeMsc = 0
     let lastIndicatorRefresh = 0
     const controller = new AbortController()
-    const timeframeSeconds = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400 }
+    const timeframeSeconds = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400 }
     const periodSeconds = timeframeSeconds[timeframe] || 60
     const toChartTime = value => Math.floor(new Date(value).getTime() / 1000)
     const candleParams = count => new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: String(count) })
@@ -363,7 +363,7 @@ function getSavedAppSettings() {
   try {
     const settings = JSON.parse(window.localStorage.getItem(APP_SETTINGS_STORAGE_KEY) || 'null')
     return {
-      timeframe: ['M1', 'M5', 'M15', 'H1', 'H4', 'D1'].includes(settings?.timeframe) ? settings.timeframe : 'H1',
+      timeframe: ['M1', 'M5', 'M15', 'H1', 'H4'].includes(settings?.timeframe) ? settings.timeframe : 'H1',
       notifications: typeof settings?.notifications === 'boolean' ? settings.notifications : true,
       compact: typeof settings?.compact === 'boolean' ? settings.compact : false,
     }
