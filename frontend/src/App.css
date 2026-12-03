@@ -312,3 +312,10 @@ button{font:inherit}
 .advanced-footer-note{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:#9b8b66;font-size:9px;line-height:1.5}.advanced-footer-note svg{flex:0 0 auto;color:#d6b55e}.advanced-footer-note span{margin-left:auto;color:#8294a8}
 @media(max-width:900px){.advanced-readiness{align-items:flex-start;flex-wrap:wrap}.advanced-readiness-meta{width:100%;margin-left:53px;justify-content:flex-start}.advanced-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.advanced-component-grid{grid-template-columns:1fr}.advanced-toolbar{align-items:flex-start;flex-direction:column}.advanced-toolbar-actions{width:100%;justify-content:space-between}.advanced-readiness-meta{margin-left:0;flex-direction:column;gap:7px}.advanced-mtf-list{grid-template-columns:repeat(2,minmax(0,1fr))}.advanced-metric-grid{gap:7px}.advanced-metric{padding:10px}.advanced-metric>strong{font-size:14px}}
+
+.signal-history-table-wrap{width:100%;overflow-x:auto}
+.signal-history-table{width:100%;min-width:760px;border-collapse:collapse;font-size:10px;color:#c7d2df}
+.signal-history-table th,.signal-history-table td{padding:10px 9px;border-bottom:1px solid rgba(126,153,180,.13);text-align:left;white-space:nowrap}
+.signal-history-table th{color:#8295a9;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.signal-history-table tbody tr:hover{background:rgba(126,153,180,.06)}
+@media(max-width:650px){.signal-history-table th,.signal-history-table td{padding:8px 7px}}
