@@ -306,7 +306,8 @@ def resolve_outcomes(symbol: str, timeframe: str, completed_candles: list[dict[s
             detail: dict[str, Any] = {}
 
             for candle in later:
-                high, low, close = float(candle["high"]), float(candle["low"]), float(candle["close"])
+                high, low = float(candle["high"]), float(candle["low"])
+                close = float(candle.get("close", (high + low) / 2))
                 hit_sl = low <= float(sl) if direction == "BUY" else high >= float(sl)
                 touched_now = []
                 for index, target in enumerate(targets, start=1):
