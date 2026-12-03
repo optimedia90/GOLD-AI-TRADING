@@ -298,6 +298,47 @@ export default function AISignalsPage() {
       </> : <div className="empty-state"><Clock3 size={20}/><strong>Confluence data unavailable</strong><p>It will appear after the backend returns multi-timeframe and confluence analysis.</p></div>}
     </section>
 
+    <section className="panel confluence-panel">
+      <div className="panel-heading">
+        <div className="heading-label"><span className="gold-icon"><Brain size={16}/></span> Phase 8 · Smart Money Concepts</div>
+        <span className="confluence-mode">COMPLETED CANDLES · CONTEXT ONLY</span>
+      </div>
+      {signal?.smc?.status === 'ok' ? <>
+        <div className="signal-kpi-grid">
+          <Metric label="External Structure" value={signal.smc.market_structure?.external?.trend || 'unknown'} detail="Wider confirmed swing structure"/>
+          <Metric label="Internal Structure" value={signal.smc.market_structure?.internal?.trend || 'unknown'} detail="Faster confirmed swing structure"/>
+          <Metric label="Trend Shift" value={(signal.smc.market_structure?.trend_shift || 'none').replaceAll('_', ' ')} detail="Potential shift; requires confirmation"/>
+          <Metric label="Premium / Discount" value={signal.smc.premium_discount?.zone || 'unknown'} detail={'Position '+(signal.smc.premium_discount?.position_percent ?? '—')+'% of dealing range'}/>
+          <Metric label="HTF / LTF Alignment" value={signal.smc.multi_timeframe_alignment?.alignment || 'unknown'} detail={'Higher '+(signal.smc.multi_timeframe_alignment?.higher_timeframe_bias || 'unknown')+' · Lower '+(signal.smc.multi_timeframe_alignment?.lower_timeframe_bias || 'unknown')}/>
+          <Metric label="Active Sessions" value={(signal.smc.session_liquidity?.active_sessions || []).join(' + ') || 'unknown'} detail="Session / kill-zone context only"/>
+        </div>
+        <div className="confluence-reasons-grid">
+          <div className="confluence-reason-card">
+            <strong>Liquidity Map</strong>
+            <small>Equal highs: {signal.smc.liquidity?.equal_highs?.length ?? 0} · Equal lows: {signal.smc.liquidity?.equal_lows?.length ?? 0}</small>
+            <small>Buy-side pools: {signal.smc.liquidity?.buy_side_liquidity?.length ?? 0} · Sell-side pools: {signal.smc.liquidity?.sell_side_liquidity?.length ?? 0}</small>
+            <small>Sweep: {signal.smc.liquidity?.liquidity_sweep?.type || 'none'} · Inducement: {signal.smc.liquidity?.inducement_candidate?.status || 'not identified'}</small>
+          </div>
+          <div className="confluence-reason-card">
+            <strong>Nearest Liquidity Targets</strong>
+            <small>Above: {(signal.smc.liquidity?.liquidity_targets?.above_price || []).slice(0, 3).map(item => formatPrice(item.price)).join(' · ') || '—'}</small>
+            <small>Below: {(signal.smc.liquidity?.liquidity_targets?.below_price || []).slice(0, 3).map(item => formatPrice(item.price)).join(' · ') || '—'}</small>
+          </div>
+          <div className="confluence-reason-card">
+            <strong>Order Blocks</strong>
+            <small>Bullish: {signal.smc.order_blocks?.bullish?.length ?? 0} · Bearish: {signal.smc.order_blocks?.bearish?.length ?? 0}</small>
+            <small>Fresh zones: {[...(signal.smc.order_blocks?.bullish || []), ...(signal.smc.order_blocks?.bearish || [])].filter(zone => zone.validity === 'fresh').length}</small>
+          </div>
+          <div className="confluence-reason-card">
+            <strong>Fair Value Gaps</strong>
+            <small>Bullish: {signal.smc.fair_value_gaps?.bullish?.length ?? 0} · Bearish: {signal.smc.fair_value_gaps?.bearish?.length ?? 0}</small>
+            <small>Partial/full fills and invalidations are tracked per zone.</small>
+          </div>
+        </div>
+        <p className="signals-note">SMC zones are deterministic candle-based interpretations, not verified institutional order flow. Kill-zone windows are approximate and DST-sensitive. These readings do not override the baseline signal or enable broker orders.</p>
+      </> : <p className="muted">Phase 8 SMC analysis is unavailable or candle history is insufficient.</p>}
+    </section>
+
     <section className="panel signal-history-panel">
       <div className="signal-history-toolbar"><div className="signal-tabs"><button className="active">Latest Assessment</button></div><div className="signal-history-actions"><button className="signal-export" onClick={exportSnapshot}><Download size={14}/> Export Current Signal</button></div></div>
       {historyItems.length ? <div className="signal-history-table-wrap"><table className="signal-history-table"><thead><tr><th>Time (UTC)</th><th>Symbol</th><th>TF</th><th>Direction</th><th>Status</th><th>Outcome</th><th>Entry</th><th>SL</th><th>TP1</th></tr></thead><tbody>{historyItems.map(item => <tr key={item.id}><td>{item.candle_time ? new Date(item.candle_time).toLocaleString() : '—'}</td><td>{item.symbol}</td><td>{item.timeframe}</td><td className={item.direction === 'BUY' ? 'green' : item.direction === 'SELL' ? 'red' : 'wait'}>{item.direction}</td><td>{item.signal_status || '—'}</td><td>{item.outcome || '—'}</td><td>{formatPrice(item.entry)}</td><td>{formatPrice(item.stop_loss)}</td><td>{formatPrice(item.take_profit_1)}</td></tr>)}</tbody></table></div> : <div className="empty-state"><Clock3 size={23}/><strong>{historyError ? 'Signal history unavailable' : 'No persisted signal assessments yet'}</strong><p>{historyError || 'The history ledger is connected. Records will appear after the backend has assessed completed MT5 candles.'}</p></div>}
