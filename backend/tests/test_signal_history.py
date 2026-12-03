@@ -348,7 +348,7 @@ def test_init_db_migrates_existing_signal_history_table(tmp_path, monkeypatch):
         """)
     store.init_db()
     columns = {row["name"] for row in store._connect().execute("PRAGMA table_info(signal_history)")}
-    assert {"journal_notes", "setup_quality", "entry_review", "exit_review"} <= columns
+    assert {"journal_notes", "setup_quality", "entry_review", "exit_review", "take_profits_json", "touch_sequence_json", "lifecycle_status", "expires_at", "invalidation_json", "outcome_detail"} <= columns
 
 
 def test_database_backup_and_restore_preserve_signal_history(tmp_path, monkeypatch):
