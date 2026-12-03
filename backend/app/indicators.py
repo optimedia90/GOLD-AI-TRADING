@@ -171,6 +171,7 @@ def calculate_indicators(candles: list[dict[str, Any]]) -> dict[str, Any]:
     macd_line, macd_signal, macd_histogram = _macd(closes)
     bb_mid, bb_upper, bb_lower = _bollinger(closes, 20, 2.0)
     vwap = _vwap(candles)
+    ema21 = _ema(closes, 21)  # compatibility series for existing clients
 
     rows = []
     for index, candle in enumerate(candles):
@@ -178,7 +179,7 @@ def calculate_indicators(candles: list[dict[str, Any]]) -> dict[str, Any]:
             "time": candle["time"],
             **{f"ema_{period}": series[index] for period, series in emas.items()},
             # Backward-compatible alias for the previous chart client.
-            "ema_21": _ema(closes, 21)[index],
+            "ema_21": ema21[index],
             "rsi_14": rsi14[index],
             "macd": macd_line[index],
             "macd_signal": macd_signal[index],
