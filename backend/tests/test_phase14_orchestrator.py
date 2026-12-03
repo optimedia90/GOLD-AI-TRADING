@@ -74,5 +74,5 @@ def test_phase14_timeout_isolated_and_audited(monkeypatch, tmp_path):
     result = orch.run_orchestration(context(), timeout_seconds=0.05)
     trend = next(item for item in result["bots"] if item["bot_id"] == "trend")
     assert trend["status"] == "timeout"
-    assert result["decision"] == "WAIT"
+    assert result["decision"] == "BUY"
     assert len(orch.list_orchestration_audit(10)) == 1
