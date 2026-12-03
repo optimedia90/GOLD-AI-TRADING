@@ -64,13 +64,20 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let lastIndicatorRefresh = 0
     const controller = new AbortController()
     const timeframeSeconds = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400 }
+    let nextTickAllowedAt = 0
+    let tickFailureCount = 0
     const periodSeconds = timeframeSeconds[timeframe] || 60
     const toChartTime = value => Math.floor(new Date(value).getTime() / 1000)
     const candleParams = count => new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: String(count) })
     const fetchJson = async url => {
       const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.detail || data.message || 'MT5 market-data request failed.')
+      if (!response.ok) {
+        const error = new Error(data.detail || data.message || 'MT5 market-data request failed.')
+        error.status = response.status
+        error.retryAfter = Number(response.headers.get('Retry-After')) || 0
+        throw error
+      }
       return data
     }
     const validRows = items => items.map(item => ({
@@ -169,12 +176,14 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     }
 
     const loadTick = async () => {
-      if (!initialized || tickRequestInFlight || cancelled || !latestBar) return
+      if (!initialized || tickRequestInFlight || cancelled || !latestBar || Date.now() < nextTickAllowedAt) return
       tickRequestInFlight = true
       try {
         const requestStartedAt = performance.now()
         const tick = await fetchJson(apiBase + '/api/v1/market-data/tick?symbol=XAUUSD')
         const requestRttMs = Math.round(performance.now() - requestStartedAt)
+        tickFailureCount = 0
+        nextTickAllowedAt = 0
         if (cancelled) return
         if (tick.status !== 'ok') {
           onFeedUpdate({ status: 'offline', error: tick.message || 'MT5 tick feed is unavailable.', roundTripMs: requestRttMs })
@@ -215,8 +224,13 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         candleSeries.update(latestBar)
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
+          tickFailureCount = Math.min(tickFailureCount + 1, 5)
+          const retryDelay = error.status === 429
+            ? Math.max(error.retryAfter * 1000, Math.min(30000, 5000 * (2 ** (tickFailureCount - 1))))
+            : Math.min(30000, 2000 * (2 ** (tickFailureCount - 1)))
+          nextTickAllowedAt = Date.now() + retryDelay
           onFeedUpdate({ status: 'offline', error: error.message || 'MT5 tick request failed.' })
-          console.warn('MT5 tick refresh failed:', error)
+          console.warn('MT5 tick refresh failed; retry delayed:', error, retryDelay)
         }
       } finally {
         tickRequestInFlight = false
@@ -232,7 +246,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     document.addEventListener('visibilitychange', handleVisibilityChange)
     chartRef.current.setAttribute('data-feed-status', 'loading')
     void loadChart()
-    const tickTimer = setInterval(loadTick, 250)
+    const tickTimer = setInterval(loadTick, 1000)
     const recoveryTimer = setInterval(() => {
       // Retry only failed initial/chart snapshots; do not poll candle history continuously.
       if (!initialized || chartLoadFailed) void loadChart()
