@@ -176,7 +176,7 @@ Run these commands from the `backend` directory:
 ```powershell
 python backup_database.py backup
 python backup_database.py backup --destination data/manual-backup.db
-python backup_database.py restore data/backups/signals_YYYYMMDDTHHMMSSZ.db
+python backup_database.py restore data/backups/signals_YYYYMMDDTHHMMSS.ffffffZ.db
 ```
 
 Backups use SQLite's online backup API and are checked with `PRAGMA quick_check`. Restore validates the source schema and integrity, creates a pre-restore backup of the current database, writes a temporary database, verifies it, and then atomically replaces the live file. **Stop the FastAPI backend before restore**, especially on Windows, so no process holds the SQLite file open. Keep backup files outside source control and protect them as they contain local signal history and journal notes.
