@@ -1,24 +1,55 @@
-"""Deterministic, explainable assistant responses; no external LLM is implied."""
+"""Deterministic assistant grounded in current market and historical context."""
 from __future__ import annotations
 from typing import Any
 
 
-def answer_market_question(question: str, signal: dict[str, Any], history_stats: dict[str, Any]) -> dict[str, Any]:
+def answer_market_question(question: str, signal: dict[str, Any], history_stats: dict[str, Any],
+                           intelligence: dict[str, Any] | None = None,
+                           backtest: dict[str, Any] | None = None) -> dict[str, Any]:
     normalized = question.casefold()
     direction = signal.get("direction", "WAIT")
     reason = signal.get("reason", "No signal reason is available.")
     indicators = signal.get("indicators") or {}
     structure = signal.get("market_structure") or {}
     context = signal.get("strategy_context") or {}
-    confluence = signal.get("confluence") or {}
     history = history_stats or {}
     r_metrics = history.get("r_metrics") or {}
+    intelligence = intelligence or {}
+    market = intelligence.get("market_intelligence") or {}
+    backtest = backtest or {}
 
-    if any(term in normalized for term in ("risk", "position size", "lot", "stop", "drawdown")):
+    if any(term in normalized for term in ("backtest", "back testing", "historical simulation", "strategy performance")):
+        metrics = backtest.get("metrics") or {}
+        if backtest.get("status") == "ok":
+            response = (
+                f"Historical simulation for {backtest.get('symbol', signal.get('symbol', 'XAUUSD'))} "
+                f"{backtest.get('timeframe', signal.get('timeframe', ''))}: {metrics.get('closed_trades', 0)} closed trades, "
+                f"win rate {metrics.get('win_rate_percent', '—')}%, net {metrics.get('net_r', '—')}R, "
+                f"expectancy {metrics.get('expectancy_r', '—')}R, max drawdown {metrics.get('max_drawdown_r', '—')}R. "
+                f"Method: {backtest.get('execution_model', 'historical simulator')}. "
+                "This is a historical simulation, not a live result; costs and data coverage affect the outcome."
+            )
+        else:
+            response = "A backtest summary is not available in the current context. Run the historical simulator first."
+    elif any(term in normalized for term in ("strategy", "ema", "rsi", "momentum", "volatility", "liquidity", "regime", "analogue", "analog")):
+        votes = (market.get("strategy_comparison") or {}).get("strategy_votes") or []
+        vote_text = "; ".join(f"{item.get('strategy')}: {item.get('vote')}" for item in votes[:8]) or "No strategy votes are available."
+        regime = market.get("market_regime") or {}
+        liquidity = market.get("liquidity") or {}
+        response = (
+            f"Market regime: {regime.get('regime', 'unknown')} ({regime.get('trend', 'unknown')} trend). "
+            f"Trend strength: {(market.get('trend_strength') or {}).get('label', 'unknown')}; "
+            f"momentum RSI14: {(market.get('momentum') or {}).get('rsi_14', 'unknown')}; "
+            f"volatility: {(market.get('volatility') or {}).get('label', 'unknown')}. "
+            f"Liquidity sweep: {(liquidity.get('liquidity_sweep') or {}).get('type', 'not observed')}. "
+            f"Strategy evidence: {vote_text}. "
+            f"Historical analogues: {(market.get('historical_analogues') or {}).get('matches', 0)} matches. "
+            "These are descriptive rule outputs, not predictive probabilities."
+        )
+    elif any(term in normalized for term in ("risk", "position size", "lot", "stop", "drawdown")):
         response = (
             "Risk reminder: calculate position size from account equity, the monetary risk budget, "
-            "broker contract specifications and the stop distance. The dashboard's MT5 symbol "
-            "specification is read-only; verify account-currency conversion and broker volume rules. "
+            "broker contract specifications and stop distance. Verify account-currency conversion and broker volume rules. "
             f"Recorded closed outcomes show {r_metrics.get('max_drawdown_r', '—')}R maximum drawdown "
             f"and {r_metrics.get('average_r', '—')}R average R per valid closed signal. "
             "These are signal-history estimates, not account equity or broker fills."
@@ -29,42 +60,31 @@ def answer_market_question(question: str, signal: dict[str, Any], history_stats:
             f"Latest assessed direction is {direction}. {reason} "
             "Structure is confirmed from completed candles; treat missing or mixed structure as unconfirmed."
         )
-    elif any(term in normalized for term in ("high-quality", "quality", "setup", "confirm")):
+    elif any(term in normalized for term in ("high-quality", "quality", "setup", "confirm", "signal", "buy", "sell")):
         response = (
             f"Current direction: {direction}. Checklist score: {signal.get('confidence', 0)}% "
             "(rule checklist score, not probability). "
             f"EMA9={indicators.get('ema_9', '—')}, EMA21={indicators.get('ema_21', '—')}, "
             f"RSI14={indicators.get('rsi_14', '—')}, ATR14={indicators.get('atr_14', '—')}. "
-            f"Confluence score: {confluence.get('score', '—')}. {reason} "
-            "A quality review should also check higher-timeframe alignment, volatility, event risk, "
-            "freshness of zones and a valid risk/reward plan."
-        )
-    elif any(term in normalized for term in ("multi-timeframe", "timeframe", "summary", "market")):
-        response = (
-            f"Latest completed-candle assessment for {signal.get('symbol', 'XAUUSD')} "
-            f"{signal.get('timeframe', '')}: {direction}. {reason} "
-            f"Trend strength: {(context.get('trend_strength') or {}).get('label', 'unknown')}; "
-            f"volatility: {(context.get('volatility_regime') or {}).get('label', 'unknown')}. "
-            f"Recorded closed trades: {history.get('closed_trades', 0)}; "
-            f"win rate: {history.get('win_rate_percent', '—')}%. "
-            "News risk is not assessed because no economic-calendar feed is connected."
+            f"{reason} "
+            f"News risk: {(context.get('news_risk') or {}).get('risk', 'unknown')} "
+            f"({(context.get('news_risk') or {}).get('status', 'unknown')}); unavailable or stale feeds remain unknown."
         )
     else:
         response = (
             f"The latest rule-based assessment is {direction}. {reason} "
             f"EMA9={indicators.get('ema_9', '—')}, EMA21={indicators.get('ema_21', '—')}, "
             f"RSI14={indicators.get('rsi_14', '—')}. "
-            "I can explain structure, setup checks, multi-timeframe context and risk calculations. "
-            "This assistant uses deterministic rules and recorded history; it is not an external LLM."
+            "I can explain signals, strategies, market regime, historical analogues, backtests and risk calculations. "
+            "The default assistant is deterministic; optional LLM integration is separately configured."
         )
 
     return {
-        "response": response,
-        "mode": "deterministic_context_assistant",
-        "source": "current MT5 completed-candle assessment and local signal history",
+        "response": response, "mode": "deterministic_context_assistant",
+        "source": "MT5 completed-candle assessment, local signal history and supplied backtest context",
         "limitations": [
-            "Not an external generative AI model and does not learn from chat.",
-            "No connected economic calendar or news feed.",
+            "Deterministic fallback is rule-based and does not learn from chat.",
+            "Missing market, news, risk or historical evidence remains unknown.",
             "No broker orders or financial advice.",
         ],
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
