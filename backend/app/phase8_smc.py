@@ -270,7 +270,7 @@ def build_smc_analysis(
                 "equilibrium": pd.get("equilibrium"),
             },
         },
-        "session_liquidity": _kill_zone(session_context or {}),
+        "session_liquidity": {**_kill_zone(session_context or {}), "recent_ranges": _session_liquidity(completed)},
         "multi_timeframe_alignment": {
             **alignment,
             "status": alignment.get("status", "unavailable"),
