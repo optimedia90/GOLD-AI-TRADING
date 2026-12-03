@@ -396,6 +396,10 @@ def list_history(symbol: str | None = None, timeframe: str | None = None, limit:
     for row in rows:
         item = dict(row)
         item["indicators"] = json.loads(item.pop("indicators_json") or "{}")
+        item["take_profits"] = json.loads(item.pop("take_profits_json", "[]") or "[]")
+        item["touch_sequence"] = json.loads(item.pop("touch_sequence_json", "[]") or "[]")
+        item["invalidation"] = json.loads(item.pop("invalidation_json", "{}") or "{}")
+        item["outcome_detail"] = json.loads(item.pop("outcome_detail", "{}") or "{}")
         result.append(item)
     return result
 
