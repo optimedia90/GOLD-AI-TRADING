@@ -16,6 +16,7 @@ from fastapi.encoders import jsonable_encoder
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
+from app.phase7_signal_lifecycle import build_signal_lifecycle
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, database_health
 from app.strategy_context import analyze_strategy_context
 from app.advanced_strategy import analyze_advanced_strategy
@@ -509,6 +510,8 @@ async def latest_signal(
     signal["strategy_profile_comparison"] = compare_strategy_profiles(
         confluence, multi_timeframe, signal.get("strategy_context", {})
     )
+    signal["symbol"] = symbol
+    signal["phase7"] = build_signal_lifecycle(signal, normalized_timeframe)
     signal["confluence_filter_mode"] = "shadow"
     signal["confluence_filter_applied"] = False
 
