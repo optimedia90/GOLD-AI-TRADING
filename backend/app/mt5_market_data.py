@@ -113,6 +113,25 @@ def _shutdown_mt5() -> None:
 atexit.register(_shutdown_mt5)
 
 
+def _last_tick_health(symbol: str = DEFAULT_SYMBOL) -> dict[str, Any]:
+    previous = _last_tick_by_symbol.get(symbol)
+    if not previous:
+        return {"status": "no_tick_yet", "symbol": symbol, "tick_age_ms": None, "last_tick_time": None}
+    try:
+        tick_time = datetime.fromisoformat(str(previous["time"]))
+        if tick_time.tzinfo is None:
+            tick_time = tick_time.replace(tzinfo=timezone.utc)
+        age_ms = max(0, int((datetime.now(timezone.utc) - tick_time).total_seconds() * 1000))
+    except (KeyError, TypeError, ValueError):
+        return {"status": "unknown", "symbol": symbol, "tick_age_ms": None, "last_tick_time": None}
+    return {
+        "status": "stale" if age_ms > 5000 else "live",
+        "symbol": symbol,
+        "tick_age_ms": age_ms,
+        "last_tick_time": previous.get("time"),
+    }
+
+
 def connection_status() -> dict[str, Any]:
     mt5 = _load_mt5()
     if mt5 is None:
@@ -130,6 +149,8 @@ def connection_status() -> dict[str, Any]:
                     "provider": "MetaTrader 5",
                     "message": str(mt5.last_error()),
                     "connected": False,
+                    "default_symbol": DEFAULT_SYMBOL,
+                    "tick_feed": _last_tick_health(DEFAULT_SYMBOL),
                 }
             terminal = mt5.terminal_info()
             account = mt5.account_info()
@@ -149,12 +170,17 @@ def connection_status() -> dict[str, Any]:
                     "server": getattr(account, "server", None),
                     "connected": False,
                 }
+            symbol_info = mt5.symbol_info(DEFAULT_SYMBOL)
+            tick_health = _last_tick_health(DEFAULT_SYMBOL)
             return {
                 "status": "connected",
                 "provider": "MetaTrader 5",
                 "message": "Read-only market data connection is ready.",
                 "server": getattr(account, "server", None),
                 "connected": True,
+                "default_symbol": DEFAULT_SYMBOL,
+                "symbol_available": symbol_info is not None,
+                "tick_feed": tick_health,
             }
         except Exception as exc:
             return {
