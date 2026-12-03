@@ -182,3 +182,9 @@ python backup_database.py restore data/backups/signals_YYYYMMDDTHHMMSSZ.db
 Backups use SQLite's online backup API and are checked with `PRAGMA quick_check`. Restore validates the source schema and integrity, creates a pre-restore backup of the current database, writes a temporary database, verifies it, and then atomically replaces the live file. **Stop the FastAPI backend before restore**, especially on Windows, so no process holds the SQLite file open. Keep backup files outside source control and protect them as they contain local signal history and journal notes.
 
 These health/metrics values are operational diagnostics, not a guarantee of broker uptime or profitable signals. Request metrics are process-local and are cleared when the backend restarts.
+
+- HTTP and request-validation failures return a consistent error envelope while retaining the existing `detail` field for frontend compatibility.
+- Settings displays live backend/database readiness, MT5 symbol and last-tick freshness, plus the bounded API latency snapshot.
+- The dashboard and module registry no longer display fabricated agent health percentages, bot counts as running workers, or simulated agent activity. They identify modules as reference-only until actual workers and telemetry are implemented.
+- A failed Advanced Strategy or Phase 3 refresh clears old results rather than presenting stale analysis as current.
+
