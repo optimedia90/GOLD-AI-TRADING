@@ -38,6 +38,10 @@ def test_session_strategy_rejects_naive_timestamp():
 
 def test_advanced_strategy_exposes_all_phase_two_components(monkeypatch):
     monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
+    monkeypatch.setattr("app.advanced_strategy.assess_news_risk", lambda _: {
+        "status": "unavailable", "risk": "unknown", "source": "test",
+        "reason": "No test calendar configured.",
+    })
     candles = _candles()
     result = analyze_advanced_strategy(candles, {}, candles[-1]["time"])
     components = result["components"]
@@ -56,9 +60,15 @@ def test_advanced_strategy_exposes_all_phase_two_components(monkeypatch):
 
 def test_advanced_strategy_does_not_claim_news_clearance_without_feed(monkeypatch):
     monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
-    result = analyze_advanced_strategy(_candles(), {}, _candles()[-1]["time"])
-    assert result["readiness"]["status"] == "caution"
-    assert any("News calendar is unavailable" in item for item in result["readiness"]["cautions"])
+    monkeypatch.setattr("app.advanced_strategy.assess_news_risk", lambda _: {
+        "status": "unavailable", "risk": "unknown", "source": "test",
+        "reason": "No test calendar configured.",
+    })
+    candles = _candles()
+    result = analyze_advanced_strategy(candles, {}, candles[-1]["time"])
+    assert result["readiness"]["status"] == "blocked"
+    assert result["readiness"]["decision"] == "WAIT"
+    assert any("News feed is unavailable" in item for item in result["readiness"]["blockers"])
 
 
 def test_advanced_strategy_requires_minimum_history():
