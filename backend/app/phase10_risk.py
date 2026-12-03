@@ -71,7 +71,7 @@ def calculate_position_size(
 
 def assess_risk_limits(
     *, daily_loss_percent: float | None, weekly_loss_percent: float | None,
-    drawdown_percent: float | None, consecutive_losses: int,
+    drawdown_percent: float | None, consecutive_losses: int | None,
     open_positions: int, risk_per_trade_percent: float,
     daily_limit_percent: float, weekly_limit_percent: float,
     max_drawdown_percent: float, max_consecutive_losses: int,
@@ -98,12 +98,17 @@ def assess_risk_limits(
                             "actual_percent": actual_value, "limit_percent": limit_value}
             if breached:
                 breaches.append(name)
-    if consecutive_losses >= max_consecutive_losses:
-        breaches.append("consecutive_losses")
+    if consecutive_losses is None:
+        checks["consecutive_losses"] = {"status": "unknown", "actual": None, "limit": max_consecutive_losses}
+        warnings.append("consecutive_losses measurement unavailable.")
+    else:
+        consecutive_value = int(_finite(consecutive_losses, "consecutive_losses", minimum=0))
+        if consecutive_value >= max_consecutive_losses:
+            breaches.append("consecutive_losses")
+        checks["consecutive_losses"] = {"status": "breached" if consecutive_value >= max_consecutive_losses else "within_limit",
+                                        "actual": consecutive_value, "limit": max_consecutive_losses}
     if open_positions >= max_concurrent_trades:
         breaches.append("maximum_concurrent_trades")
-    checks["consecutive_losses"] = {"status": "breached" if consecutive_losses >= max_consecutive_losses else "within_limit",
-                                    "actual": consecutive_losses, "limit": max_consecutive_losses}
     checks["concurrent_trades"] = {"status": "breached" if open_positions >= max_concurrent_trades else "within_limit",
                                    "actual": open_positions, "limit": max_concurrent_trades}
     return {
