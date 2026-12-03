@@ -60,18 +60,18 @@ def _utc_session(candle_time: str | None) -> dict[str, Any]:
         active.append("London")
     if time(8, 0) <= new_york < time(17, 0):
         active.append("New York")
-    if "London" in active and "New York" in active:
-        session = "London-New York overlap"
+    # Use New York as the primary label during the overlap; expose both
+    # active sessions and the overlap separately for downstream consumers.
+    if "New York" in active:
+        session = "New York"
     elif "London" in active:
         session = "London"
-    elif "New York" in active:
-        session = "New York"
     elif "Asia" in active:
         session = "Asia"
     else:
         session = "Rollover"
     return {"status": "ok", "session": session, "active_sessions": active,
-            "utc_hour": utc.hour, "overlap": "London-New York" if session == "London-New York overlap" else None,
+            "utc_hour": utc.hour, "overlap": "London-New York" if "London" in active and "New York" in active else None,
             "timezone": "IANA local zones; daylight-saving aware"}
 
 
