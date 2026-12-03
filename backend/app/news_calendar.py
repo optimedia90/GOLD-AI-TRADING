@@ -87,6 +87,47 @@ def _classify_event(title: Any) -> str:
     return "OTHER"
 
 
+def _fetch_finance_api(stamp: datetime) -> dict[str, Any]:
+    url = os.getenv("FINANCE_CALENDAR_API_URL", "").strip()
+    api_key = os.getenv("FINANCE_CALENDAR_API_KEY", "").strip()
+    if not url:
+        raise RuntimeError("FINANCE_CALENDAR_API_URL is required for finance_api provider.")
+    start = (stamp.date() - timedelta(days=1)).isoformat()
+    end = (stamp.date() + timedelta(days=7)).isoformat()
+    cache_key = "finance_api:" + url + ":" + start + ":" + end
+    now = time.monotonic()
+    if _cache.get("key") == cache_key and _cache.get("expires", 0) > now:
+        return _cache["payload"]
+    headers = {"Accept": "application/json", "User-Agent": "GoldAITrading/1.0"}
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
+        headers["X-API-Key"] = api_key
+    request = Request(url + "?" + urlencode({"from": start, "to": end}), headers=headers, method="GET")
+    try:
+        with urlopen(request, timeout=12) as response:
+            raw = json.loads(response.read().decode("utf-8"))
+            etag = response.headers.get("ETag")
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Configured calendar request failed: " + str(exc)) from exc
+    rows = raw.get("events", raw.get("data")) if isinstance(raw, dict) else None
+    if not isinstance(rows, list):
+        raise RuntimeError("Configured provider must return an events or data array.")
+    events = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        events.append({"time": row.get("time") or row.get("datetime") or row.get("date"),
+                       "title": row.get("title") or row.get("event") or row.get("name"),
+                       "impact": row.get("impact") or row.get("importance") or "unknown",
+                       "currency": row.get("currency") or "USD", "country": row.get("country") or "US",
+                       "source_url": row.get("source_url") or row.get("url") or url,
+                       "agency": row.get("source") or row.get("agency"),
+                       "actual": row.get("actual"), "forecast": row.get("forecast"),
+                       "previous": row.get("previous")})
+    payload = {"updatedAt": raw.get("updated_at") or raw.get("updatedAt") or datetime.now(timezone.utc).isoformat(),
+               "data": events, "source": "configured finance API"}
+    _cache.update({"key": cache_key, "expires": now + CACHE_TTL_SECONDS, "payload": payload, "etag": etag})
+    return payload
 def _normalize_free_events(payload: dict[str, Any]) -> list[dict[str, Any]]:
     normalized = []
     for event in payload.get("data", []):
@@ -188,12 +229,12 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
             return {"status": "error", "risk": "unknown",
                     "source": "local JSON calendar", "reason": f"Calendar file invalid: {exc}"}
 
-    if provider not in {"xoomar", "auto"}:
+    if provider not in {"xoomar", "auto", "finance_api"}:
         return {"status": "unavailable", "risk": "unknown", "source": provider,
                 "provider_health": "unsupported", "reason": "Unsupported ECONOMIC_CALENDAR_PROVIDER."}
 
     try:
-        payload = _fetch_free_calendar(stamp)
+        payload = _fetch_finance_api(stamp) if provider == "finance_api" else _fetch_free_calendar(stamp)
         updated = _parse_aware(payload.get("updatedAt"))
         if updated is None:
             return {"status": "partial", "risk": "unknown", "source": "XOOMAR free calendar",
@@ -207,7 +248,7 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
         result = _assess_events(events, stamp, window_minutes, "XOOMAR free official-source calendar")
         result.update({"updated_at": updated.isoformat(), "age_hours": round(age_hours, 1),
                        "attribution_url": FREE_CALENDAR_ATTRIBUTION,
-                       "provider_source": payload.get("source"), "provider": "xoomar",
+                       "provider_source": payload.get("source"), "provider": provider if provider == "finance_api" else "xoomar",
                        "forecast_available": any(e.get("forecast") is not None for e in events),
                        "license": payload.get("license")})
         return result
