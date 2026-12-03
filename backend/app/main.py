@@ -53,6 +53,7 @@ app = FastAPI(
 
 init_db()
 init_shadow_db()
+init_trade_journal()
 
 # Bounded in-process request telemetry; intentionally excludes query strings and payloads.
 _request_metrics: deque[dict[str, Any]] = deque(maxlen=500)
