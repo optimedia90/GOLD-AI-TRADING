@@ -143,10 +143,12 @@ def backup_database(destination: str | None = None) -> dict[str, Any]:
     if destination:
         backup_path = Path(destination).expanduser().resolve()
     else:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         backup_path = source_path.parent / "backups" / f"signals_{stamp}.db"
     if backup_path == source_path.resolve():
         raise ValueError("Backup destination must not be the live database file.")
+    if backup_path.exists():
+        raise FileExistsError(f"Backup destination already exists: {backup_path}")
     backup_path.parent.mkdir(parents=True, exist_ok=True)
     source = sqlite3.connect(f"{source_path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
     target = sqlite3.connect(backup_path, timeout=10)
@@ -197,7 +199,13 @@ def restore_database(backup_source: str) -> dict[str, Any]:
         result = target.execute("PRAGMA quick_check").fetchone()
         if not result or str(result[0]).lower() != "ok":
             raise sqlite3.DatabaseError("Restored temporary database failed integrity check.")
-    finally:
+    except Exception:
+        target.close()
+        source.close()
+        if temporary_path.exists():
+            temporary_path.unlink()
+        raise
+    else:
         target.close()
         source.close()
     os.replace(temporary_path, live_path)
