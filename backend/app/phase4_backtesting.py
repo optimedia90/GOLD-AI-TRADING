@@ -193,7 +193,9 @@ def _simulate(
         drawdown = max(drawdown, peak - equity)
     return {
         "status": "ok", "symbol": symbol, "timeframe": timeframe,
-        "candle_count": len(candles), "trades": trades,\n        "entry_diagnostics": {"rejected": rejected_entries,\n                              "minimum_stop_risk_atr_multiple": MIN_STOP_RISK_ATR_MULTIPLE},
+        "candle_count": len(candles), "trades": trades,
+        "entry_diagnostics": {"rejected": rejected_entries,
+                              "minimum_stop_risk_atr_multiple": MIN_STOP_RISK_ATR_MULTIPLE},
         "metrics": {
             "total_trades": len(trades), "closed_trades": len(closed),
             "open_trades": len(trades) - len(closed), "wins": wins,
