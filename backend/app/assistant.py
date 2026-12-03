@@ -48,8 +48,10 @@ def answer_market_question(question: str, signal: dict[str, Any], history_stats:
         )
     elif any(term in normalized for term in ("risk", "position size", "lot", "stop", "drawdown")):
         response = (
-            "Risk reminder: calculate position size from account equity, the monetary risk budget, "
-            "broker contract specifications and stop distance. Verify account-currency conversion and broker volume rules. "
+            "Risk calculation: risk budget = account equity × risk percentage. "
+            "Indicative lots = risk budget ÷ (stop distance in ticks × tick value per lot × verified account-currency conversion). "
+            "The exact result requires live equity, entry, stop, broker tick size/value, volume step and currency conversion; "
+            "those values are not assumed if missing. "
             f"Recorded closed outcomes show {r_metrics.get('max_drawdown_r', '—')}R maximum drawdown "
             f"and {r_metrics.get('average_r', '—')}R average R per valid closed signal. "
             "These are signal-history estimates, not account equity or broker fills."
