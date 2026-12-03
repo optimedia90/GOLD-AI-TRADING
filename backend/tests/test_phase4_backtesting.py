@@ -178,3 +178,26 @@ def test_phase4_accepts_negative_swap_as_broker_credit():
         trailing=False, trailing_atr_multiple=1.0,
     )
     assert result["status"] == "ok"
+
+
+def test_phase4_holdout_entry_gate_skips_indicator_warmup(monkeypatch):
+    from app import phase4_backtesting as phase4
+
+    rows = candles(50)
+    observed_signal_times = []
+
+    def fake_signal(window):
+        observed_signal_times.append(window[-1]["time"])
+        return {"direction": "WAIT"}
+
+    monkeypatch.setattr(phase4, "generate_signal", fake_signal)
+    phase4._simulate(
+        rows, symbol="XAUUSD", timeframe="M15", spread_price=0.0,
+        slippage_price=0.0, commission_price=0.0,
+        swap_long_price_per_lot=0.0, swap_short_price_per_lot=0.0,
+        lot_size=0.01, max_open_trades=1, break_even=True,
+        trailing=False, trailing_atr_multiple=1.0, entry_start_index=40,
+    )
+    assert observed_signal_times
+    assert observed_signal_times[0] == rows[40]["time"]
+    assert all(stamp >= rows[40]["time"] for stamp in observed_signal_times)
