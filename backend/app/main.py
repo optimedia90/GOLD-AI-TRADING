@@ -1520,7 +1520,7 @@ async def phase14_run_orchestration(
         max_drawdown_percent=10.0, max_consecutive_losses=3, max_concurrent_trades=3,
     )
     risk_context = {
-        "status": "ok" if risk_sizing and risk_sizing.get("status") == "ok" and limits.get("status") == "ok" else "unknown",
+        "status": "ok" if risk_sizing and risk_sizing.get("status") == "ok" and limits.get("status") == "within_limits" else "breached" if limits.get("status") == "blocked" else "unknown",
         "position_sizing": risk_sizing, "limits": limits,
         "warnings": risk_warnings + list(limits.get("warnings") or []),
         "basis": "Live MT5 account and broker specification; 1% indicative risk; measured limits remain unknown when data is unavailable.",
