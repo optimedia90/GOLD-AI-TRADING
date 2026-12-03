@@ -298,3 +298,35 @@ All account and position reads are read-only. Risk-limit status is advisory in t
 - Monthly usage telemetry stores token counts and estimated USD cost in SQLite. Configure `AI_INPUT_USD_PER_1K_TOKENS` and `AI_OUTPUT_USD_PER_1K_TOKENS` for estimates. Zero rates do not mean the service is free; provider billing remains authoritative.
 - Read-only endpoints: `GET /api/v1/assistant/provider` (safe provider/config status and monthly usage), `POST /api/v1/assistant/ask`, and `GET /api/v1/intelligence/insights`.
 - All outputs are descriptive and advisory. Historical analogues do not establish causation, backtests do not predict future performance, and broker execution remains disabled.
+
+
+## Phase 14 — Multi-Bot Intelligence & Orchestration
+
+The Phase 14 orchestration service registers 13 independent, request-driven analytical workers:
+
+1. Trend Bot — EMA trend and ADX strength context.
+2. Structure Bot — market-structure trend, BOS and CHoCH context.
+3. Liquidity Bot — confirmed buy-side/sell-side sweep context.
+4. OB/FVG Bot — active, unmitigated order-block and fair-value-gap zones.
+5. Indicator Bot — EMA 9/21 and RSI(14) agreement.
+6. MTF Bot — higher/lower timeframe directional alignment.
+7. Volatility Bot — ATR volatility regime and caution warnings.
+8. Session Bot — timezone-aware session context; never a directional trigger.
+9. News Bot — macro-event risk and feed-health warnings; unknown is not treated as clear.
+10. Entry/Exit Bot — entry, stop and target-plan integrity.
+11. Risk Bot — live broker-aware indicative sizing and measured guardrail checks. Missing sizing or risk measurements veto a directional orchestration decision.
+12. Validation Bot — baseline direction, weighted confluence and Phase 3 false-signal warnings.
+13. Portfolio Bot — current MT5 open exposure plus locally recorded signal performance (not broker-fill performance).
+
+### Standard worker contract and orchestration
+
+- Every worker receives the same immutable request snapshot: symbol, timeframe, baseline signal, completed candles, Phase 3 analysis, confluence, risk, portfolio and session context.
+- Every worker returns a normalized schema: bot ID/name, health status, BUY/SELL/WAIT vote, confidence, configured weight, evidence, warnings, details, duration and broker-execution-disabled flag.
+- Workers execute concurrently in isolated futures. A per-worker timeout (default 1.5 seconds, configurable up to 10 seconds) and exception boundary prevent one worker error from aborting the other results. Timed-out workers are cancelled where possible and marked `timeout`.
+- Weighted directional evidence is calculated as configured bot weight × confidence. Neutral/context-only workers do not add directional votes. The final BUY/SELL requires the baseline signal to agree, at least four directional workers, at least 60% normalized winning vote share and at least 15% margin between sides.
+- Baseline WAIT, incomplete broker-aware risk sizing, breached/unknown risk limits, validation vetoes, high false-signal risk, insufficient evidence or conflicting opinions suppress directional approval and return WAIT. The orchestrator cannot upgrade a baseline WAIT.
+- These thresholds are conservative policy defaults, not trained weights or calibrated win probabilities. Confidence is evidence agreement only.
+- The audit ledger stores UTC run ID/time, symbol/timeframe, SHA-256 input digest, each worker result, conflicts, weighted totals, vetoes, thresholds, timeout settings and final decision in the existing SQLite database. Audit records contain worker evidence and derived risk sizing, not raw API credentials. The ledger is append-only through the exposed API.
+- `GET /api/v1/orchestration/health` lists configured worker capabilities; it is a registry, not persistent daemon health. `GET /api/v1/orchestration/run?symbol=XAUUSD&timeframe=M15` runs a fresh analysis snapshot. `GET /api/v1/orchestration/audit?limit=50` reads recent audit records.
+- The AI Bots Control page runs the orchestration on demand and displays bot votes, evidence, warnings, execution duration, conflicts, aggregation policy and audit history.
+- No autonomous background bots, model-based agents, broker orders or order-management functions are introduced. All workers are deterministic and read-only; broker execution remains disabled.
