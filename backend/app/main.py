@@ -10,6 +10,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
+from fastapi.exceptions import RequestValidationError
+from fastapi.encoders import jsonable_encoder
 
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
 from app.indicators import calculate_indicators
@@ -58,6 +60,50 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Accept"],
 )
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    """Keep existing detail compatibility while adding a predictable error envelope."""
+    detail = exc.detail if isinstance(exc.detail, (str, int, float, bool, type(None), dict, list)) else str(exc.detail)
+    message = detail if isinstance(detail, str) else "Request could not be completed."
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers=exc.headers,
+        content={
+            "status": "error",
+            "detail": jsonable_encoder(detail),
+            "error": {
+                "code": "http_" + str(exc.status_code),
+                "message": message,
+            },
+        },
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Return stable 422 validation details without echoing submitted payload values."""
+    errors = [
+        {
+            "location": [str(part) for part in item.get("loc", [])],
+            "message": str(item.get("msg", "Invalid value")),
+            "type": str(item.get("type", "value_error")),
+        }
+        for item in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=422,
+        content={
+            "status": "error",
+            "detail": "Request validation failed.",
+            "error": {
+                "code": "request_validation_error",
+                "message": "One or more request fields are invalid.",
+                "fields": errors,
+            },
+        },
+    )
+
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
