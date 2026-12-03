@@ -135,7 +135,7 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     return item
 
 
-def list_trades(symbol: str | None = None, timeframe: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+def list_trades(symbol: str | None = None, timeframe: str | None = None, limit: int = 500, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
     clauses, params = [], []
     if symbol:
         clauses.append("symbol=?"); params.append(symbol)
