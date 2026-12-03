@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldCheck, FlaskConical, Radio, Database } from 'lucide-react'
+import { Activity, AlertTriangle, RefreshCw, ShieldCheck, FlaskConical, Radio, Database } from 'lucide-react'
 
 const API = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
@@ -35,7 +35,7 @@ export default function Phase15Page({ timeframe = 'M15' }) {
     finally { setLoading(false) }
   }, [])
 
-  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { const timer = setTimeout(() => { refresh() }, 0); return () => clearTimeout(timer) }, [refresh])
 
   const runValidation = async () => {
     setLoading(true); setNotice('')
