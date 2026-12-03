@@ -54,7 +54,7 @@ export default function AISignalsPage() {
           setShadowStats(shadowData?.status === 'ok' ? shadowData : null)
           setHistoryItems(Array.isArray(historyData?.items) ? historyData.items : [])
           setHistoryError(historyResponse.ok ? '' : 'Signal history endpoint is unavailable.')
-          setFeedState(data.status === 'ok' ? 'connected' : 'unavailable')
+          setFeedState(data.signal?.status === 'blocked' ? 'blocked' : data.status === 'ok' ? 'connected' : 'unavailable')
           setError(data.message || '')
         }
       } catch (requestError) {
