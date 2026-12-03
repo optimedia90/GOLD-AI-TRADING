@@ -153,7 +153,7 @@ All Phase 3 outputs are shadow-only. They do not override the baseline signal or
 The Phase 6 implementation is being built on the existing read-only MT5 adapter and chart workspace. Current additions include:
 
 - Supported chart timeframes are M1, M5, M15, H1 and H4.
-- `GET /api/v1/market-data/candles` returns chronologically sorted, de-duplicated OHLC bars with UTC timestamps, forming/closed candle flags, duplicate-removal count and a gap count. Large gaps can be normal broker market closures and must not automatically be treated as missing data.
+- `GET /api/v1/market-data/candles` returns chronologically sorted, de-duplicated OHLC bars with UTC timestamps, forming/closed candle flags, stale-candle age/status, duplicate-removal count and a gap count. Large gaps can be normal broker market closures and must not automatically be treated as missing data.
 - `GET /api/v1/market-data/candles/range?symbol=XAUUSD&timeframe=M15&start=2026-12-01T00:00:00Z&end=2026-12-02T00:00:00Z` loads a bounded timezone-aware historical range (maximum 366 days).
 - `GET /api/v1/market-data/tick` exposes live bid, ask, spread, UTC tick timestamp and freshness. Future-dated ticks beyond the allowed clock-skew tolerance are marked stale.
 - Technical calculations now include EMA 9/20/50/100/200, RSI(14), MACD(12/26/9), ATR(14), ADX(14), Bollinger Bands(20,2) and VWAP only when broker real-volume data is positive. VWAP resets at UTC date boundaries; tick volume is not substituted for real volume.
