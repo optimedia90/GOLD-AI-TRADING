@@ -69,14 +69,6 @@ validate_security_configuration()
 _request_metrics: deque[dict[str, Any]] = deque(maxlen=500)
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins(),
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept", "Authorization", "X-API-Key", "X-Request-ID"],
-)
-
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     """Keep existing detail compatibility while adding a predictable error envelope."""
@@ -181,6 +173,16 @@ async def add_security_headers(request, call_next):
             "status_code": status_code,
             "duration_ms": round((perf_counter() - started) * 1000, 2),
         })
+
+
+# Keep CORS outermost so even rate-limit/auth error responses include CORS headers.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept", "Authorization", "X-API-Key", "X-Request-ID"],
+)
 
 
 
