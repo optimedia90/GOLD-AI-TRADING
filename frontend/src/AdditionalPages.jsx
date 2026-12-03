@@ -1444,6 +1444,19 @@ function TradeJournalPage() {
   catch(e){setError(e.message||'Could not load journal.')}finally{setLoading(false)}
  }
  useEffect(()=>{load()},[])
+ const closeTrade=async()=>{
+  setError('')
+  try{const payload={exit_price:Number(closeForm.exit_price),exit_reason:closeForm.exit_reason,net_r:Number(closeForm.net_r),net_pnl:closeForm.net_pnl===''?null:Number(closeForm.net_pnl),closed_at:new Date(closeForm.closed_at).toISOString()}
+   const response=await fetch(base+'/api/v1/trade-journal/'+Number(closeForm.id),{method:'PATCH',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)})
+   const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.detail||'Could not close journal trade.')
+   setCloseForm(v=>({...v,id:'',exit_price:'',exit_reason:'',net_r:'',net_pnl:''}));await load()
+  }catch(e){setError(e.message||'Could not update trade.')}
+ }
+ const importSignal=async()=>{
+  setError('')
+  try{const response=await fetch(base+'/api/v1/trade-journal/from-signal/'+Number(signalId),{method:'POST',headers:{Accept:'application/json'}});const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.detail||'Could not import signal.');setSignalId('');await load()}
+  catch(e){setError(e.message||'Could not import signal.')}
+ }
  const create=async()=>{
   setError('')
   try{
@@ -1463,6 +1476,15 @@ function TradeJournalPage() {
    <p className="muted-paragraph">To close a trade, update its record with exit price, exit reason, closed_at, net_r and net_pnl using the journal API. Net R must reflect the actual recorded result; it is not inferred from signal targets.</p>
    <button className="gold-action" onClick={create} disabled={loading||!form.entry||!form.opened_at}>Save journal record</button>
    {error&&<p className="error-text">{error}</p>}
+  </Panel>
+  <Panel title="Close or import a record" icon={CheckCircle2}>
+   <div className="form-grid">
+    {['id','exit_price','exit_reason','net_r','net_pnl','closed_at'].map(key=><label className="field" key={key}><span>{key.replaceAll('_',' ')}</span><input value={closeForm[key]} onChange={e=>setCloseForm(v=>({...v,[key]:e.target.value}))}/></label>)}
+   </div>
+   <button className="gold-action" onClick={closeTrade} disabled={!closeForm.id||!closeForm.exit_price||!closeForm.net_r}>Save exit details</button>
+   <div className="form-grid"><label className="field"><span>Import AI signal history ID</span><input value={signalId} onChange={e=>setSignalId(e.target.value)} placeholder="Signal ID"/></label></div>
+   <button className="secondary-action" onClick={importSignal} disabled={!signalId}>Import signal outcome (simulation)</button>
+   <p className="muted-paragraph">Net R is entered from the verified/manual trade result. Imported AI signals are labelled as simulation and are not actual broker executions.</p>
   </Panel>
   <Panel title="Performance overview" icon={BarChart3}>
    <div className="metrics-grid">{[
