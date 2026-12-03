@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,80 @@ def database_health() -> dict[str, Any]:
             "integrity": "unavailable",
             "message": str(exc),
         }
+
+
+def backup_database(destination: str | None = None) -> dict[str, Any]:
+    """Create a consistent SQLite backup using SQLite's online backup API."""
+    source_path = _db_path()
+    if not source_path.is_file():
+        raise FileNotFoundError(f"Signal database does not exist: {source_path}")
+    if destination:
+        backup_path = Path(destination).expanduser().resolve()
+    else:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        backup_path = source_path.parent / "backups" / f"signals_{stamp}.db"
+    if backup_path == source_path.resolve():
+        raise ValueError("Backup destination must not be the live database file.")
+    backup_path.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(f"file:{source_path.resolve().as_posix()}?mode=ro", uri=True, timeout=10)
+    target = sqlite3.connect(backup_path, timeout=10)
+    try:
+        source.backup(target)
+        integrity = target.execute("PRAGMA quick_check").fetchone()
+        if not integrity or str(integrity[0]).lower() != "ok":
+            raise sqlite3.DatabaseError("Backup integrity check failed.")
+    finally:
+        target.close()
+        source.close()
+    return {
+        "status": "ok", "backup_path": str(backup_path),
+        "size_bytes": backup_path.stat().st_size,
+        "integrity": "ok", "source_path": str(source_path),
+    }
+
+
+def restore_database(backup_source: str) -> dict[str, Any]:
+    """Restore a validated backup atomically, first preserving the current database."""
+    source_path = Path(backup_source).expanduser().resolve()
+    live_path = _db_path().resolve()
+    if not source_path.is_file():
+        raise FileNotFoundError(f"Backup file does not exist: {source_path}")
+    if source_path == live_path:
+        raise ValueError("Restore source must be different from the live database.")
+    live_path.parent.mkdir(parents=True, exist_ok=True)
+    check_source = sqlite3.connect(f"file:{source_path.as_posix()}?mode=ro", uri=True, timeout=10)
+    try:
+        integrity = check_source.execute("PRAGMA quick_check").fetchone()
+        tables = {row[0] for row in check_source.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        required = {"signal_history", "shadow_signal_history"}
+        if not integrity or str(integrity[0]).lower() != "ok" or not required.issubset(tables):
+            raise sqlite3.DatabaseError("Restore source failed integrity or required-schema validation.")
+    finally:
+        check_source.close()
+
+    preserved = backup_database() if live_path.is_file() else None
+    temporary_path = live_path.with_name(live_path.name + ".restore.tmp")
+    if temporary_path.exists():
+        temporary_path.unlink()
+    source = sqlite3.connect(f"file:{source_path.as_posix()}?mode=ro", uri=True, timeout=10)
+    target = sqlite3.connect(temporary_path, timeout=10)
+    try:
+        source.backup(target)
+        result = target.execute("PRAGMA quick_check").fetchone()
+        if not result or str(result[0]).lower() != "ok":
+            raise sqlite3.DatabaseError("Restored temporary database failed integrity check.")
+    finally:
+        target.close()
+        source.close()
+    os.replace(temporary_path, live_path)
+    return {
+        "status": "ok", "restored_from": str(source_path),
+        "database_path": str(live_path),
+        "pre_restore_backup": preserved.get("backup_path") if preserved else None,
+        "integrity": "ok",
+    }
 
 
 def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | None:
