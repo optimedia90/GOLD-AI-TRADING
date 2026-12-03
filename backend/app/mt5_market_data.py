@@ -524,3 +524,37 @@ def get_account_snapshot() -> dict[str, Any]:
                 "status": "error", "message": str(exc),
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
             }
+
+def get_open_positions() -> dict[str, Any]:
+    """Read open MT5 positions for exposure diagnostics; never changes positions."""
+    mt5 = _load_mt5()
+    safe = {"broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"}}
+    if mt5 is None:
+        return {"status": "unavailable", "message": "MetaTrader5 package is not installed.", **safe}
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error()), **safe}
+            rows = mt5.positions_get()
+            if rows is None:
+                return {"status": "data_unavailable", "message": str(mt5.last_error()), **safe}
+            positions = []
+            for p in rows:
+                positions.append({
+                    "ticket": int(getattr(p, "ticket", 0) or 0),
+                    "symbol": str(getattr(p, "symbol", "")),
+                    "type": int(getattr(p, "type", -1)),
+                    "volume": float(getattr(p, "volume", 0.0) or 0.0),
+                    "price_open": float(getattr(p, "price_open", 0.0) or 0.0),
+                    "price_current": float(getattr(p, "price_current", 0.0) or 0.0),
+                    "sl": float(getattr(p, "sl", 0.0) or 0.0),
+                    "tp": float(getattr(p, "tp", 0.0) or 0.0),
+                    "profit": float(getattr(p, "profit", 0.0) or 0.0),
+                    "swap": float(getattr(p, "swap", 0.0) or 0.0),
+                    "time": int(getattr(p, "time", 0) or 0),
+                    "comment": str(getattr(p, "comment", "") or ""),
+                })
+            return {"status": "ok", "count": len(positions), "positions": positions,
+                    "source": "MetaTrader5 positions_get", **safe}
+        except Exception as exc:
+            return {"status": "error", "message": str(exc), **safe}
