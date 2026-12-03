@@ -8,7 +8,7 @@ A local-first XAUUSD research dashboard using React + Vite, FastAPI, SQLite and 
 - Signals are deterministic rule-based assessments, not AI predictions or financial advice.
 - The confidence field is a checklist score, not a probability.
 - Backtests are candle-based simulations. Same-candle stop/target ambiguity is resolved conservatively where documented.
-- News/event risk is unavailable until a trusted economic-calendar provider is configured.
+- USD news/event risk uses a free no-key calendar feed by default; stale, missing or incomplete data is treated as unknown and blocks clearance.
 - Risk monitor alerts are advisory only; they do not block signals or lock a broker account.
 
 ## Requirements
@@ -87,24 +87,16 @@ npm ci
 npm run build
 ```
 
-## Optional economic calendar feed
+## Free economic calendar (no API key)
 
-The strategy context can read an operator-supplied local JSON calendar file. This is an adapter, not an automatic provider subscription. Set `ECONOMIC_CALENDAR_JSON` in the backend environment to a trusted, regularly refreshed file:
+The Phase 2 strategy engine uses the XOOMAR public USD economic-calendar endpoint by default. No paid subscription, account key or API key is required. The feed aggregates scheduled releases from official sources including BLS, BEA, Census, the Federal Reserve, Department of Labor and Treasury. The no-key limit is 10 requests per minute; the backend caches responses and uses ETag revalidation.
 
-```json
-{
-  "events": [
-    {
-      "time": "2026-12-02T13:30:00+00:00",
-      "currency": "USD",
-      "impact": "high",
-      "title": "Example USD economic release"
-    }
-  ]
-}
-```
-
-For XAUUSD the adapter currently evaluates USD events within 30 minutes of the candle timestamp. Timestamps must include a timezone. Missing, malformed or stale files must be treated as unknown risk, never as an event-free calendar. Verify provider licensing, source accuracy, refresh cadence and event revisions before operational use.
+- Provider documentation and attribution: https://xoomar.com/markets/api/calendar
+- The adapter requests high-importance USD releases and checks the configured 30-minute window around the completed candle.
+- The dashboard shows the feed source, last update, nearby events and risk status.
+- The feed is not a full consensus calendar: forecast/consensus values are not supplied. Do not assume an empty or stale response proves there is no market risk.
+- If the free provider is unavailable or its update is older than 36 hours, news risk is marked unknown and the Advanced Strategy Engine returns WAIT.
+- An operator-maintained local JSON file can be used as an offline override by setting `ECONOMIC_CALENDAR_JSON`. Timestamps must include a timezone and the file must be refreshed by the operator.
 
 ## Important endpoint groups
 
