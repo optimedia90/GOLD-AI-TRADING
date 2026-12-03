@@ -174,7 +174,7 @@ function AnalysisPage() {
  const zones=signal.support_resistance_liquidity||{}
  const mtf=signal.multi_timeframe||{}
  const confluence=signal.confluence||{}
- const price=value=>Number.isFinite(Number(value))?Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'
+ const price=value=>value==null||value===''||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
  const activeFactors=[
   ['Trend & Structure',structure.trend||structure.direction||'Unavailable'],
   ['Momentum',indicators.rsi_14==null?'Unavailable':'RSI '+Number(indicators.rsi_14).toFixed(2)],
