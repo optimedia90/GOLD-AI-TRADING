@@ -1673,8 +1673,6 @@ export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Settings') return <SettingsPage/>
  return <div className="workspace-page"><PageHeading eyebrow="WORKSPACE" title={page} description="Page is not configured."/></div>
 }
- </div>
-}
 
 const DEFAULT_SETTINGS = {asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true}
 const SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
