@@ -135,6 +135,43 @@ def _trade_stats(values: list[float]) -> dict[str, Any]:
     }
 
 
+def _sma_sensitivity(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Transparent SMA crossover proxy; not the production signal strategy."""
+    closes = [row["close"] for row in rows]
+    grid = [(5, 20), (5, 35), (9, 21), (9, 34), (14, 34), (14, 55)]
+    results = []
+    for fast, slow in grid:
+        if len(closes) <= slow + 2:
+            continue
+        position = 0
+        entry = None
+        outcomes = []
+        for i in range(slow - 1, len(closes)):
+            fast_avg = sum(closes[i-fast+1:i+1]) / fast
+            slow_avg = sum(closes[i-slow+1:i+1]) / slow
+            next_position = 1 if fast_avg > slow_avg else -1 if fast_avg < slow_avg else 0
+            if position and next_position != position and entry is not None:
+                outcomes.append((closes[i] - entry) * position)
+                entry = None
+            if next_position and next_position != position:
+                entry = closes[i]
+            position = next_position
+        if position and entry is not None:
+            outcomes.append((closes[-1] - entry) * position)
+        results.append({
+            "fast_period": fast, "slow_period": slow,
+            "closed_proxy_trades": len(outcomes),
+            "net_price_points": round(sum(outcomes), 6),
+            "win_rate_percent": round(sum(x > 0 for x in outcomes) / len(outcomes) * 100, 2) if outcomes else None,
+        })
+    return {
+        "status": "diagnostic_proxy",
+        "method": "Predeclared SMA crossover grid; close-to-close price points, no costs, no production signal engine.",
+        "configurations": results,
+        "warning": "This sensitivity screen is not equivalent to tuning or validating the production strategy.",
+    }
+
+
 def build_historical_validation(candles: list[dict[str, Any]], trades_r: list[float] | None = None,
                                 *, walk_forward_folds: int = 4, monte_carlo_runs: int = 1000,
                                 seed: int = 1501) -> dict[str, Any]:
@@ -199,7 +236,7 @@ def build_historical_validation(candles: list[dict[str, Any]], trades_r: list[fl
         "sample_size_check": {"closed_trades": len(values), "minimum_recommended": 30,
                               "adequate_for_descriptive_review": len(values) >= 30},
         "monte_carlo": mc,
-        "parameter_sensitivity": {"status": "not_run", "reason": "Requires an explicit, predeclared parameter grid and strategy evaluator; no parameters were tuned on this report."},
+        "parameter_sensitivity": _sma_sensitivity(rows),
         "broker_execution": {"enabled": False, "orders_enabled": False},
     }
 
