@@ -841,8 +841,10 @@ function AssistantPage({timeframe='M15'}) {
  const [input,setInput]=useState('')
  const [loading,setLoading]=useState(false)
  const [error,setError]=useState('')
- const [messages,setMessages]=useState([{role:'assistant',text:'Gold AI Copilot is connected to the deterministic market-context service. Ask about the latest completed-candle signal, market structure or risk. It is not an external LLM.'}])
- const prompts=['Explain the current market structure','How do I calculate position risk?','What confirms a high-quality setup?','Summarize the multi-timeframe checklist']
+ const [messages,setMessages]=useState([{role:'assistant',text:'Gold AI Copilot uses completed-candle market context, local history and backtest summaries. Optional LLM mode is disabled unless configured on the backend.'}])
+ const [provider,setProvider]=useState(null)
+ useEffect(()=>{let active=true;fetch(API_BASE_URL+'/api/v1/assistant/provider').then(r=>r.json()).then(d=>{if(active)setProvider(d)}).catch(()=>{});return()=>{active=false}},[])
+ const prompts=['Explain the current market structure','Compare strategy evidence','How do I calculate position risk?','Summarize my backtest','Why is the signal WAIT?']
  const send=async(text=input)=>{
   const question=text.trim()
   if(!question||loading)return
@@ -861,7 +863,7 @@ function AssistantPage({timeframe='M15'}) {
  }
  return <div className="workspace-page">
   <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="Ask about live rule-based market context, signal explanations and risk education" tag="DETERMINISTIC MODE"/>
-  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="live-dot"/> Context service · {timeframe} · read-only</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)} disabled={loading}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}{loading&&<div className="chat-message assistant"><span>GOLD AI</span><p>Reviewing the latest completed-candle context…</p></div>}</div>{error&&<p className="risk-warning">{error}</p>}<div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..." maxLength={1000}/><button onClick={()=>send()} disabled={!input.trim()||loading}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Deterministic rule-based answers, not external generative AI. News risk is read from the configured economic-calendar endpoint; unavailable or stale data must remain unknown. No trade execution and no financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="green">Read-only MT5</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Rule-based</b></div><div className="data-row"><span>Risk education</span><b className="wait">Context-aware</b></div><div className="data-row"><span>External LLM</span><b className="red">Not connected</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment and locally recorded signal outcomes. News risk is taken from the configured calendar feed. If that feed is unavailable or stale, the response must retain an unknown-risk warning.</p></Panel></aside></div>
+  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="live-dot"/> Context service · {timeframe} · read-only</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)} disabled={loading}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}{loading&&<div className="chat-message assistant"><span>GOLD AI</span><p>Reviewing the latest completed-candle context…</p></div>}</div>{error&&<p className="risk-warning">{error}</p>}<div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..." maxLength={1000}/><button onClick={()=>send()} disabled={!input.trim()||loading}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Deterministic answers are the fallback. Optional OpenAI-compatible LLM is backend-configured only; output is grounded in supplied evidence and usage cost is estimated. No API key is exposed in the browser. No trade execution and no financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="green">Read-only MT5</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Rule-based</b></div><div className="data-row"><span>Risk education</span><b className="wait">Context-aware</b></div><div className="data-row"><span>External LLM</span><b className="red">Not connected</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment and locally recorded signal outcomes. News risk is taken from the configured calendar feed. If that feed is unavailable or stale, the response must retain an unknown-risk warning.</p></Panel></aside></div>
  </div>
 }
 
@@ -1416,6 +1418,27 @@ function IntelligencePage() {
     ['Checks passed',assessment.checks_passed+'/'+assessment.checks_total,'Deterministic checks'],
     ['Historical closed',history?.closed_trades??0,'Recorded outcomes only']
    ]}/>
+   <Panel title="Phase 13 · Market intelligence" icon={Brain}>
+    <Metrics items={[
+     ['Market regime',report.market_intelligence?.market_regime?.regime||'unknown','30 completed candles'],
+     ['Trend strength',report.market_intelligence?.trend_strength?.label||'unknown','ADX context'],
+     ['Momentum RSI',report.market_intelligence?.momentum?.rsi_14??'—','RSI(14)'],
+     ['Volatility',report.market_intelligence?.volatility?.label||'unknown','ATR regime'],
+     ['MTF alignment',report.market_intelligence?.multi_timeframe?.alignment||'unknown','Higher + lower timeframe'],
+     ['Historical analogues',report.market_intelligence?.historical_analogues?.matches??0,'Descriptive matches only']
+    ]}/>
+    <p className="muted-paragraph">Liquidity: sweep {report.market_intelligence?.liquidity?.liquidity_sweep?.type||'not observed'} · premium/discount {report.market_intelligence?.liquidity?.premium_discount||'unknown'} · active OB {report.market_intelligence?.liquidity?.active_order_blocks??0} · active FVG {report.market_intelligence?.liquidity?.active_fvgs??0}</p>
+    <DataTable headers={['Strategy family','Vote','Evidence']} rows={(report.market_intelligence?.strategy_comparison?.strategy_votes||[]).map(x=>[x.strategy,x.vote,x.evidence])}/>
+    <p className="muted-paragraph">{report.market_intelligence?.strategy_comparison?.score_definition||'Strategy score unavailable.'}</p>
+    <p className="muted-paragraph">Historical analogue method: {report.market_intelligence?.historical_analogues?.method||report.market_intelligence?.historical_analogues?.message||'Not available'} · {report.market_intelligence?.historical_analogues?.sample_warning||'Insufficient sample'}</p>
+    <p className="muted-paragraph">Evidence source: {report.market_intelligence?.evidence_source?.market||'unknown'} · {report.market_intelligence?.market_intelligence?.evidence_source?.candle_count??report.market_intelligence?.evidence_source?.candle_count??0} completed candles · {report.market_intelligence?.evidence_source?.history_records??0} recorded outcomes.</p>
+   </Panel>
+   <Panel title="Signal explanation · conflicts and risk warnings" icon={ShieldAlert}>
+    <p className="muted-paragraph">Supporting: {(report.signal_explanation?.supporting_evidence||[]).join(', ')||'None confirmed'}.</p>
+    <p className="muted-paragraph">Conflicting: {(report.signal_explanation?.conflicting_evidence||[]).join(', ')||'No opposing vote recorded'}.</p>
+    <p className="muted-paragraph">No-trade reasoning: {report.signal_explanation?.no_trade_reason||'No WAIT reason recorded.'}</p>
+    {(report.signal_explanation?.risk_warnings||[]).length?<ul>{report.signal_explanation.risk_warnings.map((x,i)=><li key={i}>{x}</li>)}</ul>:<p className="muted-paragraph">No deterministic warning flags in this snapshot.</p>}
+   </Panel>
    <Panel title="Explainable rule checks" icon={CheckCircle2}>
     <DataTable headers={['Check','Status','What it means']} rows={(assessment.checks||[]).map(x=>[x.name,<span className={'table-pill '+(x.status==='pass'||x.status==='observed'?'buy':'wait')}>{x.status}</span>,x.detail])}/>
     <p className="muted-paragraph">{assessment.reason}</p>
