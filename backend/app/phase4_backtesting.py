@@ -44,6 +44,7 @@ def _simulate(
 
     active: list[dict[str, Any]] = []
     trades: list[dict[str, Any]] = []
+    max_active_positions = 0
     for index in range(30, len(candles)):
         candle = candles[index]
         high, low, close = float(candle["high"]), float(candle["low"]), float(candle["close"])
@@ -56,6 +57,7 @@ def _simulate(
             hit_stop = low <= stop if direction == "BUY" else high >= stop
             if hit_stop:
                 trade["realized"] += (stop - trade["entry"]) * sign * trade["remaining"]
+                trade["closed_fraction"] += trade["remaining"]
                 trade["remaining"] = 0.0
                 trade["exit_price"] = stop
                 trade["exit_time"] = candle.get("time")
@@ -71,6 +73,7 @@ def _simulate(
                     filled = min(fraction, trade["remaining"])
                     trade["realized"] += (target - trade["entry"]) * sign * filled
                     trade["remaining"] -= filled
+                    trade["closed_fraction"] += filled
                     trade["filled"].append(target_no)
                     if target_no == 1 and break_even:
                         trade["stop"] = trade["entry"]
@@ -87,7 +90,9 @@ def _simulate(
                     survivors.append(trade)
 
             if trade["outcome"] in {"win", "loss"}:
-                exit_cost = (spread_price / 2.0 + slippage_price) * trade["remaining"]
+                # Charge adverse exit-side spread/slippage on every fraction actually closed,
+                # including TP scale-outs and the final stop/target fill.
+                exit_cost = (spread_price / 2.0 + slippage_price) * trade["closed_fraction"]
                 trade["realized"] -= exit_cost
                 entry_dt, exit_dt = _stamp(trade["entry_time"]), _stamp(trade["exit_time"])
                 rollovers = max(0, (exit_dt.date() - entry_dt.date()).days) if entry_dt and exit_dt else 0
@@ -125,9 +130,10 @@ def _simulate(
             "entry": round(entry, 6), "initial_stop": round(raw_stop, 6),
             "stop": raw_stop, "targets": raw_targets, "initial_risk": risk,
             "atr": float((signal.get("indicators") or {}).get("atr_14") or 0.0),
-            "remaining": 1.0, "realized": 0.0, "filled": [],
+            "remaining": 1.0, "closed_fraction": 0.0, "realized": 0.0, "filled": [],
             "outcome": "open", "sign": sign,
         })
+        max_active_positions = max(max_active_positions, len(active))
 
     # Mark remaining positions at last close, but exclude them from closed-trade
     # performance statistics to avoid treating unrealized PnL as a result.
@@ -162,7 +168,8 @@ def _simulate(
             "expectancy_r": round(sum(rs) / len(rs), 6) if rs else None,
             "profit_factor_r": round(gross_win / gross_loss, 6) if gross_loss else (None if not gross_win else "infinite"),
             "max_drawdown_r": round(drawdown, 6),
-            "max_simultaneous_positions": max_open_trades,
+            "max_simultaneous_positions": max_active_positions,
+            "max_open_trades_limit": max_open_trades,
             "statistics_include_open_positions": False,
         },
         "assumptions": {
