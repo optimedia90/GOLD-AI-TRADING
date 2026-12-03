@@ -3,8 +3,10 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from app.phase3_analysis import (classify_market_regime, build_strategy_confluence, recognize_historical_patterns, detect_false_signal_risk)
 
-def build_intelligence_report(signal: dict[str, Any], history: list[dict[str, Any]]) -> dict[str, Any]:
+
+def build_intelligence_report(signal: dict[str, Any], history: list[dict[str, Any]], candles: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Explain current rule checks and summarize historical outcomes without predicting."""
     indicators = signal.get("indicators") or {}
     structure = signal.get("market_structure") or {}
@@ -76,6 +78,30 @@ def build_intelligence_report(signal: dict[str, Any], history: list[dict[str, An
     closed = sum(item["closed_trades"] for item in historical.values())
     pending = sum(1 for item in history if item.get("outcome") == "pending")
     losses = sum(item["losses"] for item in historical.values())
+    candles = candles or []
+    regime = classify_market_regime(candles, context)
+    confluence = build_strategy_confluence(signal)
+    analogues = recognize_historical_patterns(candles, direction=direction) if candles else {
+        "status": "insufficient_data", "matches": 0, "minimum_matches": 5,
+        "message": "Completed candle history is unavailable."
+    }
+    false_risk = detect_false_signal_risk(signal, confluence, regime)
+    mtf = signal.get("multi_timeframe") or {}
+    momentum = {
+        "rsi_14": indicators.get("rsi_14"),
+        "macd": indicators.get("macd"),
+        "macd_signal": indicators.get("macd_signal"),
+        "interpretation": "Indicator readings are descriptive; missing values remain unknown."
+    }
+    liquidity_context = {
+        "structure_trend": structure.get("trend", "unknown"),
+        "liquidity_sweep": liquidity.get("liquidity_sweep"),
+        "active_order_blocks": sum(1 for key in ("bullish_order_blocks", "bearish_order_blocks") for z in zones.get(key, []) if isinstance(z, dict) and not z.get("mitigated") and not z.get("invalidated")),
+        "active_fvgs": sum(1 for key in ("bullish_fvgs", "bearish_fvgs") for z in zones.get(key, []) if isinstance(z, dict) and not z.get("mitigated") and not z.get("invalidated")),
+        "premium_discount": premium.get("zone", "unknown"),
+    }
+    supporting = [item["strategy"] for item in confluence.get("strategy_votes", []) if item["vote"] == direction and direction in {"BUY", "SELL"}]
+    opposing = [item["strategy"] for item in confluence.get("strategy_votes", []) if item["vote"] in {"BUY", "SELL"} and item["vote"] != direction]
     return {
         "status": "ok",
         "current_assessment": {
@@ -90,6 +116,23 @@ def build_intelligence_report(signal: dict[str, Any], history: list[dict[str, An
             "closed_trades": closed, "pending": pending,
             "BUY": historical["BUY"], "SELL": historical["SELL"],
             "basis": "Recorded TP1/SL outcomes; price points and no account-currency conversion.",
+        },
+        "market_intelligence": {
+            "market_regime": regime, "trend_strength": context.get("trend_strength", {}),
+            "momentum": momentum, "volatility": context.get("volatility_regime", {}),
+            "liquidity": liquidity_context, "multi_timeframe": mtf,
+            "strategy_comparison": confluence, "historical_analogues": analogues,
+            "false_signal_risk": false_risk,
+            "evidence_source": {"market": signal.get("source", "MT5 completed candles"),
+                                "candle_count": len(candles), "history_records": len(history),
+                                "candle_basis": "Completed candles only; forming candle excluded by caller."}
+        },
+        "signal_explanation": {
+            "direction": direction, "supporting_evidence": supporting,
+            "conflicting_evidence": opposing,
+            "no_trade_reason": signal.get("reason") if direction == "WAIT" else None,
+            "risk_warnings": [item["reason"] for item in false_risk.get("flags", [])],
+            "evidence_source": "Rule checks, MT5 completed candles, strategy context and local recorded outcomes."
         },
         "pattern_diagnostics": pattern_diagnostics,
         "false_signal_diagnostics": {
