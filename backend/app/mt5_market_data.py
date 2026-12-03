@@ -8,6 +8,7 @@ This module never submits, modifies, or closes orders.
 from __future__ import annotations
 
 import atexit
+import hashlib
 from datetime import datetime, timezone
 from threading import RLock
 from time import monotonic
@@ -527,6 +528,7 @@ def get_account_snapshot() -> dict[str, Any]:
                 "status": "ok",
                 "source": "MetaTrader 5 account_info",
                 "currency": getattr(account, "currency", None),
+                "tracking_account_key": hashlib.sha256((str(getattr(account, "server", "") or "") + "|" + str(getattr(account, "login", "") or "")).encode("utf-8")).hexdigest(),
                 "server": getattr(account, "server", None),
                 "balance": balance,
                 "equity": equity,
