@@ -158,3 +158,27 @@ Before exposing the API beyond localhost:
 5. Re-verify the free calendar provider contract, UTC timestamps, update cadence, attribution and outage handling before relying on news clearance.
 6. Run the full backend test suite, frontend build, API smoke tests and MT5 disconnection/reconnection tests.
 7. Keep order execution disabled. Do not expose this research API directly to the public internet without the security controls above.
+
+## Phase 5 operational health and SQLite maintenance
+
+The backend exposes:
+- `GET /health`: API process liveness only.
+- `GET /health/ready`: readiness based on a real SQLite integrity/schema check.
+- `GET /api/v1/system/status`: live MT5 terminal state plus actual SQLite health.
+- `GET /api/v1/system/metrics`: bounded rolling request-latency/status counters (last 500 requests; in-memory and reset on restart).
+
+MT5 tick responses include `tick_age_ms`, `feed_status` (`live` / `stale`) and `is_stale`. A stale quote is not represented as a fresh feed. Failed MT5 initialization uses bounded exponential retry backoff (1–30 seconds) rather than retrying on every chart poll. All MT5 integration remains read-only; broker order execution remains disabled.
+
+### Signal database backup and restore
+
+Run these commands from the `backend` directory:
+
+```powershell
+python backup_database.py backup
+python backup_database.py backup --destination data/manual-backup.db
+python backup_database.py restore data/backups/signals_YYYYMMDDTHHMMSSZ.db
+```
+
+Backups use SQLite's online backup API and are checked with `PRAGMA quick_check`. Restore validates the source schema and integrity, creates a pre-restore backup of the current database, writes a temporary database, verifies it, and then atomically replaces the live file. **Stop the FastAPI backend before restore**, especially on Windows, so no process holds the SQLite file open. Keep backup files outside source control and protect them as they contain local signal history and journal notes.
+
+These health/metrics values are operational diagnostics, not a guarantee of broker uptime or profitable signals. Request metrics are process-local and are cleared when the backend restarts.
