@@ -23,3 +23,33 @@ def test_risk_diagnostics_empty_trades_are_safe():
     assert result["max_consecutive_losses"] == 0
     assert result["worst_daily_net_r"] is None
     assert result["daily_net_r"] == []
+
+
+
+def test_management_comparison_reports_four_predeclared_modes(monkeypatch):
+    from app import phase4_validation as validation
+
+    seen = []
+
+    def fake_simulate(*args, **kwargs):
+        seen.append((kwargs["break_even"], kwargs["trailing"]))
+        return {"status": "ok", "trades": [], "metrics": {"closed_trades": 0}}
+
+    def fake_run(*args, **kwargs):
+        return {
+            "status": "ok", "trades": [], "metrics": {},
+            "monte_carlo": {"status": "ok"},
+            "cost_model": {"spread_price": kwargs["spread_price"]},
+        }
+
+    monkeypatch.setattr(validation, "_simulate", fake_simulate)
+    monkeypatch.setattr(validation, "run_phase4_backtest", fake_run)
+    report = validation.build_phase4_validation_report(
+        [], symbol="XAUUSD", timeframe="M15",
+        spread_price=0.2, slippage_price=0.05, commission_price=0.0,
+        swap_long_price_per_lot=0.0, swap_short_price_per_lot=0.0,
+        lot_size=0.01, max_open_trades=1, monte_carlo_simulations=1000,
+    )
+    assert seen == [(False, False), (True, False), (False, True), (True, True)]
+    assert len(report["management_comparison"]) == 4
+    assert report["broker_execution"]["orders_enabled"] is False
