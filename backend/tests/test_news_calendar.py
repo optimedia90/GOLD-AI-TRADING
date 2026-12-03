@@ -1,70 +1,78 @@
 import json
 from datetime import datetime, timezone
 
-import pytest
-
 from app import news_calendar
-from app.news_calendar import assess_news_risk
+from app.news_calendar import assess_news_risk, _assess_events, _normalize_free_events
 
 
-def test_calendar_unconfigured_is_explicitly_unavailable(monkeypatch):
-    monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
-    monkeypatch.delenv("FINANCE_CALENDAR_API_KEY", raising=False)
-    result = assess_news_risk("2026-12-02T12:00:00+00:00")
-    assert result["status"] == "unavailable"
+def test_free_calendar_normalizes_official_release_fields():
+    payload = {"data": [{
+        "source": "bls", "eventName": "Consumer Price Index",
+        "importance": "high", "scheduledAt": "2026-12-10T13:30:00Z",
+        "canonicalUrl": "https://example.com/cpi",
+    }]}
+    events = _normalize_free_events(payload)
+    assert events[0]["title"] == "Consumer Price Index"
+    assert events[0]["impact"] == "high"
+    assert events[0]["currency"] == "USD"
+
+
+def test_free_calendar_marks_nearby_high_impact_event():
+    stamp = datetime(2026, 12, 10, 13, 20, tzinfo=timezone.utc)
+    events = [{"time": "2026-12-10T13:30:00Z", "title": "CPI",
+               "impact": "high", "agency": "bls"}]
+    result = _assess_events(events, stamp, 30, "test free calendar")
+    assert result["status"] == "ok"
+    assert result["risk"] == "high"
+    assert result["events"][0]["minutes_from_candle"] == 10.0
+
+
+def test_incomplete_free_calendar_never_returns_clearance():
+    stamp = datetime(2026, 12, 10, 13, 20, tzinfo=timezone.utc)
+    result = _assess_events([], stamp, 30, "test", complete=False)
+    assert result["status"] == "partial"
     assert result["risk"] == "unknown"
 
 
-def test_calendar_flags_nearby_high_impact_usd_event(tmp_path, monkeypatch):
+def test_local_json_calendar_remains_available(tmp_path, monkeypatch):
     path = tmp_path / "calendar.json"
-    path.write_text(json.dumps({"events": [
-        {"time": "2026-12-02T12:15:00+00:00", "currency": "USD",
-         "impact": "high", "title": "Inflation release"},
-        {"time": "2026-12-02T12:10:00+00:00", "currency": "EUR",
-         "impact": "high", "title": "Euro event"},
-        {"time": "2026-12-02T14:00:00+00:00", "currency": "USD",
-         "impact": "high", "title": "Outside window"},
-    ]}), encoding="utf-8")
-    monkeypatch.delenv("FINANCE_CALENDAR_API_KEY", raising=False)
+    path.write_text(json.dumps({"events": [{
+        "time": "2026-12-02T12:15:00+00:00", "currency": "USD",
+        "impact": "high", "title": "Inflation release",
+    }]}), encoding="utf-8")
     monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
-
     result = assess_news_risk("2026-12-02T12:00:00+00:00")
-
     assert result["status"] == "ok"
     assert result["risk"] == "high"
-    assert len(result["events"]) == 1
-    assert result["events"][0]["title"] == "Inflation release"
+    assert result["source"] == "local JSON calendar"
 
 
-def test_calendar_invalid_feed_returns_error_not_clearance(tmp_path, monkeypatch):
+def test_invalid_local_calendar_returns_unknown_not_clearance(tmp_path, monkeypatch):
     path = tmp_path / "invalid.json"
     path.write_text("{broken", encoding="utf-8")
-    monkeypatch.delenv("FINANCE_CALENDAR_API_KEY", raising=False)
     monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
     result = assess_news_risk("2026-12-02T12:00:00+00:00")
     assert result["status"] == "error"
     assert result["risk"] == "unknown"
 
 
-def test_finance_calendar_api_maps_high_impact_usd_event(monkeypatch):
-    monkeypatch.setenv("FINANCE_CALENDAR_API_KEY", "test-secret")
+def test_free_calendar_uses_no_api_key_and_caches_response(monkeypatch):
     monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
-    news_calendar._calendar_cache.update({"key": None, "expires": 0.0, "payload": None})
+    news_calendar._cache.update({"key": None, "expires": 0.0, "payload": None, "etag": None})
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    event_time = now.isoformat()
     payload = {
-        "from": now.date().isoformat(), "to": now.date().isoformat(),
-        "count": 1, "truncated": False, "more_on_paid_plans": 0,
-        "events": [{
-            "id": "test-event", "series_code": "us-cpi", "name": "US CPI",
-            "country": "US", "category": "economic-indicators", "impact": "high",
-            "date": now.date().isoformat(), "release_at_utc": event_time,
-            "time_precision": "minute", "all_day": False, "status": "confirmed",
-            "source_url": "https://www.bls.gov/",
+        "updatedAt": now.isoformat(),
+        "data": [{
+            "source": "bls", "eventName": "US CPI", "importance": "high",
+            "scheduledAt": now.isoformat(), "canonicalUrl": "https://www.bls.gov/",
         }],
     }
 
+    class FakeHeaders(dict):
+        pass
+
     class FakeResponse:
+        headers = FakeHeaders({"ETag": '"test-etag"'})
         def __enter__(self):
             return self
         def __exit__(self, *args):
@@ -72,61 +80,27 @@ def test_finance_calendar_api_maps_high_impact_usd_event(monkeypatch):
         def read(self):
             return json.dumps(payload).encode()
 
-    captured = {}
+    calls = []
     def fake_urlopen(request, timeout):
-        captured["url"] = request.full_url
-        captured["headers"] = request.headers
+        calls.append(request)
         return FakeResponse()
 
     monkeypatch.setattr(news_calendar, "urlopen", fake_urlopen)
-    result = assess_news_risk(event_time)
+    first = assess_news_risk(now.isoformat())
+    second = assess_news_risk(now.isoformat())
+    assert first["status"] == "ok"
+    assert first["risk"] == "high"
+    assert first["source"] == "XOOMAR free official-source calendar"
+    assert second["status"] == "ok"
+    assert len(calls) == 1
+    assert "X-Api-Key" not in calls[0].headers
 
-    assert result["status"] == "ok"
-    assert result["risk"] == "high"
-    assert result["source"] == "Finance Calendar API"
-    assert result["events"][0]["title"] == "US CPI"
-    assert "pair=XAUUSD" in captured["url"]
-    assert "test-secret" not in captured["url"]
 
-
-def test_finance_calendar_incomplete_response_never_clears_news(monkeypatch):
-    monkeypatch.setenv("FINANCE_CALENDAR_API_KEY", "test-secret")
-    news_calendar._calendar_cache.update({"key": None, "expires": 0.0, "payload": None})
-    now = datetime.now(timezone.utc).replace(microsecond=0)
-    payload = {"events": [], "truncated": True, "more_on_paid_plans": 2}
-
-    class FakeResponse:
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            return False
-        def read(self):
-            return json.dumps(payload).encode()
-
-    monkeypatch.setattr(news_calendar, "urlopen", lambda request, timeout: FakeResponse())
-    result = assess_news_risk(now.isoformat())
-    assert result["status"] == "partial"
+def test_stale_free_calendar_never_clears_news(monkeypatch):
+    monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
+    monkeypatch.setattr(news_calendar, "_fetch_free_calendar", lambda stamp: {
+        "updatedAt": "2020-01-01T00:00:00Z", "data": [],
+    })
+    result = assess_news_risk("2026-12-02T12:00:00+00:00")
+    assert result["status"] == "stale"
     assert result["risk"] == "unknown"
-
-
-def test_finance_calendar_missing_release_time_is_not_clearance(monkeypatch):
-    monkeypatch.setenv("FINANCE_CALENDAR_API_KEY", "test-secret")
-    news_calendar._calendar_cache.update({"key": None, "expires": 0.0, "payload": None})
-    now = datetime.now(timezone.utc).replace(microsecond=0)
-    payload = {"events": [{
-        "name": "FOMC decision", "country": "US", "impact": "high",
-        "date": now.date().isoformat(), "release_at_utc": None, "all_day": True,
-    }], "truncated": False, "more_on_paid_plans": 0}
-
-    class FakeResponse:
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            return False
-        def read(self):
-            return json.dumps(payload).encode()
-
-    monkeypatch.setattr(news_calendar, "urlopen", lambda request, timeout: FakeResponse())
-    result = assess_news_risk(now.isoformat())
-    assert result["risk"] == "unknown"
-    assert result["uncertain_events"]
