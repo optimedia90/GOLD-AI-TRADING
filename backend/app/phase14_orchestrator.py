@@ -173,8 +173,10 @@ def _risk(c: dict[str, Any]) -> dict[str, Any]:
 def _validation(c: dict[str, Any]) -> dict[str, Any]:
     s = _dict(c.get("signal")); confluence = _dict(c.get("confluence")); direction = _vote(s.get("direction"))
     score = confluence.get("quality_score")
-    flags = _dict(c.get("phase3")).get("false_signal_diagnostics") or {}
-    critical = bool(flags.get("critical_flags")) or flags.get("status") == "blocked"
+    phase3 = _dict(c.get("phase3"))
+    flags = phase3.get("false_signal_detection") or phase3.get("false_signal_diagnostics") or {}
+    critical = (bool(flags.get("critical_flags")) or flags.get("status") == "blocked"
+                or (flags.get("risk_label") == "high" and direction in {"BUY", "SELL"}))
     if direction not in {"BUY", "SELL"} or critical: vote = "WAIT"
     elif isinstance(score, (int, float)) and score >= 60: vote = direction
     else: vote = "WAIT"
@@ -189,9 +191,13 @@ def _portfolio(c: dict[str, Any]) -> dict[str, Any]:
     p = _dict(c.get("portfolio_context")); positions = p.get("positions")
     if positions is None: return _bot_result("portfolio", "WAIT", 0, ["Open positions unavailable"],
                                              ["Portfolio exposure cannot be cleared"], "degraded")
+    performance = _dict(p.get("performance"))
     return _bot_result("portfolio", "WAIT", 0,
-                       [f"Open positions={len(positions)}", f"Gross lots={p.get('gross_lots', 'unknown')}"],
-                       list(p.get("warnings") or []), "ok", {"open_positions": len(positions), "gross_lots": p.get("gross_lots")})
+                       [f"Open positions={len(positions)}", f"Gross lots={p.get('gross_lots', 'unknown')}",
+                        f"Recorded closed signals={performance.get('closed_trades', 'unknown')}"],
+                       list(p.get("warnings") or []), "ok",
+                       {"open_positions": len(positions), "gross_lots": p.get("gross_lots"),
+                        "performance": performance})
 
 
 _BOTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
