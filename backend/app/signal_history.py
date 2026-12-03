@@ -190,7 +190,7 @@ def restore_database(backup_source: str) -> dict[str, Any]:
     temporary_path = live_path.with_name(live_path.name + ".restore.tmp")
     if temporary_path.exists():
         temporary_path.unlink()
-    source = sqlite3.connect(f"file:{source_path.as_posix()}?mode=ro", uri=True, timeout=10)
+    source = sqlite3.connect(f"{source_path.as_uri()}?mode=ro", uri=True, timeout=10)
     target = sqlite3.connect(temporary_path, timeout=10)
     try:
         source.backup(target)
