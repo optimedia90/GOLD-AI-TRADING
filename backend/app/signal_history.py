@@ -99,7 +99,7 @@ def init_db() -> None:
             "CREATE INDEX IF NOT EXISTS idx_signal_history_created "
             "ON signal_history(created_at DESC)"
         )
-        connection.execute("PRAGMA user_version = 2")
+        connection.execute("PRAGMA user_version = 3")
 
 
 def database_health() -> dict[str, Any]:
