@@ -1163,7 +1163,7 @@ function IntelligencePage() {
    <Panel title="Historical RSI pattern diagnostics" icon={LineChart}>
     {report.pattern_diagnostics?.length?<DataTable headers={['Direction','RSI band','Closed','Win rate','Sample note']} rows={report.pattern_diagnostics.map(x=>[x.direction,x.rsi_bucket,x.closed_trades,x.win_rate_percent+'%',x.sample_warning])}/>:<div className="empty-state">No closed history with RSI values is available yet.</div>}
    </Panel>
-   <Disclaimer>Historical pattern analysis is descriptive, not predictive. The checklist score is not model probability. News calendar data is not connected. This page never places orders; broker execution is disabled.</Disclaimer>
+   <Disclaimer>Historical pattern analysis is descriptive, not predictive. The checklist score is not model probability. The free USD macro calendar is integrated; stale or unavailable data remains unknown and cannot clear a setup. This page never places orders; broker execution is disabled.</Disclaimer>
   </>}
  </div>
 }
