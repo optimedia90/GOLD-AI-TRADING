@@ -100,7 +100,11 @@ export default function Phase3AnalysisPage({ timeframe = 'M15' }) {
           <section className="panel advanced-component-card">
             <div className="advanced-card-heading"><strong>Historical pattern recognition</strong><span className="advanced-status caution">{payload.historical_patterns?.matches ?? 0} matches</span></div>
             <div className="advanced-data-row"><span>Up / down / flat</span><b>{payload.historical_patterns?.up ?? 0} / {payload.historical_patterns?.down ?? 0} / {payload.historical_patterns?.flat ?? 0}</b></div>
+            <div className="advanced-data-row"><span>Favorable / adverse to signal</span><b>{payload.historical_patterns?.favorable_matches ?? '—'} / {payload.historical_patterns?.adverse_matches ?? '—'}</b></div>
+            <div className="advanced-data-row"><span>Historical favorable share</span><b>{payload.historical_patterns?.favorable_share_percent == null ? '—' : payload.historical_patterns.favorable_share_percent + '%'}</b></div>
             <div className="advanced-news-note">{payload.historical_patterns?.sample_warning || payload.historical_patterns?.message}</div>
+            <small className="advanced-muted">{payload.historical_patterns?.method || 'Analogue method unavailable.'}</small>
+            {(payload.historical_patterns?.analogue_examples || []).slice(-5).map((item, index) => <div className="advanced-data-row" key={item.pattern_end_time || index}><span>{item.pattern_end_time || 'Historical match'} · {item.similarity_percent}% match</span><b>{item.outcome} · {item.forward_change}</b></div>)}
           </section>
           <section className="panel advanced-component-card">
             <div className="advanced-card-heading"><strong>Walk-forward strategy comparison</strong><span className="advanced-status caution">Out of sample</span></div>
