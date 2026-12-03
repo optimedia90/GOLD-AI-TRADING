@@ -2,28 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
  Activity, AlertTriangle, ArrowUpRight, BarChart3, BellRing, BookOpen,
  Bot, Brain, CalendarDays, CheckCircle2, Clock3, Download,
- Gauge, LineChart, Newspaper, Pause, Play, RefreshCw, Search, Settings2,
+ Gauge, LineChart, Newspaper, Play, RefreshCw, Search, Settings2,
  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target,
  TrendingUp, Zap
 } from 'lucide-react'
 
 const MT5_SUPPORTED_TIMEFRAMES = ['M1','M5','M15','H1','H4']
 
-const agents = [
- ['Trend Analysis Module','Trend structure and directional bias','Technical'],
- ['Price Action Module','Candles, patterns and rejection zones','Technical'],
- ['SMC Analysis Module','Order blocks, BOS and CHoCH','Structure'],
- ['Liquidity Module','Liquidity pools and stop runs','Structure'],
- ['Support & Resistance Module','Key levels and supply-demand zones','Levels'],
- ['Indicator Module','RSI, MACD, EMA and ATR signals','Technical'],
- ['Multi-Timeframe Module','Higher/lower timeframe alignment','Validation'],
- ['News Intelligence Module','Macro headlines and event risk','News'],
- ['Volatility Module','ATR regime and volatility spikes','Risk'],
- ['Entry & Exit Planning Module','Entry trigger and target planning','Execution'],
- ['Risk Management Module','Position sizing and exposure checks','Risk'],
- ['Signal Validation Module','Confluence and duplicate-signal checks','Validation'],
- ['Portfolio Module','Open exposure and recorded performance','Risk'],
-]
 function PageHeading({eyebrow,title,description,tag='READ-ONLY WORKSPACE'}) {
  return <div className="workspace-page-heading"><div><span className="eyebrow">{eyebrow}<i className="live-dot"/> {tag}</span><h2>{title}</h2><p>{description}</p></div><span className="page-demo-tag"><ShieldCheck size={14}/>{tag==='DEMO MODE'?'SIMULATION':tag}</span></div>
 }
@@ -41,9 +26,6 @@ function ExportButton({rows,filename='gold-ai-export.csv'}) {
 }
 function DataTable({headers,rows}) {
  return <div className="table-scroll"><table className="workspace-table"><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>
-}
-function Progress({label,value,color='green'}) {
- return <div className="factor-row"><span>{label}</span><i><b style={{width:value+'%',background:color==='gold'?'linear-gradient(90deg,#b98b35,#f0d27b)':undefined}}/></i><strong>{value}%</strong></div>
 }
 function Switch({value,onChange,label}) { return <button type="button" role="switch" aria-checked={value} aria-label={label} className={'switch '+(value?'on':'')} onClick={()=>onChange(!value)}><i/></button> }
 
@@ -312,7 +294,7 @@ function BotsPage({timeframe='M15'}) {
    if(a.ok){const data=await a.json();setAudit(data.items||[])}
   }catch(e){setError('Orchestration API unavailable: '+(e.message||'connection error'))}
  },[])
- useEffect(()=>{loadMeta()},[loadMeta])
+ useEffect(()=>{const timer=setTimeout(()=>{loadMeta()},0);return ()=>clearTimeout(timer)},[loadMeta])
  const run=async()=>{
   if(loading)return
   setLoading(true);setError('')
@@ -1558,12 +1540,16 @@ function TradeJournalPage() {
  const [compareDates,setCompareDates]=useState({current_start:'',current_end:'',previous_start:'',previous_end:''})
  const [form,setForm]=useState({symbol:'XAUUSD',direction:'BUY',entry:'',stop_loss:'',targets:'[]',opened_at:new Date().toISOString().slice(0,16),strategy:'',timeframe:'M15',session:'',volatility:'',market_regime:'',signal_explanation:'',notes:''})
  const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
- const load=async()=>{
+ const curve=analytics?.equity_curve||[]
+ const curveValues=curve.map(x=>Number(x.cumulative_r)).filter(Number.isFinite)
+ const curveMin=Math.min(0,...curveValues),curveMax=Math.max(1,...curveValues)
+ const curvePoints=curve.map((x,i)=>{const px=curve.length<2?50:i/(curve.length-1)*700+10;const py=180-((Number(x.cumulative_r)-curveMin)/(curveMax-curveMin||1))*160;return px.toFixed(1)+','+py.toFixed(1)}).join(' ')
+ const load=useCallback(async()=>{
   setLoading(true);setError('')
   try{const response=await fetch(base+'/api/v1/trade-journal?limit=5000',{headers:{Accept:'application/json'}});const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.detail||'Trade journal unavailable.');setItems(data.items||[]);setAnalytics(data.analytics||null)}
   catch(e){setError(e.message||'Could not load journal.')}finally{setLoading(false)}
- }
- useEffect(()=>{load()},[])
+ },[base])
+ useEffect(()=>{const timer=setTimeout(()=>{load()},0);return ()=>clearTimeout(timer)},[load])
  const closeTrade=async()=>{
   setError('')
   try{const payload={exit_price:Number(closeForm.exit_price),exit_reason:closeForm.exit_reason,net_r:Number(closeForm.net_r),net_pnl:closeForm.net_pnl===''?null:Number(closeForm.net_pnl),closed_at:new Date(closeForm.closed_at).toISOString()}
