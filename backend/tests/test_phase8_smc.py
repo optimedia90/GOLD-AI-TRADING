@@ -47,6 +47,7 @@ def test_phase8_returns_all_smc_domains_and_execution_stays_disabled():
     assert result["session_liquidity"]["primary_session"] == "London"
     assert result["session_liquidity"]["kill_zone_candidates"] == ["London"]
     assert "latest_session_ranges" in result["session_liquidity"]["recent_ranges"]
+    assert result["session_liquidity"]["recent_ranges"]["latest_session_ranges"]
     assert result["multi_timeframe_alignment"]["aligned"] is True
     assert result["broker_execution"] == {
         "enabled": False, "orders_enabled": False, "mode": "signal_only"
