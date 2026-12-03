@@ -72,7 +72,7 @@ def calculate_position_size(
 def assess_risk_limits(
     *, daily_loss_percent: float | None, weekly_loss_percent: float | None,
     drawdown_percent: float | None, consecutive_losses: int | None,
-    open_positions: int, risk_per_trade_percent: float,
+    open_positions: int | None, risk_per_trade_percent: float,
     daily_limit_percent: float, weekly_limit_percent: float,
     max_drawdown_percent: float, max_consecutive_losses: int,
     max_concurrent_trades: int,
@@ -107,10 +107,15 @@ def assess_risk_limits(
             breaches.append("consecutive_losses")
         checks["consecutive_losses"] = {"status": "breached" if consecutive_value >= max_consecutive_losses else "within_limit",
                                         "actual": consecutive_value, "limit": max_consecutive_losses}
-    if open_positions >= max_concurrent_trades:
-        breaches.append("maximum_concurrent_trades")
-    checks["concurrent_trades"] = {"status": "breached" if open_positions >= max_concurrent_trades else "within_limit",
-                                   "actual": open_positions, "limit": max_concurrent_trades}
+    if open_positions is None:
+        checks["concurrent_trades"] = {"status": "unknown", "actual": None, "limit": max_concurrent_trades}
+        warnings.append("open_positions measurement unavailable.")
+    else:
+        open_count = int(_finite(open_positions, "open_positions", minimum=0))
+        if open_count >= max_concurrent_trades:
+            breaches.append("maximum_concurrent_trades")
+        checks["concurrent_trades"] = {"status": "breached" if open_count >= max_concurrent_trades else "within_limit",
+                                       "actual": open_count, "limit": max_concurrent_trades}
     return {
         "status": "blocked" if breaches else "caution" if warnings else "within_limits",
         "breaches": list(dict.fromkeys(breaches)), "warnings": warnings,
