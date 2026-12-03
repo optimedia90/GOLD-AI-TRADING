@@ -31,6 +31,7 @@ from app.assistant import answer_market_question
 from app.phase13_ai import answer_with_optional_llm, provider_status as ai_provider_status, monthly_usage as ai_monthly_usage
 from app.phase14_orchestrator import run_orchestration, orchestration_health, list_orchestration_audit
 from app.phase15_validation import (init_phase15_db, build_historical_validation, record_shadow_signal, reconcile_shadow_candle, shadow_status, stability_report)
+from app.security import (authenticate_password, enforce_rate_limit, request_identity, security_enabled, validate_security_configuration, write_audit_event, ROLE_LEVELS)
 from app.news_calendar import assess_news_risk
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -58,6 +59,7 @@ init_db()
 init_shadow_db()
 init_trade_journal()
 init_phase15_db()
+validate_security_configuration()
 
 # Bounded in-process request telemetry; intentionally excludes query strings and payloads.
 _request_metrics: deque[dict[str, Any]] = deque(maxlen=500)
@@ -68,7 +70,7 @@ app.add_middleware(
     allow_origins=_cors_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "Authorization", "X-API-Key", "X-Request-ID"],
 )
 
 @app.exception_handler(HTTPException)
@@ -129,6 +131,31 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 
 @app.middleware("http")
+async def phase16_security_middleware(request: Request, call_next):
+    identity = None
+    try:
+        enforce_rate_limit(request)
+    except HTTPException as exc:
+        return JSONResponse(status_code=exc.status_code, content={"status":"error","detail":exc.detail})
+    if os.getenv("HTTPS_ONLY", "false").lower() in {"1","true","yes","on"}:
+        local_hosts = {"localhost", "127.0.0.1", "::1"}
+        if request.url.scheme != "https" and request.url.hostname not in local_hosts:
+            return JSONResponse(status_code=426, content={"status":"error","detail":"HTTPS is required."})
+    if security_enabled() and request.url.path.startswith("/api/v1/") and request.url.path != "/api/v1/auth/token":
+        try:
+            identity = request_identity(request)
+            method = request.method.upper()
+            required_role = "viewer" if method in {"GET","HEAD","OPTIONS"} else "operator" if method in {"POST","PATCH","PUT"} else "admin"
+            if ROLE_LEVELS.get(str(identity.get("role")), 0) < ROLE_LEVELS[required_role]:
+                return JSONResponse(status_code=403, content={"status":"error","detail":"Insufficient role permissions."})
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"status":"error","detail":exc.detail})
+    response = await call_next(request)
+    write_audit_event(request, response.status_code, identity)
+    return response
+
+
+@app.middleware("http")
 async def add_security_headers(request, call_next):
     started = perf_counter()
     status_code = 500
@@ -150,6 +177,27 @@ async def add_security_headers(request, call_next):
             "duration_ms": round((perf_counter() - started) * 1000, 2),
         })
 
+
+
+@app.post("/api/v1/auth/token", tags=["security"])
+async def create_access_token(payload: dict[str, Any]) -> dict[str, Any]:
+    """Exchange configured administrator credentials for a short-lived signed token."""
+    username = str(payload.get("username", ""))
+    password = str(payload.get("password", ""))
+    if not username or not password or len(username) > 200 or len(password) > 1024:
+        raise HTTPException(status_code=400, detail="Username and password are required.")
+    token = authenticate_password(username, password)
+    return {"access_token": token, "token_type": "bearer", "expires_in": 1800,
+            "role": "admin", "broker_execution": {"enabled": False, "orders_enabled": False}}
+
+
+@app.get("/api/v1/auth/me", tags=["security"])
+async def current_identity(request: Request) -> dict[str, Any]:
+    """Return the authenticated subject and role when enforcement is enabled."""
+    if not security_enabled():
+        return {"authenticated": False, "mode": "local_development_auth_disabled"}
+    identity = request_identity(request)
+    return {"authenticated": True, "subject": identity["sub"], "role": identity["role"]}
 
 
 @app.get("/health", tags=["system"])
