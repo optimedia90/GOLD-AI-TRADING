@@ -808,6 +808,61 @@ async def signals_stats(
     return {"status": "ok", **history_stats(symbol=symbol, timeframe=normalized_timeframe)}
 
 
+@app.post("/api/v1/trade-journal/from-signal/{signal_id}", tags=["trade-journal"])
+async def import_signal_to_trade_journal(signal_id: int) -> dict[str, Any]:
+    """Copy an AI signal outcome into the journal, explicitly labelled as simulation."""
+    rows = list_history(limit=500)
+    signal = next((item for item in rows if int(item.get("id", -1)) == signal_id), None)
+    if signal is None:
+        raise HTTPException(status_code=404, detail="Signal history record not found.")
+    if signal.get("direction") not in {"BUY", "SELL"} or signal.get("entry") is None:
+        raise HTTPException(status_code=422, detail="Only BUY/SELL signals with an entry can be journaled.")
+    entry = float(signal["entry"]); stop = signal.get("stop_loss")
+    pnl = signal.get("pnl_points")
+    risk = abs(entry-float(stop)) if stop is not None else 0
+    net_r = float(pnl)/risk if pnl is not None and risk > 0 else None
+    payload = {
+        "signal_id": signal_id, "symbol": signal.get("symbol"), "direction": signal.get("direction"),
+        "entry": entry, "stop_loss": stop, "targets": signal.get("take_profits") or [],
+        "exit_price": signal.get("exit_price"), "exit_reason": signal.get("outcome_detail",{}).get("resolution_rule","") if isinstance(signal.get("outcome_detail"),dict) else "",
+        "opened_at": signal.get("candle_time"), "closed_at": signal.get("resolved_candle_time"),
+        "strategy": signal.get("method") or "AI signal", "timeframe": signal.get("timeframe"),
+        "session": (signal.get("indicators") or {}).get("session",""),
+        "signal_explanation": signal.get("reason",""), "net_r": net_r,
+        "net_pnl": None, "record_type": "signal_simulation",
+        "notes": "Imported from AI Signal History. This is a simulated signal outcome, not a verified MT5 execution."
+    }
+    try:
+        item = create_trade(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"status":"ok","item":item,"record_type":"signal_simulation","broker_execution":{"enabled":False,"orders_enabled":False}}
+
+
+@app.get("/api/v1/trade-journal/compare", tags=["trade-journal"])
+async def compare_trade_journal_periods(
+    current_start: str = Query(..., min_length=10, max_length=40),
+    current_end: str = Query(..., min_length=10, max_length=40),
+    previous_start: str = Query(..., min_length=10, max_length=40),
+    previous_end: str = Query(..., min_length=10, max_length=40),
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+) -> dict[str, Any]:
+    try:
+        dates=[datetime.fromisoformat(v.replace("Z","+00:00")) for v in (current_start,current_end,previous_start,previous_end)]
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail="Comparison dates must be ISO-8601.") from exc
+    if dates[0]>=dates[1] or dates[2]>=dates[3]:
+        raise HTTPException(status_code=422,detail="Each comparison period must have a valid chronological range.")
+    current=build_trade_analytics(list_trades(symbol=symbol,start=current_start,end=current_end,limit=5000))
+    previous=build_trade_analytics(list_trades(symbol=symbol,start=previous_start,end=previous_end,limit=5000))
+    return {"status":"ok","current_period":{"start":current_start,"end":current_end,"analytics":current},
+            "previous_period":{"start":previous_start,"end":previous_end,"analytics":previous},
+            "changes":{"closed_trades":current["closed_trades"]-previous["closed_trades"],
+                       "net_r":round(current["net_r"]-previous["net_r"],5),
+                       "win_rate_percentage_points":round((current["win_rate_percent"] or 0)-(previous["win_rate_percent"] or 0),2)},
+            "note":"Comparison uses journaled closed trades with recorded Net R only."}
+
+
 @app.post("/api/v1/trade-journal", tags=["trade-journal"])
 async def create_trade_journal_entry(payload: dict[str, Any]) -> dict[str, Any]:
     """Create a manual or verified execution journal record; no broker order is sent."""
