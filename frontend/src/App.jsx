@@ -8,6 +8,7 @@ import {
 const AISignalsPage = lazy(() => import('./AISignalsPage'))
 const AdvancedStrategyPage = lazy(() => import('./AdvancedStrategyPage'))
 const Phase3AnalysisPage = lazy(() => import('./Phase3AnalysisPage'))
+const Phase15Page = lazy(() => import('./Phase15Page'))
 const AdditionalPages = lazy(() => import('./AdditionalPages'))
 import './App.css'
 
@@ -23,6 +24,7 @@ const navItems = [
   { label: 'AI Signals', icon: Crosshair },
   { label: 'Advanced Strategy', icon: Layers3 },
   { label: 'Phase 3 AI Analysis', icon: Brain },
+  { label: 'Phase 15 Validation', icon: ShieldCheck },
   { label: 'Live Chart', icon: CandlestickChart },
   { label: 'AI Analysis', icon: Brain },
   { label: 'AI Intelligence', icon: Sparkles },
@@ -507,7 +509,7 @@ function App() {
             </div>
           </section>
           </>
-           ) : activeNav === 'AI Signals' ? <AISignalsPage /> : activeNav === 'Advanced Strategy' ? <AdvancedStrategyPage timeframe={timeframe} /> : activeNav === 'Phase 3 AI Analysis' ? <Phase3AnalysisPage timeframe={timeframe} /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
+           ) : activeNav === 'AI Signals' ? <AISignalsPage /> : activeNav === 'Advanced Strategy' ? <AdvancedStrategyPage timeframe={timeframe} /> : activeNav === 'Phase 3 AI Analysis' ? <Phase3AnalysisPage timeframe={timeframe} /> : activeNav === 'Phase 15 Validation' ? <Phase15Page timeframe={timeframe} /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
           </Suspense>
         </main>
       </div>
