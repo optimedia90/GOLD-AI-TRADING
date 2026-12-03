@@ -647,7 +647,11 @@ function RiskPage() {
  const loadAccountSnapshot=async()=>{
   setAccountLoading(true);setAccountError('')
   try{
-   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+   const curve=analytics?.equity_curve||[]
+ const curveValues=curve.map(x=>Number(x.cumulative_r)).filter(Number.isFinite)
+ const curveMin=Math.min(0,...curveValues),curveMax=Math.max(1,...curveValues)
+ const curvePoints=curve.map((x,i)=>{const px=curve.length<2?50:i/(curve.length-1)*700+10;const py=180-((Number(x.cumulative_r)-curveMin)/(curveMax-curveMin||1))*160;return px.toFixed(1)+','+py.toFixed(1)}).join(' ')
+ const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
    const response=await fetch(base+'/api/v1/account/snapshot',{headers:{Accept:'application/json'}})
    const data=await response.json()
    if(!response.ok) throw new Error(data.detail||'Account snapshot request failed.')
@@ -1498,13 +1502,13 @@ function TradeJournalPage() {
    <div className="button-row"><button className="secondary-action" onClick={()=>window.open(base+'/api/v1/trade-journal/export.csv','_blank')}>Export CSV</button><button className="secondary-action" onClick={()=>window.open(base+'/api/v1/trade-journal/report.pdf','_blank')}>Download PDF report</button><button className="secondary-action" onClick={load}>Refresh</button></div>
   </Panel>
   <Panel title="Equity curve · cumulative R" icon={LineChart}>
-   {analytics?.equity_curve?.length?<DataTable headers={['Trade','Closed at','Cumulative R','Drawdown R']} rows={analytics.equity_curve.map(x=>[x.trade,x.closed_at,x.cumulative_r,x.drawdown_r])}/>:<div className="empty-state">No closed journal trades with Net R are available yet.</div>}
+   {analytics?.equity_curve?.length?<><svg viewBox="0 0 720 200" role="img" aria-label="Cumulative R equity curve" style={{width:'100%',height:'220px',background:'rgba(15,23,42,.35)',borderRadius:'10px'}}><line x1="10" y1="180" x2="710" y2="180" stroke="rgba(148,163,184,.35)" strokeDasharray="4 4"/><polyline points={curvePoints} fill="none" stroke="#d5ad50" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/></svg><DataTable headers={['Trade','Closed at','Cumulative R','Drawdown R']} rows={analytics.equity_curve.map(x=>[x.trade,x.closed_at,x.cumulative_r,x.drawdown_r])}/></>:<div className="empty-state">No closed journal trades with Net R are available yet.</div>}
   </Panel>
   <Panel title="Trade distribution" icon={BarChart3}>
    {analytics?.trade_distribution?<DataTable headers={['R range','Trades']} rows={Object.entries(analytics.trade_distribution).map(([k,v])=>[k,v])}/>:<div className="empty-state">No distribution data yet.</div>}
   </Panel>
   <Panel title="Monthly results" icon={CalendarDays}>
-   {analytics?.monthly_heatmap&&Object.keys(analytics.monthly_heatmap).length?<DataTable headers={['Month','Net R']} rows={Object.entries(analytics.monthly_heatmap).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>[k,Number(v).toFixed(3)])}/>:<div className="empty-state">Monthly results will appear after trades are closed and Net R is recorded.</div>}
+   {analytics?.monthly_heatmap&&Object.keys(analytics.monthly_heatmap).length?<div className="metrics-grid">{Object.entries(analytics.monthly_heatmap).sort((a,b)=>a[0].localeCompare(b[0])).map(([month,value])=><div className="metric-card" key={month} style={{borderColor:Number(value)>0?'#16a34a':Number(value)<0?'#dc2626':'rgba(148,163,184,.3)'}}><span>{month}</span><strong>{Number(value)>0?'+':''}{Number(value).toFixed(2)}R</strong></div>)}</div>:<div className="empty-state">Monthly results will appear after trades are closed and Net R is recorded.</div>}
   </Panel>
   <Panel title="Performance breakdowns" icon={Activity}>
    {['by_direction','by_strategy','by_timeframe','by_session','by_volatility','by_market_regime'].map(key=><div key={key}><h4>{key.replaceAll('by_','').replaceAll('_',' ')}</h4><DataTable headers={['Group','Trades','Win rate','Net R','Expectancy R']} rows={Object.entries(analytics?.[key]||{}).map(([name,v])=>[name,v.trades,v.win_rate_percent+'%',v.net_r,v.expectancy_r])}/></div>)}
