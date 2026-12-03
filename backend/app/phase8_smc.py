@@ -6,6 +6,8 @@ not evidence of institutional orders and never broker execution instructions.
 from __future__ import annotations
 
 from typing import Any
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.signals import (
     detect_market_structure,
@@ -176,6 +178,50 @@ def _kill_zone(session_context: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _session_liquidity(candles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize recent completed Asia/London/New York session ranges using IANA clocks."""
+    definitions = {
+        "Asia": ("Asia/Tokyo", time(9, 0), time(18, 0)),
+        "London": ("Europe/London", time(8, 0), time(17, 0)),
+        "New York": ("America/New_York", time(8, 0), time(17, 0)),
+    }
+    ranges: dict[str, dict[str, Any]] = {}
+    for candle in candles:
+        try:
+            stamp = datetime.fromisoformat(str(candle.get("time", "")).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                continue
+            for name, (zone_name, start, end) in definitions.items():
+                local = stamp.astimezone(ZoneInfo(zone_name))
+                local_clock = local.time().replace(tzinfo=None)
+                if start <= local_clock < end:
+                    key = local.date().isoformat()
+                    item = ranges.setdefault(name, {}).setdefault(
+                        key, {"session": name, "local_date": key, "high": float(candle["high"]),
+                              "low": float(candle["low"]), "bars": 0,
+                              "timezone": zone_name, "window_local": f"{start:%H:%M}-{end:%H:%M}"}
+                    )
+                    item["high"] = max(item["high"], float(candle["high"]))
+                    item["low"] = min(item["low"], float(candle["low"]))
+                    item["bars"] += 1
+        except (TypeError, ValueError, ZoneInfoNotFoundError, KeyError):
+            continue
+
+    latest = {}
+    for name, by_date in ranges.items():
+        if by_date:
+            latest[name] = sorted(by_date.values(), key=lambda item: item["local_date"])[-1]
+    close = float(candles[-1]["close"]) if candles else None
+    for item in latest.values():
+        item["close_distance_to_high"] = round(item["high"] - close, 5) if close is not None else None
+        item["close_distance_to_low"] = round(close - item["low"], 5) if close is not None else None
+    return {
+        "status": "ok" if latest else "insufficient_data",
+        "latest_session_ranges": latest,
+        "note": "Ranges are aggregated from available completed candles in IANA-local session windows; incomplete history can produce partial ranges.",
+    }
+
+
 def build_smc_analysis(
     candles: list[dict[str, Any]],
     *,
@@ -195,7 +241,7 @@ def build_smc_analysis(
             "order_blocks": {"status": "insufficient_data"},
             "fair_value_gaps": {"status": "insufficient_data"},
             "premium_discount": {"status": "insufficient_data"},
-            "session_liquidity": _kill_zone(session_context or {}),
+            "session_liquidity": {**_kill_zone(session_context or {}), "recent_ranges": _session_liquidity(completed)},
             "multi_timeframe_alignment": multi_timeframe or {"status": "unavailable"},
             "broker_execution": {"enabled": False, "orders_enabled": False},
         }
