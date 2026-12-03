@@ -13,6 +13,8 @@ from threading import RLock
 from time import monotonic
 from typing import Any
 
+TIMEFRAME_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600, "H4": 14400}
+
 TIMEFRAMES = {
     "M1": "TIMEFRAME_M1",
     "M5": "TIMEFRAME_M5",
@@ -212,16 +214,37 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
             rates = mt5.copy_rates_from_pos(symbol, timeframe_constant, 0, count)
             if rates is None:
                 return {"status": "data_unavailable", "message": str(mt5.last_error()), "candles": []}
-            candles = [{
-                "time": datetime.fromtimestamp(int(row["time"]), tz=timezone.utc).isoformat(),
-                "open": float(row["open"]), "high": float(row["high"]),
-                "low": float(row["low"]), "close": float(row["close"]),
-                "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
-                "real_volume": int(row["real_volume"]),
-            } for row in rates]
+            # MT5 position results are normalized by epoch; deduplicate defensively.
+            by_time: dict[int, dict[str, Any]] = {}
+            for row in rates:
+                stamp = int(row["time"])
+                by_time[stamp] = {
+                    "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
+                    "open": float(row["open"]), "high": float(row["high"]),
+                    "low": float(row["low"]), "close": float(row["close"]),
+                    "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
+                    "real_volume": int(row["real_volume"]),
+                }
+            candles = [by_time[key] for key in sorted(by_time)]
+            now_epoch = datetime.now(timezone.utc).timestamp()
+            seconds = TIMEFRAME_SECONDS[timeframe]
+            for index, candle in enumerate(candles):
+                open_epoch = int(datetime.fromisoformat(candle["time"]).timestamp())
+                candle["is_closed"] = open_epoch + seconds <= now_epoch
+                candle["is_current"] = not candle["is_closed"] and index == len(candles) - 1
+            gaps = sum(
+                1 for left, right in zip(candles, candles[1:])
+                if (datetime.fromisoformat(right["time"]) - datetime.fromisoformat(left["time"])).total_seconds() > seconds * 1.5
+            )
             return {
-                "status": "ok", "symbol": symbol, "timeframe": timeframe,
-                "count": len(candles), "source": "MetaTrader 5 terminal", "candles": candles,
+                "status": "ok" if candles else "empty", "symbol": symbol, "timeframe": timeframe,
+                "count": len(candles), "source": "MetaTrader 5 terminal", "timezone": "UTC",
+                "duplicate_count_removed": len(rates) - len(candles), "gap_count": gaps,
+                "gap_note": "Large time gaps can represent normal broker market closures.",
+                "first_candle_time": candles[0]["time"] if candles else None,
+                "last_candle_time": candles[-1]["time"] if candles else None,
+                "forming_candle": candles[-1] if candles and not candles[-1]["is_closed"] else None,
+                "candles": candles,
             }
         except Exception as exc:
             return {"status": "error", "message": str(exc), "candles": []}
