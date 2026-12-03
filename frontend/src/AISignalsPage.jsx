@@ -372,6 +372,11 @@ export default function AISignalsPage() {
             <small>Fresh zones: {[...(signal.smc.order_blocks?.bullish || []), ...(signal.smc.order_blocks?.bearish || [])].filter(zone => zone.validity === 'fresh').length}</small>
           </div>
           <div className="confluence-reason-card">
+            <strong>Session Liquidity Ranges</strong>
+            {Object.entries(signal.smc.session_liquidity?.recent_ranges?.latest_session_ranges || {}).map(([name,range]) => <small key={name}>{name}: {formatPrice(range.low)}–{formatPrice(range.high)} · {range.bars} bars</small>)}
+            {!Object.keys(signal.smc.session_liquidity?.recent_ranges?.latest_session_ranges || {}).length && <small>Session ranges unavailable in the loaded candle history.</small>}
+          </div>
+          <div className="confluence-reason-card">
             <strong>Fair Value Gaps</strong>
             <small>Bullish: {signal.smc.fair_value_gaps?.bullish?.length ?? 0} · Bearish: {signal.smc.fair_value_gaps?.bearish?.length ?? 0}</small>
             <small>Partial/full fills and invalidations are tracked per zone.</small>
