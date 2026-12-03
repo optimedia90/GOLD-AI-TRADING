@@ -562,6 +562,7 @@ def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
             "reason": "At least 30 candles are required to warm up the indicators.",
             "entry": None, "stop_loss": None, "take_profits": [],
             "confidence": 0, "risk_reward": None,
+            "is_ai_prediction": False, "is_trade_recommendation": False,
         }
 
     completed = candles[:-1]
@@ -573,6 +574,7 @@ def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
             "reason": "Indicator warm-up is incomplete.",
             "entry": None, "stop_loss": None, "take_profits": [],
             "confidence": 0, "risk_reward": None,
+            "is_ai_prediction": False, "is_trade_recommendation": False,
         }
 
     candle = completed[-1]
