@@ -755,6 +755,26 @@ function BacktestingPage() {
  const [commissionPrice,setCommissionPrice]=useState('0')
  const [walkComparison,setWalkComparison]=useState(null)
  const [walkComparisonLoading,setWalkComparisonLoading]=useState(false)
+ const [phase41,setPhase41]=useState(null)
+ const [phase41Loading,setPhase41Loading]=useState(false)
+ const [swapLong,setSwapLong]=useState('0')
+ const [swapShort,setSwapShort]=useState('0')
+ const runPhase41Validation=async()=>{
+  setPhase41Loading(true);setError('');setPhase41(null)
+  try{
+   const query=new URLSearchParams({
+    symbol,timeframe,spread_price:String(spread),slippage_price:String(slippage),
+    commission_price:String(commissionPrice),swap_long_price_per_lot:String(swapLong),
+    swap_short_price_per_lot:String(swapShort),lot_size:'0.01',max_open_trades:'1',
+    monte_carlo_simulations:'1000'
+   })
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/phase4/validation-suite?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||!['ok','insufficient_data'].includes(data.status)) throw new Error(data.detail||data.message||'Phase 4.1 validation failed.')
+   setPhase41(data)
+  }catch(e){setError(e.message||'Could not run Phase 4.1 validation.')}
+  finally{setPhase41Loading(false)}
+ }
  const runValidation=async()=>{
   setValidationLoading(true);setError('');setValidation(null)
   try {
@@ -956,6 +976,20 @@ function BacktestingPage() {
     <p className="muted-paragraph">Per-fold breakdown</p>
     <DataTable headers={['Fold','Scenario','Closed','Win rate','Net R','Expectancy R','PF (R)']} rows={(walkComparison.folds||[]).flatMap(f=>(f.scenarios||[]).map(x=>['Fold '+f.fold,x.label,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—']))}/>
     <p className="muted-paragraph">Only the historical out-of-sample windows are included in combined results. Minimum 30 trades is a basic sample warning, not statistical proof. Use measured broker costs; commission is supplied in XAUUSD price-unit equivalent.</p>
+   </>}
+  </Panel>
+  <Panel title="Phase 4.1 · Full Validation Suite (90 / 180 / 365 days)" icon={ShieldCheck}>
+   <div className="backtest-controls">
+    <label className="field-label">Long swap (price units / lot / rollover)<input type="number" step="0.001" value={swapLong} onChange={e=>setSwapLong(e.target.value)}/></label>
+    <label className="field-label">Short swap (price units / lot / rollover)<input type="number" step="0.001" value={swapShort} onChange={e=>setSwapShort(e.target.value)}/></label>
+    <button className="gold-action" onClick={runPhase41Validation} disabled={phase41Loading||![spread,slippage,commissionPrice,swapLong,swapShort].every(v=>Number.isFinite(Number(v)))||Number(spread)<0||Number(slippage)<0||Number(commissionPrice)<0}>{phase41Loading?<RefreshCw size={14} className="spin"/>:<ShieldCheck size={14}/>} {phase41Loading?'Running validation suite…':'Run Phase 4.1 validation suite'}</button>
+   </div>
+   <p className="muted-paragraph">Runs separate 90-, 180- and 365-day historical validations, compares fixed-stop / break-even / ATR-trailing management, and includes Monte Carlo and risk diagnostics. Cost values are explicit price-unit assumptions; no broker fee or swap is inferred.</p>
+   {phase41&&<>
+    <div className="backtest-report-heading"><strong>{phase41.symbol} · {phase41.timeframe}</strong><span>{phase41.broker_execution?.mode||'historical validation only'}</span></div>
+    <DataTable headers={['Period','Status','Closed trades','Win rate','Net R','Expectancy R','Max DD R','MC status']} rows={['90','180','365'].map(period=>{const item=phase41.periods?.[period];const m=item?.baseline?.metrics||{};return [period+' days',item?.status||'unavailable',m.closed_trades??'—',pct(m.win_rate_percent),fmt(m.net_r)+'R',fmt(m.expectancy_r)+'R',fmt(m.max_drawdown_r)+'R',item?.baseline?.monte_carlo?.status||'—']})}/>
+    {['90','180','365'].map(period=>{const item=phase41.periods?.[period];if(!item||item.status!=='ok')return <p className="muted-paragraph" key={period}>{period} days: {item?.message||'Historical data unavailable.'}</p>;return <div key={period} className="backtest-validation-notes"><strong>{period}-day management comparison</strong><DataTable headers={['Management','Closed','Net R','Expectancy R','Max DD R','Max loss streak']} rows={(item.management_comparison||[]).map(x=>[x.configuration,x.metrics?.closed_trades??0,fmt(x.metrics?.net_r)+'R',fmt(x.metrics?.expectancy_r)+'R',fmt(x.metrics?.max_drawdown_r)+'R',x.risk_diagnostics?.max_consecutive_losses??0])}/><p className="muted-paragraph">Monte Carlo: {item.baseline?.monte_carlo?.status||'unavailable'} · sample {item.baseline?.monte_carlo?.sample_trades??0} trades · {item.baseline?.monte_carlo?.simulations??0} simulations</p></div>})}
+    <p className="muted-paragraph">Current broker reference is informational only. Swap triple-day rules, exact contract conversion and tick-level intrabar order are not modelled. This suite does not select a winning strategy.</p>
    </>}
   </Panel>
   <Panel title="Strategy Diagnostics · Market Behaviour Breakdown" icon={Activity}>
