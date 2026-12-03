@@ -936,6 +936,12 @@ function BacktestingPage() {
  const [phase41Loading,setPhase41Loading]=useState(false)
  const [swapLong,setSwapLong]=useState('0')
  const [swapShort,setSwapShort]=useState('0')
+ const [startDate,setStartDate]=useState('')
+ const [endDate,setEndDate]=useState('')
+ const [startingBalance,setStartingBalance]=useState('10000')
+ const [riskPercent,setRiskPercent]=useState('1')
+ const [tickSize,setTickSize]=useState('0.01')
+ const [tickValue,setTickValue]=useState('1')
  const runPhase4Grid=async()=>{
   setPhase4GridLoading(true);setError('');setPhase4Grid(null)
   try{
@@ -944,7 +950,11 @@ function BacktestingPage() {
     spread_price:String(spread),slippage_price:String(slippage),
     commission_price:String(commissionPrice),swap_long_price_per_lot:String(swapLong),
     swap_short_price_per_lot:String(swapShort),lot_size:'0.01',max_open_trades:'1',
-    monte_carlo_simulations:'1000'
+    monte_carlo_simulations:'1000',
+    ...(startDate?{start_date:startDate+'T00:00:00Z'}:{}),
+    ...(endDate?{end_date:endDate+'T23:59:59Z'}:{}),
+    starting_balance:String(startingBalance),risk_percent:String(riskPercent),
+    tick_size:String(tickSize),tick_value_per_lot:String(tickValue)
    })
    const response=await fetch(API_BASE_URL+'/api/v1/backtesting/phase4?'+query.toString(),{headers:{Accept:'application/json'}})
    const data=await response.json()
@@ -1173,8 +1183,16 @@ function BacktestingPage() {
    </>}
   </Panel>
   <Panel title="Phase 4 · Parameter Grid & Chronological Holdout" icon={SlidersHorizontal}>
+   <div className="backtest-controls">
+    <label className="field-label">Start date (optional)<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)}/></label>
+    <label className="field-label">End date (optional)<input type="date" value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
+    <label className="field-label">Starting balance<input type="number" min="1" step="any" value={startingBalance} onChange={e=>setStartingBalance(e.target.value)}/></label>
+    <label className="field-label">Risk per trade (%)<input type="number" min="0.01" max="10" step="0.01" value={riskPercent} onChange={e=>setRiskPercent(e.target.value)}/></label>
+    <label className="field-label">Tick size<input type="number" min="0.000001" step="any" value={tickSize} onChange={e=>setTickSize(e.target.value)}/></label>
+    <label className="field-label">Tick value / lot (account currency)<input type="number" min="0.000001" step="any" value={tickValue} onChange={e=>setTickValue(e.target.value)}/></label>
+   </div>
    <div className="backtest-validation-controls">
-    <button className="gold-action" onClick={runPhase4Grid} disabled={phase4GridLoading||Number(days)<30}>{phase4GridLoading?<RefreshCw size={14} className="spin"/>:<SlidersHorizontal size={14}/>} {phase4GridLoading?'Optimizing…':'Run parameter grid & holdout'}</button>
+    <button className="gold-action" onClick={runPhase4Grid} disabled={phase4GridLoading||Number(days)<30||Number(startingBalance)<=0||Number(riskPercent)<=0||Number(tickSize)<=0||Number(tickValue)<=0||(startDate&&endDate&&startDate>=endDate)}>{phase4GridLoading?<RefreshCw size={14} className="spin"/>:<SlidersHorizontal size={14}/>} {phase4GridLoading?'Optimizing…':'Run parameter grid & holdout'}</button>
    </div>
    <p className="muted-paragraph">The predeclared grid compares break-even and ATR-trailing configurations. Parameters are selected on the first 70% chronological training segment, then evaluated once on the final 30% holdout. It never changes live strategy settings.</p>
    {phase4Grid&&<>
@@ -1186,6 +1204,25 @@ function BacktestingPage() {
      ['OOS Net R',fmt(phase4Grid.optimization?.out_of_sample_metrics?.net_r)+'R','Not a forecast']
     ]}/>
     <DataTable headers={['Selected parameter','Value']} rows={Object.entries(phase4Grid.optimization?.selected_parameters||{}).map(([key,value])=>[key,String(value)])}/>
+    {phase4Grid.phase9_analytics&&<>
+     <Metrics items={[
+      ['Average win',fmt(phase4Grid.phase9_analytics.average_win_r)+'R','Closed winners'],
+      ['Average loss',fmt(phase4Grid.phase9_analytics.average_loss_r)+'R','Closed losers'],
+      ['Max losing streak',phase4Grid.phase9_analytics.max_consecutive_losses??0,'Historical sequence'],
+      ['Max winning streak',phase4Grid.phase9_analytics.max_consecutive_wins??0,'Historical sequence']
+     ]}/>
+     <p className="muted-paragraph">Daily performance · UTC</p>
+     <DataTable headers={['Date','Trades','Win rate','Net R','Expectancy R','Profit factor']} rows={(phase4Grid.phase9_analytics.daily_performance||[]).map(x=>[x.period,x.trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—'])}/>
+     <p className="muted-paragraph">Session performance · UTC</p>
+     <DataTable headers={['Session','Trades','Win rate','Net R','Expectancy R','Profit factor']} rows={(phase4Grid.phase9_analytics.session_performance||[]).map(x=>[x.session_utc,x.trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—'])}/>
+     <p className="muted-paragraph">Long vs short</p>
+     <DataTable headers={['Direction','Trades','Win rate','Net R','Expectancy R','Profit factor']} rows={(phase4Grid.phase9_analytics.direction_performance||[]).map(x=>[x.direction,x.trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—'])}/>
+     <p className="muted-paragraph">Monte Carlo maximum losing streak · 1,000 bootstrap paths</p>
+     <DataTable headers={['Median streak','75th percentile','95th percentile','Maximum observed']} rows={[[fmt(phase4Grid.monte_carlo?.max_losing_streak_percentiles?.p50,0),fmt(phase4Grid.monte_carlo?.max_losing_streak_percentiles?.p75,0),fmt(phase4Grid.monte_carlo?.max_losing_streak_percentiles?.p95,0),fmt(phase4Grid.monte_carlo?.max_losing_streak_percentiles?.maximum_observed,0)]]}/>
+     <p className="muted-paragraph">{phase4Grid.phase9_analytics.analytics_basis}</p>
+     <p className="muted-paragraph">Indicative risk sizing · {phase4Grid.risk_sizing_reference?.risk_percent}% risk / trade · budget {fmt(phase4Grid.risk_sizing_reference?.risk_budget_per_trade)} per trade. Lot sizes are reference estimates only; the simulation still uses the fixed lot size above.</p>
+     <DataTable headers={['Entry time','Side','Stop distance','Risk budget','Indicative lots']} rows={(phase4Grid.risk_sizing_reference?.trade_estimates||[]).slice(0,30).map(x=>[x.entry_time||'—',x.direction,fmt(x.stop_distance_price,3),fmt(x.risk_budget),fmt(x.indicative_lot_size,4)])}/>
+    </>}
     <p className="muted-paragraph">{phase4Grid.optimization?.policy||phase4Grid.optimization?.overfitting_controls?.join(' ')||'No parameter selection was possible with the available training sample.'}</p>
     <p className="muted-paragraph">Monte Carlo: {phase4Grid.monte_carlo?.status||'unavailable'} · {phase4Grid.monte_carlo?.sample_trades??0} closed trades · {phase4Grid.monte_carlo?.simulations??0} simulations</p>
    </>}
