@@ -327,3 +327,83 @@ def optimize_phase4_parameters(
         ],
         "broker_execution": {"enabled": False, "orders_enabled": False},
     }
+
+
+def build_phase9_analytics(trades: list[dict[str, Any]]) -> dict[str, Any]:
+    """Detailed descriptive analytics from closed simulated trades only."""
+    from collections import defaultdict
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    closed = [t for t in trades if t.get("outcome") in {"win", "loss"}
+              and t.get("r_multiple") is not None]
+    ordered = sorted(closed, key=lambda t: str(t.get("exit_time") or t.get("entry_time") or ""))
+    def stamp(trade: dict[str, Any]) -> datetime | None:
+        value = trade.get("exit_time") or trade.get("entry_time") or trade.get("signal_time")
+        return _stamp(value)
+    def bucket_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        values = [float(t["r_multiple"]) for t in rows]
+        wins = [v for v in values if v > 0]
+        losses = [v for v in values if v < 0]
+        gross_loss = abs(sum(losses))
+        return {
+            "trades": len(rows), "wins": len(wins), "losses": len(losses),
+            "win_rate_percent": round(len(wins) / len(rows) * 100, 2) if rows else None,
+            "net_r": round(sum(values), 5),
+            "expectancy_r": round(sum(values) / len(values), 5) if values else None,
+            "profit_factor_r": round(sum(wins) / gross_loss, 5) if gross_loss else (None if not wins else "infinite"),
+        }
+    daily: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    monthly: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    sessions: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    directions: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    equity, peak, max_dd = 0.0, 0.0, 0.0
+    equity_curve, drawdown_curve = [], []
+    max_streak = current_streak = 0
+    max_win_streak = current_win_streak = 0
+    for trade in ordered:
+        dt = stamp(trade)
+        if dt:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            utc = dt.astimezone(timezone.utc)
+            daily[utc.strftime("%Y-%m-%d")].append(trade)
+            monthly[utc.strftime("%Y-%m")].append(trade)
+            hour = utc.hour
+            session = "Asia" if 0 <= hour < 7 else "London" if 7 <= hour < 12 else "New York" if 12 <= hour < 17 else "Late"
+            sessions[session].append(trade)
+        directions[str(trade.get("direction") or "UNKNOWN")].append(trade)
+        value = float(trade["r_multiple"])
+        equity += value
+        peak = max(peak, equity)
+        dd = peak - equity
+        max_dd = max(max_dd, dd)
+        equity_curve.append({"time": trade.get("exit_time") or trade.get("entry_time"), "trade": len(equity_curve) + 1, "equity_r": round(equity, 5)})
+        drawdown_curve.append({"time": trade.get("exit_time") or trade.get("entry_time"), "trade": len(drawdown_curve) + 1, "drawdown_r": round(dd, 5)})
+        if value < 0:
+            current_streak += 1
+            current_win_streak = 0
+            max_streak = max(max_streak, current_streak)
+        elif value > 0:
+            current_win_streak += 1
+            current_streak = 0
+            max_win_streak = max(max_win_streak, current_win_streak)
+        else:
+            current_streak = current_win_streak = 0
+    values = [float(t["r_multiple"]) for t in ordered]
+    wins = [v for v in values if v > 0]
+    losses = [v for v in values if v < 0]
+    return {
+        "status": "ok", "closed_trades": len(ordered),
+        "average_win_r": round(sum(wins) / len(wins), 5) if wins else None,
+        "average_loss_r": round(sum(losses) / len(losses), 5) if losses else None,
+        "max_consecutive_losses": max_streak, "current_consecutive_losses": current_streak,
+        "max_consecutive_wins": max_win_streak,
+        "equity_curve": equity_curve, "drawdown_curve": drawdown_curve,
+        "daily_performance": [{"period": k, **bucket_summary(v)} for k, v in sorted(daily.items())],
+        "monthly_performance": [{"period": k, **bucket_summary(v)} for k, v in sorted(monthly.items())],
+        "session_performance": [{"session_utc": k, **bucket_summary(v)} for k, v in sorted(sessions.items())],
+        "direction_performance": [{"direction": k, **bucket_summary(v)} for k, v in sorted(directions.items())],
+        "analytics_basis": "Closed trades only, ordered by exit time; R-multiple equity is not account-currency equity.",
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    }
