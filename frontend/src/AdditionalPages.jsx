@@ -1673,7 +1673,6 @@ export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Settings') return <SettingsPage/>
  return <div className="workspace-page"><PageHeading eyebrow="WORKSPACE" title={page} description="Page is not configured."/></div>
 }
-+Number(provider.monthly_usage.estimated_cost_usd).toFixed(4)}</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment and locally recorded signal outcomes. News risk is taken from the configured calendar feed. If that feed is unavailable or stale, the response must retain an unknown-risk warning.</p></Panel></aside></div>
  </div>
 }
 
