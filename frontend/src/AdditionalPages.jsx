@@ -1655,8 +1655,6 @@ function TradeJournalPage() {
    {loading?<div className="empty-state">Loading journal…</div>:<DataTable headers={['ID','Signal ID','Symbol','Side','Entry','Exit','Exit reason','Time in trade','Strategy','TF','Session','Net R','Status']} rows={items.map(t=>[t.id,t.signal_id??'—',t.symbol,t.direction,t.entry,t.exit_price??'Open',t.exit_reason||'—',t.time_in_trade_seconds==null?'—':Math.round(t.time_in_trade_seconds/60)+' min',t.strategy||'—',t.timeframe||'—',t.session||'—',t.net_r??'—',t.closed_at?'Closed':'Open'])}/>}
   </Panel>
   <Disclaimer>Only journal entries with a closed_at timestamp and recorded net_r are included in performance calculations. Manual entries are not verified MT5 fills. No orders are placed.</Disclaimer>
- </div>
-}
 
 export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
