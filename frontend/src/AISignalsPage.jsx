@@ -148,7 +148,7 @@ export default function AISignalsPage() {
         <div className="heading-label"><span className="gold-icon"><ShieldCheck size={16}/></span> SELL + New York Shadow Test</div>
         <span className="confluence-mode">SHADOW ONLY · NO ORDERS</span>
       </div>
-      <p className="signals-note">Experimental candidate: baseline SELL signals during the approximate 13:00–20:59 UTC New York session. The baseline signal is not modified. Session hours are fixed UTC buckets and do not adjust for daylight saving.</p>
+      <p className="signals-note">Experimental candidate: baseline SELL signals during the New York session. The baseline signal is not modified. Session context uses IANA time zones and adjusts for daylight saving.</p>
       {shadowStats ? <>
         <div className="signal-kpi-grid">
           <Metric label="Eligible signals" value={shadowStats.eligible_signals ?? 0} detail="Candidate passed fixed filter"/>
@@ -176,7 +176,7 @@ export default function AISignalsPage() {
         <Metric label="Market Session" value={signal?.strategy_context?.session?.session || '—'} detail={signal?.strategy_context?.session?.timezone || 'Session unavailable'}/>
         <Metric label="News Risk" value={signal?.strategy_context?.news_risk?.risk || 'unknown'} detail={signal?.strategy_context?.news_risk?.source || 'Free calendar unavailable'}/>
       </div>
-      <p className="signals-note">{signal?.strategy_context?.news_risk?.reason || 'News risk cannot be assessed without an economic calendar feed.'} Session windows use fixed UTC hours and do not adjust for daylight saving. These context fields do not block or change BUY/SELL/WAIT.</p>
+      <p className="signals-note">{signal?.strategy_context?.news_risk?.reason || 'News risk cannot be assessed without an economic calendar feed.'} Session windows use IANA time zones and adjust for daylight saving. These context fields are informational on this baseline signal page; the Phase 2 advanced readiness gate is evaluated separately.</p>
     </section>
 
     <section className="panel confluence-panel">
