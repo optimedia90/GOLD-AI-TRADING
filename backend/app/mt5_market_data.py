@@ -123,13 +123,16 @@ def _last_tick_health(symbol: str = DEFAULT_SYMBOL) -> dict[str, Any]:
         tick_time = datetime.fromisoformat(str(previous["time"]))
         if tick_time.tzinfo is None:
             tick_time = tick_time.replace(tzinfo=timezone.utc)
-        age_ms = max(0, int((datetime.now(timezone.utc) - tick_time).total_seconds() * 1000))
+        raw_age_ms = int((datetime.now(timezone.utc) - tick_time).total_seconds() * 1000)
+        age_ms = max(0, raw_age_ms)
+        timestamp_suspect = raw_age_ms < -5000
     except (KeyError, TypeError, ValueError):
         return {"status": "unknown", "symbol": symbol, "tick_age_ms": None, "last_tick_time": None}
     return {
-        "status": "stale" if age_ms > 5000 else "live",
+        "status": "stale" if age_ms > 5000 or timestamp_suspect else "live",
         "symbol": symbol,
         "tick_age_ms": age_ms,
+        "timestamp_suspect": timestamp_suspect,
         "last_tick_time": previous.get("time"),
     }
 
