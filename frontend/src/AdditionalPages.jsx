@@ -861,12 +861,34 @@ function AssistantPage({timeframe='M15'}) {
   }catch(e){setError(e.message||'Assistant request failed.')}
   finally{setLoading(false)}
  }
+ const cost=provider?.monthly_usage?.estimated_cost_usd
+ const costLabel=cost==null?'Unknown':'USD '+Number(cost).toFixed(4)
  return <div className="workspace-page">
-  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="Ask about live rule-based market context, signal explanations and risk education" tag="DETERMINISTIC MODE"/>
-  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="live-dot"/> Context service · {timeframe} · read-only</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)} disabled={loading}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}{loading&&<div className="chat-message assistant"><span>GOLD AI</span><p>Reviewing the latest completed-candle context…</p></div>}</div>{error&&<p className="risk-warning">{error}</p>}<div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..." maxLength={1000}/><button onClick={()=>send()} disabled={!input.trim()||loading}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Deterministic answers are the fallback. Optional OpenAI-compatible LLM is backend-configured only; output is grounded in supplied evidence and usage cost is estimated. No API key is exposed in the browser. No trade execution and no financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="green">Read-only MT5</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Rule-based</b></div><div className="data-row"><span>Risk education</span><b className="wait">Context-aware</b></div><div className="data-row"><span>External LLM</span><b className={provider?.provider?.enabled?'green':'red'}>{provider?.provider?.enabled?'Configured · '+(provider.provider.model||'LLM'):'Disabled'}</b></div><div className="data-row"><span>Prompt version</span><b>{provider?.provider?.prompt_version||'—'}</b></div><div className="data-row"><span>Monthly AI calls</span><b>{provider?.monthly_usage?.calls??0}</b></div><div className="data-row"><span>Estimated monthly cost</span><b>{provider?.monthly_usage?.estimated_cost_usd==null?'Unknown':'<Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment and locally recorded signal outcomes. News risk is taken from the configured calendar feed. If that feed is unavailable or stale, the response must retain an unknown-risk warning.</p></Panel></aside></div>
+  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="Ask about live market context, signal explanations, strategies, backtests and risk" tag="DETERMINISTIC FALLBACK"/>
+  <div className="assistant-layout">
+   <section className="panel assistant-shell">
+    <div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="live-dot"/> Context service · {timeframe} · read-only</small></div></div>
+    <div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)} disabled={loading}>{p}</button>)}</div>
+    <div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}{loading&&<div className="chat-message assistant"><span>GOLD AI</span><p>Reviewing the latest completed-candle context…</p></div>}</div>
+    {error&&<p className="risk-warning">{error}</p>}
+    <div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about signals, strategies, backtests or risk..." maxLength={1000}/><button onClick={()=>send()} disabled={!input.trim()||loading}>Send <ArrowUpRight size={15}/></button></div>
+    <p className="muted-paragraph assistant-footnote">Deterministic answers are the fallback. Optional OpenAI-compatible LLM is configured on the backend only. Its output is grounded in supplied evidence and usage cost is estimated. No API key is exposed in the browser. No trade execution and no financial advice.</p>
+   </section>
+   <aside className="assistant-context">
+    <Panel title="Assistant Capabilities" icon={Sparkles}>
+     <div className="data-row"><span>Market data access</span><b className="green">Read-only MT5</b></div>
+     <div className="data-row"><span>Signal explanations</span><b className="wait">Context-aware</b></div>
+     <div className="data-row"><span>External LLM</span><b className={provider?.provider?.enabled?'green':'red'}>{provider?.provider?.enabled?'Configured · '+(provider.provider.model||'LLM'):'Disabled'}</b></div>
+     <div className="data-row"><span>Prompt version</span><b>{provider?.provider?.prompt_version||'—'}</b></div>
+     <div className="data-row"><span>Monthly AI calls</span><b>{provider?.monthly_usage?.calls??0}</b></div>
+     <div className="data-row"><span>Estimated monthly cost</span><b>{costLabel}</b></div>
+     <div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div>
+    </Panel>
+    <Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment, local signal history and—when requested—a historical simulator report. News risk unavailable or stale remains unknown. The optional LLM has no broker tools and can fall back to deterministic answers.</p></Panel>
+   </aside>
+  </div>
  </div>
 }
-
 const DEFAULT_SETTINGS = {asset:'XAUUSD',timeframe:'M15',currency:'USD',theme:'Dark',notifications:true,sound:false,compact:false,confirm:true}
 const SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
 
