@@ -199,7 +199,7 @@ async def system_status() -> dict[str, Any]:
         "api": {"status": "online", "version": "0.1.0"},
         "market_data": connection_status(),
         "database": {**database_health(), "purpose": "signal_history"},
-        "ai_inference": {"status": "not_connected", "provider": None},
+        "ai_inference": {**ai_provider_status(), "monthly_usage": ai_monthly_usage()},
         "news": {"status": "not_connected", "provider": "XOOMAR free USD economic calendar", "mode": "no_api_key", "live_status": "checked_on_calendar_request"},
         "broker_execution": {
             "status": "disabled",
