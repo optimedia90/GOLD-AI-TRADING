@@ -104,3 +104,48 @@ def test_stale_free_calendar_never_clears_news(monkeypatch):
     result = assess_news_risk("2026-12-02T12:00:00+00:00")
     assert result["status"] == "stale"
     assert result["risk"] == "unknown"
+
+
+def test_event_normalization_includes_forecast_and_classification():
+    events = _normalize_free_events({"data": [{
+        "eventName": "US Consumer Price Index", "importance": "high",
+        "scheduledAt": "2026-12-10T13:30:00Z", "actual": "3.1",
+        "forecast": "3.0", "previous": "2.9", "country": "US",
+        "currency": "USD", "source": "BLS",
+    }]})
+    assert events[0]["event_type"] == "CPI"
+    assert events[0]["forecast"] == "3.0"
+    assert events[0]["actual"] == "3.1"
+    assert events[0]["previous"] == "2.9"
+    assert events[0]["country"] == "US"
+
+
+def test_news_risk_includes_pre_and_post_event_windows():
+    stamp = datetime(2026, 12, 10, 13, 30, tzinfo=timezone.utc)
+    events = [
+        {"time": "2026-12-10T13:50:00Z", "title": "US CPI", "impact": "high", "currency": "USD"},
+        {"time": "2026-12-10T13:20:00Z", "title": "NFP", "impact": "high", "currency": "USD"},
+    ]
+    result = _assess_events(events, stamp, 5, "test", pre_event_minutes=30, post_event_minutes=30)
+    assert result["risk"] == "high"
+    assert {item["phase"] for item in result["events"]} == {"before", "after"}
+    assert result["events"][0]["event_type"] in {"CPI", "NFP"}
+    assert result["provider_health"] == "healthy"
+
+
+def test_provider_disabled_never_returns_clearance(monkeypatch):
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "disabled")
+    monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
+    result = assess_news_risk("2026-12-10T13:30:00Z")
+    assert result["status"] == "unavailable"
+    assert result["risk"] == "unknown"
+    assert result["provider_health"] == "disabled"
+
+
+def test_finance_api_provider_requires_url(monkeypatch):
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "finance_api")
+    monkeypatch.delenv("FINANCE_CALENDAR_API_URL", raising=False)
+    monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
+    result = assess_news_risk("2026-12-10T13:30:00Z")
+    assert result["status"] == "error"
+    assert result["risk"] == "unknown"
