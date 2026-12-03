@@ -23,7 +23,7 @@ const agents = [
  ['Risk Management Module','Position sizing and exposure checks','Risk'],
  ['Signal Validation Module','Confluence and duplicate-signal checks','Validation'],
 ]
-function PageHeading({eyebrow,title,description,tag='DEMO MODE'}) {
+function PageHeading({eyebrow,title,description,tag='READ-ONLY WORKSPACE'}) {
  return <div className="workspace-page-heading"><div><span className="eyebrow">{eyebrow}<i className="live-dot"/> {tag}</span><h2>{title}</h2><p>{description}</p></div><span className="page-demo-tag"><ShieldCheck size={14}/>{tag==='DEMO MODE'?'SIMULATION':tag}</span></div>
 }
 function Metric({label,value,detail,accent=''}) {
@@ -642,15 +642,11 @@ function RiskPage() {
    <div className="backtest-validation-controls"><p className="muted-paragraph">Fetch balance, equity, floating P/L and margin directly from the currently connected MetaTrader 5 account.</p><button className="gold-action" onClick={loadAccountSnapshot} disabled={accountLoading}>{accountLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {accountLoading?'Reading MT5…':'Refresh live account'}</button></div>
    {accountError&&<p className="risk-warning">{accountError}</p>}
    {accountSnapshot&&<>
-    <div className="risk-result"><span>Account balance</span><strong>{accountSnapshot.currency||''} {Number(accountSnapshot.balance).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
-    <div className="risk-result"><span>Account equity</span><strong>{accountSnapshot.currency||''} {Number(accountSnapshot.equity).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
-    <div className="risk-result"><span>Floating P/L</span><strong className={Number(accountSnapshot.floating_profit)>=0?'green':'red'}>{accountSnapshot.currency||''} {Number(accountSnapshot.floating_profit).toFixed(2)}</strong></div>
-    <div className="risk-result"><span>Today's realized P/L (UTC)</span><strong className={Number(accountSnapshot.daily_realized_pnl)>=0?'green':'red'}>{accountSnapshot.daily_realized_pnl==null?'Unavailable':(accountSnapshot.currency||'')+' '+Number(accountSnapshot.daily_realized_pnl).toFixed(2)}</strong></div>
-    <div className="risk-result"><span>Today's realized + floating P/L</span><strong className={Number(accountSnapshot.daily_total_pnl)>=0?'green':'red'}>{accountSnapshot.daily_total_pnl==null?'Unavailable':(accountSnapshot.currency||'')+' '+Number(accountSnapshot.daily_total_pnl).toFixed(2)}</strong></div>
-    <div className="risk-result"><span>Estimated daily loss %</span><strong className={Number(accountSnapshot.daily_loss_percent_estimate)>0?'red':'green'}>{accountSnapshot.daily_loss_percent_estimate==null?'Unavailable':Number(accountSnapshot.daily_loss_percent_estimate).toFixed(2)+'%'}</strong></div>
-    <div className="risk-result"><span>Used / free margin</span><strong>{Number(accountSnapshot.margin_used).toFixed(2)} / {Number(accountSnapshot.free_margin).toFixed(2)} {accountSnapshot.currency||''}</strong></div>
+    {['balance','equity','floating_profit','daily_realized_pnl','daily_total_pnl'].map((key,index)=>{const labels=['Account balance','Account equity','Floating P/L',"Today's realized P/L (UTC)","Today's realized + floating P/L"];const value=accountSnapshot[key];const formatted=value==null||!Number.isFinite(Number(value))?'Unavailable':(accountSnapshot.currency||'')+' '+Number(value).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});return <div className="risk-result" key={key}><span>{labels[index]}</span><strong>{formatted}</strong></div>})}
+    <div className="risk-result"><span>Estimated daily loss %</span><strong>{accountSnapshot.daily_loss_percent_estimate==null?'Unavailable':Number(accountSnapshot.daily_loss_percent_estimate).toFixed(2)+'%'}</strong></div>
+    <div className="risk-result"><span>Used / free margin</span><strong>{[accountSnapshot.margin_used,accountSnapshot.free_margin].map(value=>value==null||!Number.isFinite(Number(value))?'Unavailable':Number(value).toFixed(2)).join(' / ')} {accountSnapshot.currency||''}</strong></div>
     <div className="risk-result"><span>Margin level / leverage</span><strong>{accountSnapshot.margin_level_percent==null?'—':Number(accountSnapshot.margin_level_percent).toFixed(2)+'%'} / {accountSnapshot.leverage?('1:'+accountSnapshot.leverage):'—'}</strong></div>
-    <p className="muted-paragraph">Server: {accountSnapshot.server||'Not supplied'} · Snapshot: {new Date(accountSnapshot.snapshot_time).toLocaleString()} · Daily P/L is calculated from MT5 deal history since UTC midnight plus current floating P/L. Starting balance is estimated as current balance minus today's net realized deals. {accountSnapshot.daily_pnl_error?'Deal history warning: '+accountSnapshot.daily_pnl_error:''}</p>
+    <p className="muted-paragraph">Server: {accountSnapshot.server||'Not supplied'} · Snapshot: {accountSnapshot.snapshot_time?new Date(accountSnapshot.snapshot_time).toLocaleString():'Not supplied'} · Daily P/L is calculated from MT5 deal history since UTC midnight plus current floating P/L. Starting balance is estimated as current balance minus today's net realized deals. {accountSnapshot.daily_pnl_error?'Deal history warning: '+accountSnapshot.daily_pnl_error:''}</p>
    </>}
    <p className="muted-paragraph">Read-only account information. This panel does not expose account login identifiers and cannot place, modify or close orders.</p>
   </Panel>
