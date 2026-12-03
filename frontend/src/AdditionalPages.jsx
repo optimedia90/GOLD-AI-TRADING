@@ -796,6 +796,12 @@ function RiskPage() {
    <div className="backtest-validation-controls"><p className="muted-paragraph">Read-only MT5 open positions, actual gross lots, symbol exposure and account-aware risk guardrails.</p><button className="gold-action" onClick={loadRiskAssessment} disabled={assessmentLoading}>{assessmentLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {assessmentLoading?'Assessing…':'Refresh Phase 10 assessment'}</button></div>
    {assessmentError&&<p className="risk-warning">{assessmentError}</p>}
    {riskAssessment&&<>
+    <Metrics items={[
+     ['Live balance',riskAssessment.account?.balance==null?'—':(riskAssessment.account?.currency||'')+' '+Number(riskAssessment.account.balance).toFixed(2),'MT5 account snapshot'],
+     ['Live equity',riskAssessment.account?.equity==null?'—':(riskAssessment.account?.currency||'')+' '+Number(riskAssessment.account.equity).toFixed(2),'Balance plus floating P/L'],
+     ['Free margin',riskAssessment.account?.free_margin==null?'—':(riskAssessment.account?.currency||'')+' '+Number(riskAssessment.account.free_margin).toFixed(2),'Available margin'],
+     ['Leverage',riskAssessment.account?.leverage==null?'—':'1:'+riskAssessment.account.leverage,'Broker account leverage']
+    ]}/>
     <div className="risk-result"><span>Risk limit status</span><strong className={riskAssessment.risk_limits?.status==='blocked'?'red':riskAssessment.risk_limits?.status==='caution'?'gold':'green'}>{String(riskAssessment.risk_limits?.status||'unknown').toUpperCase()}</strong></div>
     <div className="risk-result"><span>Open positions / concurrent limit</span><strong>{riskAssessment.exposure?.open_positions??'—'} / {riskAssessment.exposure?.max_concurrent_trades??'—'}</strong></div>
     <div className="risk-result"><span>Gross open lots</span><strong>{riskAssessment.exposure?.gross_lots==null?'—':Number(riskAssessment.exposure.gross_lots).toFixed(3)}</strong></div>
