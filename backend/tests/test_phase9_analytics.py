@@ -32,7 +32,7 @@ def test_phase9_analytics_ignores_open_trades():
 
 
 def test_monte_carlo_includes_losing_streak_distribution():
-    result = build_monte_carlo_report(_trades(), simulations=100, seed=7)
+    result = build_monte_carlo_report(_trades() + [{"outcome": "win", "r_multiple": 0.5}], simulations=100, seed=7)
     assert result["status"] == "ok"
     streaks = result["max_losing_streak_percentiles"]
     assert 0 <= streaks["p50"] <= streaks["p75"] <= streaks["p95"]
