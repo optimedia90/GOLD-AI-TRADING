@@ -282,7 +282,7 @@ function SignalCard({ timeframe }) {
         if (!response.ok) throw new Error(data.detail || 'Signal API request failed.')
         if (!cancelled) {
           setPayload(data)
-          setFeedState(data.status === 'ok' ? 'connected' : 'unavailable')
+          setFeedState(data.signal?.status === 'blocked' ? 'blocked' : data.status === 'ok' ? 'connected' : 'unavailable')
         }
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
