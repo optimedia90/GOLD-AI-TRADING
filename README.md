@@ -138,6 +138,20 @@ The `/api/v1/analysis/phase3` endpoint and Phase 3 dashboard combine determinist
 
 All Phase 3 outputs are shadow-only. They do not override the baseline signal or authorize broker orders. Historical samples are descriptive, and small samples must not be interpreted as a performance guarantee.
 
+## Phase 7 signal lifecycle and Phase 8 Smart Money Concepts
+
+The latest-signal endpoint includes a Phase 7 lifecycle assessment and Phase 8 SMC context:
+
+- Signal lifecycle metadata records the last completed candle, entry confirmation basis, timeframe-based expiry, close-based invalidation rule, agreement/disagreement evidence and per-target risk-to-reward.
+- SQLite signal history stores the configured TP ladder, target touch sequence, lifecycle status, expiry timestamp, invalidation metadata and outcome-resolution details. Existing databases are migrated additively; existing history is retained.
+- Forward outcome tracking is direction-aware for BUY and SELL. Partial targets are recorded in order; the configured final target is required for a win. If stop and target levels occur in the same OHLC candle, stop-first is used and the ambiguous target levels are retained in the outcome detail.
+- Expiry and close-based invalidation are evaluated against subsequent completed candles. OHLC history cannot reveal the true intrabar sequence; this remains a conservative shadow assessment, not a broker fill simulation.
+- SMC context includes external/internal swing structure, BOS/CHoCH, equal highs/lows, buy-side/sell-side liquidity pools, sweeps, interpretive inducement candidates, nearby liquidity targets, bullish/bearish OB and FVG zones, mitigation/freshness/invalidation, premium/discount dealing range, DST-aware New York kill-zone context and completed-candle multi-timeframe alignment.
+- SMC zones are deterministic price-action heuristics. They do not prove institutional orders, and session windows are contextual rather than trade triggers.
+- The AI Signals workspace exposes Phase 7 quality/lifecycle and Phase 8 SMC details. These remain advisory/shadow analysis; they do not override baseline signals or enable execution.
+
+Broker execution remains disabled. All lifecycle and SMC outputs are research context, not financial advice or guaranteed trade outcomes.
+
 ## Important endpoint groups
 
 - `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
