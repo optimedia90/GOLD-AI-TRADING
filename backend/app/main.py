@@ -679,11 +679,11 @@ async def risk_assessment(
         "portfolio_correlation": correlation,
         "input_measurement_notes": {
             "weekly_loss_percent": "Caller-supplied override." if weekly_loss_percent is not None else "Estimated from MT5 week-to-date deal history plus floating P/L; UTC Monday baseline.",
-            "drawdown_percent": "Caller-supplied peak-to-equity drawdown." if drawdown_percent is not None else "Unknown; no persisted equity high-water mark is assumed.",
-            "consecutive_losses": "Caller-supplied closed-trade streak; unknown until explicitly supplied.",
+            "drawdown_percent": "Caller-supplied override." if drawdown_percent is not None else equity_tracking.get("note", "Equity tracking unavailable."),
+            "consecutive_losses": "Caller-supplied override." if consecutive_losses is not None else (actual_streak.get("basis") if actual_streak else "Broker closed-position history unavailable."),
             "concurrent_trades": "Live MT5 open-position snapshot; unknown when MT5 is unavailable.",
             "conversion_rate": "Caller-supplied conversion factor; automatically 1.0 only when broker profit currency matches account currency. Otherwise sizing is unavailable until a verified rate is supplied.",
-            "tick_value_for_sizing": "Broker loss-side tick value is preferred; falls back to generic then profit-side tick value only when loss-side value is unavailable.",
+            "tick_value_for_sizing": "Broker loss-side tick value is preferred; falls back to generic then profit-side tick value only when loss-side value is unavailable.",\n            "portfolio_correlation": correlation.get("method", "Unavailable") + "; only synchronized completed candles are used.",
         },
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_diagnostics"},
     }
