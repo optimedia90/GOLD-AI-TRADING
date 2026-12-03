@@ -691,7 +691,8 @@ function RiskPage() {
   }catch(error){setAssessmentError(error.message||'Could not load risk assessment.')}
   finally{setAssessmentLoading(false)}
  }
-\n const update=(key,value)=>{setInputs(old=>({...old,[key]:value}));setSaved(false)}
+
+ const update=(key,value)=>{setInputs(old=>({...old,[key]:value}));setSaved(false)}
  const loadSymbolSpec=async()=>{
   setSpecLoading(true);setSpecError('')
   try{
@@ -809,7 +810,8 @@ function RiskPage() {
     <p className="muted-paragraph">Unknown weekly loss, peak drawdown and loss streaks are explicitly reported as unknown unless supplied; no safety clearance is inferred from missing data.</p>
    </>}
   </Panel>
-\n  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
+
+  <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
   <Disclaimer>Position sizing is indicative and requires verified broker tick economics and account-currency conversion. Phase 10 diagnostics are read-only; no order is placed, modified, blocked or closed.</Disclaimer>
  </div>
 }
