@@ -94,3 +94,15 @@ def test_risk_analytics_normalizes_spread_and_volatility_to_stop_distance():
     assert result["volatility_risk"] == "moderate"
     assert result["estimated_swap_cost"] == -4
     assert result["broker_execution"]["enabled"] is False
+
+
+def test_unknown_open_positions_are_not_assumed_safe():
+    result = assess_risk_limits(
+        daily_loss_percent=0, weekly_loss_percent=0, drawdown_percent=0,
+        consecutive_losses=0, open_positions=None, risk_per_trade_percent=1,
+        daily_limit_percent=3, weekly_limit_percent=6, max_drawdown_percent=10,
+        max_consecutive_losses=3, max_concurrent_trades=3,
+    )
+    assert result["status"] == "caution"
+    assert result["checks"]["concurrent_trades"]["status"] == "unknown"
+    assert "open_positions measurement unavailable." in result["warnings"]
