@@ -1522,7 +1522,8 @@ export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='AI Intelligence') return <IntelligencePage/>
  if(page==='AI Bots Control') return <BotsPage/>
  if(page==='Signal History') return <HistoryPage/>
- if(page==='Performance') return <PerformancePage/>\n if(page==='Trade Journal') return <TradeJournalPage/>
+ if(page==='Performance') return <PerformancePage/>
+ if(page==='Trade Journal') return <TradeJournalPage/>
  if(page==='Backtesting') return <BacktestingPage/>
  if(page==='News & Calendar') return <NewsPage/>
  if(page==='Risk Management') return <RiskPage/>
