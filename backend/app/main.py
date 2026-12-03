@@ -1486,7 +1486,45 @@ async def phase14_run_orchestration(
         "gross_lots": round(sum(float(item.get("volume", 0) or 0) for item in positions), 4) if positions is not None else None,
         "warnings": [] if positions is not None else ["MT5 open-position snapshot unavailable"],
     }
-    risk_context = risk_monitor_stats()
+    account = get_account_snapshot()
+    specification = get_symbol_specification(symbol)
+    equity_tracking = record_equity_snapshot(account)
+    streak_data = get_closed_trade_streak()
+    risk_sizing = None
+    risk_warnings = []
+    direction = signal.get("direction")
+    entry, stop_loss = signal.get("entry"), signal.get("stop_loss")
+    if direction in {"BUY", "SELL"} and entry is not None and stop_loss is not None and account.get("status") == "ok" and specification.get("status") == "ok":
+        try:
+            profit_currency = str(specification.get("currency_profit") or "").upper()
+            account_currency = str(account.get("currency") or "").upper()
+            conversion = 1.0 if profit_currency and profit_currency == account_currency else None
+            risk_sizing = calculate_position_size(
+                balance=account["balance"], risk_percent=1.0, entry=entry, stop_loss=stop_loss,
+                tick_size=specification["trade_tick_size"],
+                tick_value=abs(specification.get("trade_tick_value_loss") or specification.get("trade_tick_value") or specification.get("trade_tick_value_profit") or 0),
+                volume_min=specification["volume_min"], volume_max=specification["volume_max"],
+                volume_step=specification["volume_step"], direction=direction, conversion_rate=conversion,
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            risk_warnings.append("Position sizing unavailable: " + str(exc))
+    else:
+        risk_warnings.append("Live account, broker specification or actionable entry/stop is unavailable.")
+    limits = assess_risk_limits(
+        daily_loss_percent=account.get("daily_loss_percent_estimate") if account.get("status") == "ok" else None,
+        weekly_loss_percent=account.get("weekly_loss_percent_estimate") if account.get("status") == "ok" else None,
+        drawdown_percent=equity_tracking.get("drawdown_percent"),
+        consecutive_losses=streak_data.get("current_consecutive_losses") if streak_data.get("status") == "ok" else None,
+        open_positions=len(positions) if positions is not None else None,
+        risk_per_trade_percent=1.0, daily_limit_percent=3.0, weekly_limit_percent=6.0,
+        max_drawdown_percent=10.0, max_consecutive_losses=3, max_concurrent_trades=3,
+    )
+    risk_context = {
+        "status": "ok" if risk_sizing and risk_sizing.get("status") == "ok" and limits.get("status") == "ok" else "unknown",
+        "position_sizing": risk_sizing, "limits": limits,
+        "warnings": risk_warnings + list(limits.get("warnings") or []),
+        "basis": "Live MT5 account and broker specification; 1% indicative risk; measured limits remain unknown when data is unavailable.",
+    }
     session_context = (signal.get("strategy_context") or {}).get("session_context", {})
     context = {
         "symbol": symbol, "timeframe": normalized, "strategy_profile": strategy_profile,
