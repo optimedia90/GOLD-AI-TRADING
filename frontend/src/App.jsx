@@ -457,9 +457,9 @@ function App() {
               <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 QUOTE · ' : 'MT5 quote · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : 'Waiting for MT5 quote'}</small>
               {(marketFeed.status === 'connected' || marketFeed.status === 'stale') && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.status === 'stale' || marketFeed.roundTripMs >= 400 ? 'red' : marketFeed.roundTripMs < 150 ? 'green' : 'wait'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}{marketFeed.status === 'stale' ? ' · FEED STALE' : ''}</small>}</div>
             </div>
-            <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="green">BULLISH</strong></div></div>
-            <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong>82% <span className="green">Bullish</span></strong></div></div>
-            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Market Session</small><strong>Session sample</strong></div></div>
+            <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="wait">See AI Analysis</strong></div></div>
+            <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong className="wait">Not calculated</strong></div></div>
+            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Market Session</small><strong>See strategy context</strong></div></div>
             <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? 'METATRADER 5' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || 'Waiting for market feed'}</span></div>
           </section>
 
@@ -480,28 +480,26 @@ function App() {
 
           <section className="lower-grid">
             <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Brain size={17} className="gold-text" /> Market Analysis (AI)</div><span className="muted">Preview</span></div>
-              <div className="data-row"><span>Market Structure</span><b className="green">Bullish (HH, HL)</b></div>
-              <div className="data-row"><span>Key Support</span><b>2,640.00</b></div>
-              <div className="data-row"><span>Key Resistance</span><b>2,655.50</b></div>
-              <div className="data-row"><span>Volatility (ATR)</span><b>8.42 <small>(Medium)</small></b></div>
-              <div className="data-row"><span>Overall Bias</span><b className="green"><TrendingUp size={14} /> BULLISH</b></div>
+              <div className="panel-heading"><div className="heading-label"><Brain size={17} className="gold-text" /> Market Analysis</div><span className="muted">Live data in AI Analysis</span></div>
+              <div className="data-row"><span>Market Structure</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Key Support / Resistance</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Volatility (ATR)</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Overall Bias</span><b className="wait">Not assessed</b></div>
             </div>
             <div className="panel lower-panel">
               <div className="panel-heading"><div className="heading-label"><Layers3 size={17} className="gold-text" /> Multi-Timeframe Outlook</div></div>
-              {['H4','H1','M15','M5','M1'].map((tf, i) => <div className="tf-row" key={tf}><b>{tf}</b><span className={i === 4 ? 'wait' : 'green'}>{i === 4 ? 'Ⅱ WAIT' : '↗ BULLISH'}</span></div>)}
+              {['H4','H1','M15','M5','M1'].map(tf => <div className="tf-row" key={tf}><b>{tf}</b><span className="wait">Open AI Analysis</span></div>)}
             </div>
             <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">Sample</span></div>
-              <div className="data-row"><span>Total Signals</span><b>8</b></div>
-              <div className="data-row"><span>Win Trades</span><b className="green">6</b></div>
-              <div className="data-row"><span>Loss Trades</span><b className="red">2</b></div>
-              <div className="data-row"><span>Win Rate</span><b>75.0%</b></div>
-              <div className="data-row"><span>Net P/L</span><b className="green">+$182.40</b></div>
+              <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">SQLite history</span></div>
+              <div className="data-row"><span>Total Signals</span><b>Open Performance</b></div>
+              <div className="data-row"><span>Win / Loss</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Win Rate</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Net P/L</span><b>Not loaded</b></div>
             </div>
             <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Target size={17} className="gold-text" /> AI Sentiment & Factors</div></div>
-              {[['Technical Analysis',85],['Market Structure',86],['Liquidity',82],['News Impact',78],['Overall Sentiment',82]].map(([name, value]) => <div className="factor-row" key={name}><span>{name}</span><i><b style={{ width: value + '%' }} /></i><strong>{value}%</strong></div>)}
+              <div className="panel-heading"><div className="heading-label"><Target size={17} className="gold-text" /> Analysis Factors</div></div>
+              <div className="empty-state">Open AI Analysis for live technical, structure, liquidity and news context. No synthetic scores are displayed.</div>
             </div>
           </section>
           </>
@@ -510,10 +508,8 @@ function App() {
         </main>
       </div>
       <footer className="news-ticker">
-        <div className="ticker-label"><Activity size={16} /> Demo Market Watch</div>
-        <span className="impact high">HIGH</span><span>USD · FOMC member speech <b>Sample event</b></span>
-        <span className="impact medium">MEDIUM</span><span>USD · Existing home sales <b>Demo event</b></span>
-        <span className="impact low">LOW</span><span>USD · Bond auction <b>Demo event</b></span>
+        <div className="ticker-label"><Activity size={16} /> Economic Calendar</div>
+        <span>No sample events are shown. Open News & Calendar for the verified feed status and upcoming USD events.</span>
         <button onClick={() => setActiveNav("News & Calendar")}><CalendarDays size={15} /> Economic Calendar</button>
       </footer>
     </div>
