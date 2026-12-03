@@ -373,6 +373,7 @@ function App() {
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
+  const [terminalStatus, setTerminalStatus] = useState('checking')
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
   useEffect(() => {
     let cancelled = false
@@ -386,13 +387,9 @@ function App() {
         const status = await response.json()
         if (cancelled) return
         const market = status.market_data || {}
-        setMarketFeed(previous => ({
-          ...previous,
-          status: market.status === 'connected' ? 'connected' : 'offline',
-          source: market.provider || market.server || previous.source,
-        }))
+        setTerminalStatus(market.status || 'offline')
       } catch (error) {
-        if (!cancelled && error.name !== 'AbortError') setMarketFeed(previous => ({ ...previous, status: 'offline' }))
+        if (!cancelled && error.name !== 'AbortError') setTerminalStatus('offline')
       }
     }
     refreshConnection()
@@ -416,8 +413,8 @@ function App() {
         <div className="system-tag"><CpuIcon /> TRADING INTELLIGENCE WORKSPACE</div>
         <div className="topbar-spacer" />
         <div className="system-online"><i /> UI Preview</div>
-        <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'MT5 Live Feed' : 'Feed unavailable'}</div>
-        <div className="top-chip broker-chip"><Wallet size={15} /> {marketFeed.status === 'connected' ? 'MT5 Connected' : marketFeed.status === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {marketFeed.status !== 'connected' && <AlertTriangle size={14} className="red" />}</div>
+        <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'Live quote' : marketFeed.status === 'stale' ? 'Quote stale' : marketFeed.status === 'checking' ? 'Checking quote' : 'Quote unavailable'}</div>
+        <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' ? 'MT5 Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {terminalStatus !== 'connected' && <AlertTriangle size={14} className="red" />}</div>
         <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
         <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
         {showProfile && <div className="notification-popover profile-popover"><strong>Demo Operator</strong><p>Gold AI workspace</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
@@ -446,7 +443,7 @@ function App() {
           {activeNav === 'Dashboard' ? (
           <>
           <div className="page-title-row">
-            <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> {marketFeed.status === 'connected' ? 'MT5 LIVE MARKET DATA' : 'DEMO / FEED UNAVAILABLE'}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
+            <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> {marketFeed.status === 'connected' ? 'MT5 LIVE MARKET DATA' : marketFeed.status === 'stale' ? 'MT5 QUOTE STALE' : 'DEMO / FEED UNAVAILABLE'}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
             <div className="date-chip"><CalendarDays size={15} /> Demo workspace</div>
           </div>
 
@@ -460,7 +457,7 @@ function App() {
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="green">BULLISH</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong>82% <span className="green">Bullish</span></strong></div></div>
             <div className="stat-card session-card"><Globe2 size={26} /><div><small>Market Session</small><strong>Session sample</strong></div></div>
-            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? 'METATRADER 5' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || 'Waiting for market feed'}</span></div>
+            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? 'METATRADER 5' : marketFeed.status === 'stale' ? 'QUOTE STALE' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || 'Waiting for market feed'}</span></div>
           </section>
 
           <section className="primary-grid">
@@ -470,7 +467,7 @@ function App() {
                 <button className="chart-tool" onClick={() => setActiveNav("Live Chart")}><SlidersHorizontal size={15} /> Indicators</button>
                 <button className="square-tool" aria-label="Open full chart" title="Open full chart" onClick={() => setActiveNav("Live Chart")}><LineChart size={16} /></button>
               </div>
-              <div className="chart-caption"><strong>XAUUSD · {timeframe} · {marketFeed.status === 'connected' ? 'MT5 FEED' : 'FEED UNAVAILABLE'}</strong><span>{marketFeed.status === 'connected' ? 'Latest close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || 'MT5') : 'Waiting for verified MT5 candle data'}</span></div>
+              <div className="chart-caption"><strong>XAUUSD · {timeframe} · {marketFeed.status === 'connected' ? 'MT5 FEED' : marketFeed.status === 'stale' ? 'STALE MT5 FEED' : 'FEED UNAVAILABLE'}</strong><span>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? 'Latest close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || 'MT5') + (marketFeed.status === 'stale' ? ' · Quote is stale; waiting for a fresh tick' : '') : 'Waiting for verified MT5 candle data'}</span></div>
               <GoldChart timeframe={timeframe} onFeedUpdate={handleFeedUpdate} />
               <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <span>Not shown on dashboard yet</span></div><small>Use Live Chart technical indicators for the calculated MT5 RSI value. No simulated RSI is displayed here.</small></div>
             </div>
