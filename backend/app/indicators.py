@@ -6,6 +6,7 @@ only emitted when broker real-volume values are present and positive.
 from __future__ import annotations
 
 from math import sqrt
+from datetime import datetime
 from typing import Any
 
 
@@ -149,8 +150,16 @@ def _vwap(candles: list[dict[str, Any]]) -> list[float | None]:
     if not volumes or any(volume <= 0 for volume in volumes):
         return [None] * len(candles)
     cumulative_pv = cumulative_volume = 0.0
+    active_session = None
     result: list[float | None] = []
     for candle, volume in zip(candles, volumes):
+        # Reset at UTC date boundaries so the line is a session/day VWAP,
+        # rather than a cumulative average across unrelated trading days.
+        stamp = datetime.fromisoformat(str(candle["time"]).replace("Z", "+00:00"))
+        session = stamp.date()
+        if session != active_session:
+            cumulative_pv = cumulative_volume = 0.0
+            active_session = session
         typical = (float(candle["high"]) + float(candle["low"]) + float(candle["close"])) / 3.0
         cumulative_pv += typical * volume
         cumulative_volume += volume
