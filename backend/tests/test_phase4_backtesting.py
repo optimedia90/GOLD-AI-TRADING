@@ -148,3 +148,22 @@ def test_phase4_rejects_targets_not_in_directional_order(monkeypatch):
     )
     assert result["entry_diagnostics"]["rejected"]["invalid_signal_levels"] > 0
     assert result["metrics"]["total_trades"] == 0
+
+
+@pytest.mark.parametrize(
+    ("spread", "trailing_multiple"),
+    [
+        (float("nan"), 1.0),
+        (float("inf"), 1.0),
+        (0.1, 0.0),
+    ],
+)
+def test_phase4_rejects_non_finite_costs_and_invalid_trailing_multiple(spread, trailing_multiple):
+    with pytest.raises(ValueError):
+        _simulate(
+            candles(), symbol="XAUUSD", timeframe="M15",
+            spread_price=spread, slippage_price=0, commission_price=0,
+            swap_long_price_per_lot=0, swap_short_price_per_lot=0,
+            lot_size=0.01, max_open_trades=1, break_even=True,
+            trailing=True, trailing_atr_multiple=trailing_multiple,
+        )
