@@ -33,6 +33,7 @@ def _simulate(
     swap_long_price_per_lot: float, swap_short_price_per_lot: float,
     lot_size: float, max_open_trades: int, break_even: bool,
     trailing: bool, trailing_atr_multiple: float,
+    entry_start_index: int = 30,
 ) -> dict[str, Any]:
     numeric_inputs = {
         "spread_price": spread_price,
@@ -123,7 +124,7 @@ def _simulate(
         active = survivors
 
         # Generate signal from data through the just-completed candle only.
-        if index >= len(candles) - 1 or len(active) >= max_open_trades:
+        if index < entry_start_index or index >= len(candles) - 1 or len(active) >= max_open_trades:
             continue
         window_start = max(0, index - LOOKBACK + 1)
         signal = generate_signal(candles[window_start:index + 1])
@@ -296,13 +297,18 @@ def optimize_phase4_parameters(
                 "policy": "No parameters selected; insufficient training trades."}
     selected = max(eligible, key=lambda c: (c["train_expectancy_r"] or float("-inf"), c["train_net_r"]))
     params = selected["parameters"]
+    # Retain pre-test candles only as indicator warm-up. No positions are
+    # carried from training and no training-period entries are permitted.
+    warmup = train[-LOOKBACK:]
+    holdout_with_warmup = warmup + test
     out = _simulate(
-        test, symbol=symbol, timeframe=timeframe, spread_price=spread_price,
+        holdout_with_warmup, symbol=symbol, timeframe=timeframe, spread_price=spread_price,
         slippage_price=slippage_price, commission_price=commission_price,
         swap_long_price_per_lot=swap_long_price_per_lot,
         swap_short_price_per_lot=swap_short_price_per_lot, lot_size=lot_size,
         max_open_trades=max_open_trades, break_even=params["break_even"],
         trailing=params["trailing_stop"], trailing_atr_multiple=params["trailing_atr_multiple"],
+        entry_start_index=len(warmup),
     )
     return {
         "status": "ok", "split": "70% chronological train / 30% untouched test",
