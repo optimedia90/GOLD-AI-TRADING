@@ -167,3 +167,14 @@ def test_phase4_rejects_non_finite_costs_and_invalid_trailing_multiple(spread, t
             lot_size=0.01, max_open_trades=1, break_even=True,
             trailing=True, trailing_atr_multiple=trailing_multiple,
         )
+
+
+def test_phase4_accepts_negative_swap_as_broker_credit():
+    result = _simulate(
+        candles(), symbol="XAUUSD", timeframe="M15",
+        spread_price=0.1, slippage_price=0.02, commission_price=0.0,
+        swap_long_price_per_lot=-0.5, swap_short_price_per_lot=-0.25,
+        lot_size=0.01, max_open_trades=1, break_even=True,
+        trailing=False, trailing_atr_multiple=1.0,
+    )
+    assert result["status"] == "ok"
