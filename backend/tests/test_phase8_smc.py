@@ -1,9 +1,12 @@
+from datetime import datetime, timedelta, timezone
+
 from app.phase8_smc import build_smc_analysis
 
 
 def _candles(count=80):
     rows = []
     price = 2300.0
+    start = datetime(2026, 12, 3, tzinfo=timezone.utc)
     for i in range(count):
         # Deterministic alternating swings with a mild upward drift.
         base = price + (0.35 if i % 2 == 0 else -0.18)
@@ -11,7 +14,7 @@ def _candles(count=80):
         low = base - (1.1 if i % 5 == 0 else 0.45)
         close = base + (0.35 if i % 3 else -0.25)
         rows.append({
-            "time": f"2026-12-03T{i:02d}:00:00+00:00",
+            "time": (start + timedelta(hours=i)).isoformat(),
             "open": round(price, 5), "high": round(max(high, close), 5),
             "low": round(min(low, close), 5), "close": round(close, 5),
         })
@@ -43,6 +46,7 @@ def test_phase8_returns_all_smc_domains_and_execution_stays_disabled():
     assert result["premium_discount"]["dealing_range"]["equilibrium"] is not None
     assert result["session_liquidity"]["primary_session"] == "London"
     assert result["session_liquidity"]["kill_zone_candidates"] == ["London"]
+    assert "latest_session_ranges" in result["session_liquidity"]["recent_ranges"]
     assert result["multi_timeframe_alignment"]["aligned"] is True
     assert result["broker_execution"] == {
         "enabled": False, "orders_enabled": False, "mode": "signal_only"
