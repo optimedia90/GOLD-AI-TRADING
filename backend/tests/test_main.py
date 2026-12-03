@@ -642,6 +642,46 @@ def test_advanced_strategy_endpoint_returns_shadow_only_context(monkeypatch):
     assert payload["broker_execution"]["orders_enabled"] is False
 
 
+
+def test_advanced_strategy_readiness_is_blocked_when_tick_is_stale(monkeypatch):
+    import app.main as main
+
+    candles = []
+    price = 2300.0
+    for index in range(100):
+        next_price = price + 0.2
+        candles.append({
+            "time": f"2026-12-02T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": price, "high": next_price + 0.5,
+            "low": price - 0.5, "close": next_price,
+        })
+        price = next_price
+
+    monkeypatch.setattr(main, "get_candles", lambda *args: {
+        "status": "ok", "candles": candles, "source": "test MT5"
+    })
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "feed_status": "stale", "is_stale": True,
+        "tick_age_ms": 8000, "time": "2026-12-02T11:00:00+00:00",
+    })
+    monkeypatch.setattr(main, "analyze_advanced_strategy", lambda *args: {
+        "status": "ok",
+        "components": {},
+        "readiness": {
+            "status": "manual_review", "decision": "MANUAL_REVIEW",
+            "blockers": [], "cautions": [], "is_trade_signal": False,
+        },
+        "mode": "shadow_only_no_signal_override",
+    })
+
+    response = client.get("/api/v1/strategy/advanced?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["readiness"]["status"] == "blocked"
+    assert payload["readiness"]["decision"] == "WAIT"
+    assert any("stale" in item.lower() for item in payload["readiness"]["blockers"])
+
 def test_advanced_strategy_endpoint_rejects_unsupported_timeframe():
     response = client.get("/api/v1/strategy/advanced?timeframe=M30")
     assert response.status_code == 422
