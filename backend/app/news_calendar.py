@@ -1,27 +1,29 @@
-"""Economic-calendar risk adapter for XAUUSD.
+"""Free USD macro-event risk adapter.
 
-Preferred source: Finance Calendar REST API (server-side API key).
-Fallback: explicitly configured local JSON file. No synthetic events are created.
+Default provider: XOOMAR's no-key public calendar API, populated from official
+BLS, BEA, Census, Federal Reserve, DOL and Treasury release schedules.
+A local JSON calendar remains available as an offline fallback.
 """
 from __future__ import annotations
 
 import json
 import os
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-FINANCE_CALENDAR_URL = "https://www.financecalendar.com/wp-json/fc/v1/calendar"
-FINANCE_CALENDAR_ATTRIBUTION = "https://www.financecalendar.com"
-_CACHE_TTL_SECONDS = 300
-_calendar_cache: dict[str, Any] = {"key": None, "expires": 0.0, "payload": None}
+FREE_CALENDAR_URL = "https://xoomar.com/api/markets/calendar"
+FREE_CALENDAR_ATTRIBUTION = "https://xoomar.com/markets/api/calendar"
+CACHE_TTL_SECONDS = 900
+MAX_FEED_AGE_HOURS = 36
+_cache: dict[str, Any] = {"key": None, "expires": 0.0, "payload": None, "etag": None}
 
 
-def _parse_aware(value: str | None) -> datetime | None:
+def _parse_aware(value: Any) -> datetime | None:
     if not value:
         return None
     try:
@@ -33,166 +35,130 @@ def _parse_aware(value: str | None) -> datetime | None:
         return None
 
 
-def _fetch_finance_calendar(api_key: str) -> dict[str, Any]:
-    """Fetch the current XAUUSD-relevant schedule; cache to respect provider quotas."""
-    today = datetime.now(timezone.utc).date()
-    cache_key = f"{today.isoformat()}:{api_key[-4:]}"
-    now_monotonic = time.monotonic()
-    if (_calendar_cache.get("key") == cache_key
-            and _calendar_cache.get("expires", 0) > now_monotonic
-            and isinstance(_calendar_cache.get("payload"), dict)):
-        return _calendar_cache["payload"]
+def _fetch_free_calendar(stamp: datetime) -> dict[str, Any]:
+    start = (stamp.date() - timedelta(days=1)).isoformat()
+    end = (stamp.date() + timedelta(days=7)).isoformat()
+    cache_key = f"{start}:{end}"
+    now = time.monotonic()
+    if _cache.get("key") == cache_key and _cache.get("expires", 0) > now:
+        return _cache["payload"]
 
-    params = urlencode({
-        "pair": "XAUUSD",
-        "impact": "high,medium,low",
-        "from": today.isoformat(),
-        "to": (today + timedelta(days=6)).isoformat(),
-        "limit": 20,
-    })
-    request = Request(
-        f"{FINANCE_CALENDAR_URL}?{params}",
-        headers={"X-API-Key": api_key, "Accept": "application/json", "User-Agent": "GoldAITrading/1.0"},
-        method="GET",
-    )
+    params = urlencode({"from": start, "to": end, "importance": "high"})
+    headers = {"Accept": "application/json", "User-Agent": "GoldAITrading/1.0"}
+    if _cache.get("key") == cache_key and _cache.get("etag"):
+        headers["If-None-Match"] = _cache["etag"]
+    request = Request(f"{FREE_CALENDAR_URL}?{params}", headers=headers, method="GET")
     try:
         with urlopen(request, timeout=12) as response:
             payload = json.loads(response.read().decode("utf-8"))
+            etag = response.headers.get("ETag")
     except HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read().decode("utf-8")[:500]
-        except Exception:
-            pass
-        raise RuntimeError(f"Finance Calendar HTTP {exc.code}: {detail or exc.reason}") from exc
+        if exc.code == 304 and isinstance(_cache.get("payload"), dict):
+            _cache["expires"] = now + CACHE_TTL_SECONDS
+            return _cache["payload"]
+        raise RuntimeError(f"Free economic calendar HTTP {exc.code}") from exc
     except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Finance Calendar request failed: {exc}") from exc
+        raise RuntimeError(f"Free economic calendar request failed: {exc}") from exc
 
-    if not isinstance(payload, dict) or not isinstance(payload.get("events"), list):
-        raise RuntimeError("Finance Calendar response did not contain a valid events array.")
-
-    _calendar_cache.update({
-        "key": cache_key,
-        "expires": now_monotonic + _CACHE_TTL_SECONDS,
-        "payload": payload,
-    })
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise RuntimeError("Free economic calendar returned an invalid data envelope.")
+    _cache.update({"key": cache_key, "expires": now + CACHE_TTL_SECONDS,
+                   "payload": payload, "etag": etag})
     return payload
 
 
-def _assess_events(
-    events: list[dict[str, Any]],
-    stamp: datetime,
-    window_minutes: int,
-    source: str,
-    complete: bool = True,
-    metadata: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    relevant: list[dict[str, Any]] = []
-    uncertain: list[dict[str, Any]] = []
+def _normalize_free_events(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    normalized = []
+    for event in payload.get("data", []):
+        if not isinstance(event, dict):
+            continue
+        scheduled = event.get("scheduledAt")
+        if not _parse_aware(scheduled):
+            continue
+        importance = str(event.get("importance") or "").lower()
+        impact = "high" if importance == "high" else "medium" if importance in {"med", "medium"} else "low"
+        normalized.append({
+            "time": scheduled,
+            "title": event.get("eventName") or "USD macro release",
+            "impact": impact,
+            "currency": "USD",
+            "source_url": event.get("canonicalUrl") or FREE_CALENDAR_ATTRIBUTION,
+            "agency": event.get("source"),
+            "actual": event.get("actual"),
+            "previous": event.get("previous"),
+        })
+    return normalized
+
+
+def _assess_events(events: list[dict[str, Any]], stamp: datetime, window_minutes: int,
+                   source: str, complete: bool = True) -> dict[str, Any]:
+    relevant = []
     for event in events:
         if not isinstance(event, dict):
             continue
-        currency = str(event.get("currency") or "").upper()
-        country = str(event.get("country") or "").upper()
-        # Finance Calendar's pair=XAUUSD filter scopes USD-relevant releases.
-        if currency and currency != "USD":
-            continue
-        if country and country not in {"US", "USA"}:
-            continue
-        impact = str(event.get("impact") or "").lower()
-        if impact not in {"high", "medium", "low"}:
-            continue
-        status = str(event.get("status") or "").lower()
-        if status == "cancelled":
-            continue
-        event_time = _parse_aware(event.get("time") or event.get("release_at_utc"))
-        event_date = str(event.get("date") or "")[:10]
+        event_time = _parse_aware(event.get("time") or event.get("scheduledAt"))
         if event_time is None:
-            if event_date == stamp.date().isoformat() and impact in {"high", "medium"}:
-                uncertain.append({
-                    "title": str(event.get("title") or event.get("name") or "USD event")[:160],
-                    "date": event_date, "impact": impact,
-                    "reason": "Release time is not confirmed; cannot clear the event window.",
-                })
             continue
         minutes = (event_time - stamp).total_seconds() / 60
         if abs(minutes) <= window_minutes:
             relevant.append({
-                "time": event_time.isoformat(),
-                "minutes_from_candle": round(minutes, 1),
-                "impact": impact,
-                "title": str(event.get("title") or event.get("name") or "USD event")[:160],
-                "currency": "USD",
-                "source_url": event.get("source_url"),
+                "time": event_time.isoformat(), "minutes_from_candle": round(minutes, 1),
+                "impact": event.get("impact", "unknown"),
+                "title": str(event.get("title") or event.get("eventName") or "USD event")[:160],
+                "currency": "USD", "source_url": event.get("source_url") or FREE_CALENDAR_ATTRIBUTION,
+                "agency": event.get("agency"),
             })
-
     relevant.sort(key=lambda item: abs(item["minutes_from_candle"]))
-    highest = "high" if any(item["impact"] == "high" for item in relevant) else (
-        "medium" if any(item["impact"] == "medium" for item in relevant) else
-        "low" if relevant else "none"
-    )
-    if uncertain:
-        highest = "unknown"
+    risk = ("high" if any(e["impact"] == "high" for e in relevant) else
+            "medium" if any(e["impact"] == "medium" for e in relevant) else
+            "low" if relevant else "none")
     if not complete and not relevant:
-        highest = "unknown"
-
-    result: dict[str, Any] = {
-        "status": "ok" if complete else "partial",
-        "risk": highest,
-        "window_minutes": window_minutes,
-        "events": relevant[:20],
-        "uncertain_events": uncertain[:20],
-        "source": source,
-        "attribution_url": FINANCE_CALENDAR_ATTRIBUTION if source == "Finance Calendar API" else None,
+        risk = "unknown"
+    return {
+        "status": "ok" if complete else "partial", "risk": risk,
+        "window_minutes": window_minutes, "events": relevant[:20],
+        "source": source, "attribution_url": FREE_CALENDAR_ATTRIBUTION,
+        "complete": complete,
     }
-    if not complete:
-        result["reason"] = "Provider response is truncated; an empty result cannot be treated as news clearance."
-    if metadata:
-        result["provider_metadata"] = metadata
-    return result
 
 
 def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, Any]:
+    """Assess nearby USD macro releases without a paid key; unknown never means clear."""
     stamp = _parse_aware(as_of)
     if stamp is None:
         return {"status": "unavailable", "risk": "unknown",
-                "reason": "A timezone-aware candle timestamp is required for news assessment."}
+                "reason": "A timezone-aware candle timestamp is required."}
 
-    api_key = os.getenv("FINANCE_CALENDAR_API_KEY", "").strip()
-    if api_key:
+    local_path = os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()
+    if local_path:
         try:
-            payload = _fetch_finance_calendar(api_key)
-            events = payload.get("events", [])
-            complete = not bool(payload.get("truncated")) and int(payload.get("more_on_paid_plans") or 0) == 0
-            return _assess_events(
-                events, stamp, window_minutes, "Finance Calendar API", complete,
-                {"count": payload.get("count"), "from": payload.get("from"),
-                 "to": payload.get("to"), "truncated": payload.get("truncated"),
-                 "more_on_paid_plans": payload.get("more_on_paid_plans"),
-                 "free_developer": payload.get("free_developer")},
-            )
-        except (RuntimeError, TypeError, ValueError) as exc:
+            payload = json.loads(Path(local_path).expanduser().read_text(encoding="utf-8"))
+            events = payload.get("events", []) if isinstance(payload, dict) else None
+            if not isinstance(events, list):
+                raise ValueError("calendar JSON must contain an events array")
+            return _assess_events(events, stamp, window_minutes, "local JSON calendar")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             return {"status": "error", "risk": "unknown",
-                    "source": "Finance Calendar API", "reason": str(exc)}
+                    "source": "local JSON calendar", "reason": f"Calendar file invalid: {exc}"}
 
-    path_value = os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()
-    if not path_value:
-        return {"status": "unavailable", "risk": "unknown",
-                "reason": "FINANCE_CALENDAR_API_KEY is not configured; no live calendar source is connected."}
     try:
-        payload = json.loads(Path(path_value).expanduser().read_text(encoding="utf-8"))
-        events = payload.get("events", []) if isinstance(payload, dict) else None
-        if not isinstance(events, list):
-            raise ValueError("calendar JSON must contain an events array")
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        return {"status": "error", "risk": "unknown", "reason": f"Calendar feed unavailable or invalid: {exc}"}
-
-    normalized = []
-    for event in events:
-        if isinstance(event, dict):
-            normalized.append({
-                **event,
-                "time": event.get("time") or event.get("release_at_utc"),
-                "title": event.get("title") or event.get("name"),
-            })
-    return _assess_events(normalized, stamp, window_minutes, "configured local JSON calendar file")
+        payload = _fetch_free_calendar(stamp)
+        updated = _parse_aware(payload.get("updatedAt"))
+        if updated is None:
+            return {"status": "partial", "risk": "unknown", "source": "XOOMAR free calendar",
+                    "reason": "Calendar update timestamp is missing; news clearance is not safe."}
+        age_hours = max(0.0, (datetime.now(timezone.utc) - updated).total_seconds() / 3600)
+        if age_hours > MAX_FEED_AGE_HOURS:
+            return {"status": "stale", "risk": "unknown", "source": "XOOMAR free calendar",
+                    "updated_at": updated.isoformat(), "age_hours": round(age_hours, 1),
+                    "reason": "Free calendar is older than 36 hours; news clearance is not assumed."}
+        events = _normalize_free_events(payload)
+        result = _assess_events(events, stamp, window_minutes, "XOOMAR free official-source calendar")
+        result.update({"updated_at": updated.isoformat(), "age_hours": round(age_hours, 1),
+                       "attribution_url": FREE_CALENDAR_ATTRIBUTION,
+                       "provider_source": payload.get("source"),
+                       "license": payload.get("license")})
+        return result
+    except (RuntimeError, TypeError, ValueError) as exc:
+        return {"status": "error", "risk": "unknown", "source": "XOOMAR free calendar",
+                "reason": str(exc)}
