@@ -737,14 +737,32 @@ async def phase4_historical_backtest(
     lot_size: float = Query(default=0.01, gt=0, le=100, allow_inf_nan=False),
     max_open_trades: int = Query(default=3, ge=1, le=10),
     monte_carlo_simulations: int = Query(default=1000, ge=100, le=10000),
+    start_date: str | None = Query(default=None, max_length=40),
+    end_date: str | None = Query(default=None, max_length=40),
+    starting_balance: float = Query(default=10000.0, gt=0, le=100000000, allow_inf_nan=False),
+    risk_percent: float = Query(default=1.0, gt=0, le=10, allow_inf_nan=False),
+    tick_size: float = Query(default=0.01, gt=0, allow_inf_nan=False),
+    tick_value_per_lot: float = Query(default=1.0, gt=0, allow_inf_nan=False),
 ) -> dict[str, Any]:
-    """Phase 4 portfolio simulation; costs are explicit price-unit assumptions, never broker orders."""
-    from app.phase4_backtesting import run_phase4_backtest, optimize_phase4_parameters
+    """Phase 9 portfolio simulation with custom dates and risk sizing reference; never broker orders."""
+    from app.phase4_backtesting import run_phase4_backtest, optimize_phase4_parameters, build_phase9_analytics
     normalized = timeframe.upper()
     if normalized not in {"M5", "M15", "H1", "H4"}:
         raise HTTPException(status_code=422, detail="Phase 4 supports M5, M15, H1 and H4.")
     end = datetime.now(timezone.utc)
-    market_data = get_historical_candles(symbol, normalized, end - timedelta(days=days), end)
+    try:
+        requested_end = datetime.fromisoformat(end_date.replace("Z", "+00:00")) if end_date else end
+        requested_start = datetime.fromisoformat(start_date.replace("Z", "+00:00")) if start_date else requested_end - timedelta(days=days)
+        if requested_start.tzinfo is None:
+            requested_start = requested_start.replace(tzinfo=timezone.utc)
+        if requested_end.tzinfo is None:
+            requested_end = requested_end.replace(tzinfo=timezone.utc)
+        requested_start, requested_end = requested_start.astimezone(timezone.utc), requested_end.astimezone(timezone.utc)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="start_date and end_date must be valid ISO-8601 timestamps.") from exc
+    if requested_start >= requested_end or (requested_end - requested_start).days > 730:
+        raise HTTPException(status_code=422, detail="Date range must be chronological and no longer than 730 days.")
+    market_data = get_historical_candles(symbol, normalized, requested_start, requested_end)
     if market_data.get("status") != "ok":
         return {"status": market_data.get("status", "unavailable"),
                 "message": market_data.get("message", "Historical MT5 data is unavailable."),
@@ -760,6 +778,24 @@ async def phase4_historical_backtest(
         lot_size=lot_size, max_open_trades=max_open_trades,
         monte_carlo_simulations=monte_carlo_simulations,
     )
+    if report.get("status") == "ok":
+        report["phase9_analytics"] = build_phase9_analytics(report.get("trades", []))
+        risk_budget = starting_balance * risk_percent / 100.0
+        risk_rows = []
+        for trade in report.get("trades", []):
+            distance = abs(float(trade.get("entry", 0)) - float(trade.get("initial_stop", trade.get("stop", 0))))
+            units = distance / tick_size
+            suggested_lots = risk_budget / (units * tick_value_per_lot) if units > 0 else None
+            risk_rows.append({"entry_time": trade.get("entry_time"), "direction": trade.get("direction"),
+                              "stop_distance_price": round(distance, 6),
+                              "risk_budget": round(risk_budget, 2),
+                              "indicative_lot_size": round(suggested_lots, 4) if suggested_lots is not None else None})
+        report["risk_sizing_reference"] = {
+            "starting_balance": starting_balance, "risk_percent": risk_percent,
+            "risk_budget_per_trade": round(risk_budget, 2), "tick_size": tick_size,
+            "tick_value_per_lot": tick_value_per_lot, "trade_estimates": risk_rows,
+            "note": "Indicative sizing only. The portfolio simulation still uses fixed lot_size; confirm MT5 contract and profit-currency details."
+        }
     report["optimization"] = optimize_phase4_parameters(
         candles, symbol=symbol, timeframe=normalized,
         spread_price=spread_price, slippage_price=slippage_price,
@@ -769,6 +805,7 @@ async def phase4_historical_backtest(
         lot_size=lot_size, max_open_trades=max_open_trades,
     )
     report["days_requested"] = days
+    report["requested_date_range"] = {"start": requested_start.isoformat(), "end": requested_end.isoformat()}
     report["data_source"] = {
         "provider": market_data.get("source"), "timezone": market_data.get("timezone"),
         "count": market_data.get("count", 0),
