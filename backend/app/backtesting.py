@@ -344,16 +344,21 @@ def build_monte_carlo_report(
     rng = random.Random(seed)
     final_returns: list[float] = []
     drawdowns: list[float] = []
+    losing_streaks: list[float] = []
     sample_size = len(values)
     for _ in range(simulations):
         path = [rng.choice(values) for _ in range(sample_size)]
         equity = peak = max_drawdown = 0.0
+        streak = max_streak = 0
         for result in path:
             equity += result
             peak = max(peak, equity)
             max_drawdown = max(max_drawdown, peak - equity)
+            streak = streak + 1 if result < 0 else 0
+            max_streak = max(max_streak, streak)
         final_returns.append(equity)
         drawdowns.append(max_drawdown)
+        losing_streaks.append(float(max_streak))
 
     def percentile(data: list[float], value: float) -> float:
         ordered = sorted(data)
@@ -377,6 +382,12 @@ def build_monte_carlo_report(
             "p50": percentile(drawdowns, 0.50),
             "p75": percentile(drawdowns, 0.75),
             "p95": percentile(drawdowns, 0.95),
+        },
+        "max_losing_streak_percentiles": {
+            "p50": percentile(losing_streaks, 0.50),
+            "p75": percentile(losing_streaks, 0.75),
+            "p95": percentile(losing_streaks, 0.95),
+            "maximum_observed": max(losing_streaks),
         },
         "probability_of_negative_net_r_percent": round(
             sum(value < 0 for value in final_returns) / simulations * 100, 2
