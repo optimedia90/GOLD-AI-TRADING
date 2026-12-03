@@ -559,6 +559,71 @@ def get_account_snapshot() -> dict[str, Any]:
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
             }
 
+def get_closed_trade_streak(lookback_days: int = 365) -> dict[str, Any]:
+    """Calculate the current loss streak from completed broker positions, not signal outcomes."""
+    mt5 = _load_mt5()
+    safe = {"broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"}}
+    if mt5 is None:
+        return {"status": "unavailable", "message": "MetaTrader5 package is not installed.", **safe}
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error()), **safe}
+            now = datetime.now(timezone.utc)
+            start = now - __import__("datetime").timedelta(days=lookback_days)
+            deals = mt5.history_deals_get(start, now)
+            if deals is None:
+                return {"status": "data_unavailable", "message": str(mt5.last_error()), **safe}
+            positions_now = mt5.positions_get()
+            if positions_now is None:
+                return {"status": "data_unavailable", "message": "Open positions could not be read to distinguish partial closes.", **safe}
+            open_ids = {int(getattr(p, "identifier", getattr(p, "ticket", 0)) or 0) for p in positions_now}
+            grouped: dict[int, dict[str, Any]] = {}
+            entry_out = int(getattr(mt5, "DEAL_ENTRY_OUT", 1))
+            entry_out_by = int(getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
+            for deal in deals:
+                position_id = int(getattr(deal, "position_id", 0) or 0)
+                if not position_id:
+                    continue
+                row = grouped.setdefault(position_id, {"net_pnl": 0.0, "closed_at": None, "has_exit": False})
+                row["net_pnl"] += (
+                    float(getattr(deal, "profit", 0.0) or 0.0)
+                    + float(getattr(deal, "commission", 0.0) or 0.0)
+                    + float(getattr(deal, "swap", 0.0) or 0.0)
+                    + float(getattr(deal, "fee", 0.0) or 0.0)
+                )
+                if int(getattr(deal, "entry", -1)) in {entry_out, entry_out_by}:
+                    row["has_exit"] = True
+                    stamp = int(getattr(deal, "time", 0) or 0)
+                    row["closed_at"] = max(stamp, int(row["closed_at"] or 0))
+            closed = []
+            for position_id, row in grouped.items():
+                if row["has_exit"] and position_id not in open_ids and row["closed_at"]:
+                    closed.append({
+                        "position_id": position_id,
+                        "net_pnl": round(float(row["net_pnl"]), 8),
+                        "closed_at": datetime.fromtimestamp(int(row["closed_at"]), tz=timezone.utc).isoformat(),
+                    })
+            closed.sort(key=lambda item: item["closed_at"])
+            current_streak = 0
+            for trade in reversed(closed):
+                if trade["net_pnl"] < 0:
+                    current_streak += 1
+                else:
+                    break
+            return {
+                "status": "ok" if closed else "insufficient_history",
+                "current_consecutive_losses": current_streak if closed else None,
+                "closed_positions_analyzed": len(closed),
+                "lookback_days": lookback_days,
+                "latest_closed_at": closed[-1]["closed_at"] if closed else None,
+                "basis": "Broker history grouped by position ID; net P/L includes profit, commission, swap and fee. Partial positions still open are excluded.",
+                **safe,
+            }
+        except Exception as exc:
+            return {"status": "error", "message": str(exc), **safe}
+
+
 def get_open_positions() -> dict[str, Any]:
     """Read open MT5 positions for exposure diagnostics; never changes positions."""
     mt5 = _load_mt5()
