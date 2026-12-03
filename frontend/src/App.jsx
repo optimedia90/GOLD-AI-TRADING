@@ -373,6 +373,8 @@ function App() {
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
+  const [terminalStatus, setTerminalStatus] = useState('checking')
+  const [databaseStatus, setDatabaseStatus] = useState('checking')
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
   useEffect(() => {
     let cancelled = false
@@ -386,13 +388,10 @@ function App() {
         const status = await response.json()
         if (cancelled) return
         const market = status.market_data || {}
-        setMarketFeed(previous => ({
-          ...previous,
-          status: market.status === 'connected' ? 'connected' : 'offline',
-          source: market.provider || market.server || previous.source,
-        }))
+        setTerminalStatus(market.status || 'unknown')
+        setDatabaseStatus(status.database?.status || 'unknown')
       } catch (error) {
-        if (!cancelled && error.name !== 'AbortError') setMarketFeed(previous => ({ ...previous, status: 'offline' }))
+        if (!cancelled && error.name !== 'AbortError') { setTerminalStatus('offline'); setDatabaseStatus('unavailable') }
       }
     }
     refreshConnection()
@@ -415,9 +414,9 @@ function App() {
         </div>
         <div className="system-tag"><CpuIcon /> TRADING INTELLIGENCE WORKSPACE</div>
         <div className="topbar-spacer" />
-        <div className="system-online"><i /> UI Preview</div>
+        <div className="system-online"><i /> {databaseStatus === 'connected' ? 'API + DB Ready' : databaseStatus.toUpperCase()}</div>
         <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'MT5 Live Feed' : 'Feed unavailable'}</div>
-        <div className="top-chip broker-chip"><Wallet size={15} /> {marketFeed.status === 'connected' ? 'MT5 Connected' : marketFeed.status === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {marketFeed.status !== 'connected' && <AlertTriangle size={14} className="red" />}</div>
+        <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' ? 'MT5 Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 ' + terminalStatus.replaceAll('_', ' ')} {terminalStatus !== 'connected' && <AlertTriangle size={14} className="red" />}</div>
         <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
         <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
         {showProfile && <div className="notification-popover profile-popover"><strong>Demo Operator</strong><p>Gold AI workspace</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
