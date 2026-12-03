@@ -726,7 +726,7 @@ function SettingsPage() {
 function BacktestingPage() {
  const [symbol,setSymbol]=useState('XAUUSD')
  const [timeframe,setTimeframe]=useState('M15')
- const [days,setDays]=useState('7')
+ const [days,setDays]=useState('90')
  const [spread,setSpread]=useState('0')
  const [slippage,setSlippage]=useState('0')
  const [report,setReport]=useState(null)
@@ -1003,7 +1003,7 @@ function BacktestingPage() {
    </div>
    <p className="muted-paragraph">The predeclared grid compares break-even and ATR-trailing configurations. Parameters are selected on the first 70% chronological training segment, then evaluated once on the final 30% holdout. It never changes live strategy settings.</p>
    {phase4Grid&&<>
-    <div className="backtest-report-heading"><strong>{phase4Grid.symbol} · {phase4Grid.timeframe} · {phase4Grid.optimization?.candidate_count??0} candidates</strong><span>{phase4Grid.optimization?.split||'Holdout report'}</span></div>
+    <div className="backtest-report-heading"><strong>{phase4Grid.symbol} · {phase4Grid.timeframe} · {phase4Grid.optimization?.candidate_count??0} candidates</strong><span>{phase4Grid.optimization?.status||'Holdout report'}</span></div>
     <Metrics items={[
      ['Training trades',phase4Grid.optimization?.training_selection?.train_closed_trades??'—','Selected candidate'],
      ['Training expectancy',fmt(phase4Grid.optimization?.training_selection?.train_expectancy_r)+'R','Selection only'],
