@@ -141,6 +141,7 @@ All Phase 3 outputs are shadow-only. They do not override the baseline signal or
 ## Important endpoint groups
 
 - `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
+- `/api/v1/news/calendar`: upcoming USD macro events from the no-key calendar adapter; stale or unavailable feeds return unknown risk rather than a clear schedule.
 - `/api/v1/signals/*`: deterministic signal assessments, history and journal.
 - `/api/v1/intelligence/insights`: explainable rule checks and descriptive historical diagnostics.
 - `/api/v1/assistant/ask`: deterministic market-context explanations; not an external LLM.
@@ -154,6 +155,6 @@ Before exposing the API beyond localhost:
 2. Terminate TLS at a trusted reverse proxy; restrict CORS to exact production frontend origins.
 3. Add rate limiting, request-size limits, structured logs, alerting and secret management.
 4. Configure durable storage, automated encrypted backups and tested restore procedures.
-5. Add an economic-calendar provider only after source, timezone, update cadence and outage handling are defined.
+5. Re-verify the free calendar provider contract, UTC timestamps, update cadence, attribution and outage handling before relying on news clearance.
 6. Run the full backend test suite, frontend build, API smoke tests and MT5 disconnection/reconnection tests.
 7. Keep order execution disabled. Do not expose this research API directly to the public internet without the security controls above.
