@@ -34,11 +34,24 @@ def _simulate(
     lot_size: float, max_open_trades: int, break_even: bool,
     trailing: bool, trailing_atr_multiple: float,
 ) -> dict[str, Any]:
+    numeric_inputs = {
+        "spread_price": spread_price,
+        "slippage_price": slippage_price,
+        "commission_price": commission_price,
+        "swap_long_price_per_lot": swap_long_price_per_lot,
+        "swap_short_price_per_lot": swap_short_price_per_lot,
+        "lot_size": lot_size,
+        "trailing_atr_multiple": trailing_atr_multiple,
+    }
+    if any(not math.isfinite(float(value)) for value in numeric_inputs.values()):
+        raise ValueError("All price, cost, lot-size and trailing inputs must be finite numbers.")
     if min(spread_price, slippage_price, commission_price,
            swap_long_price_per_lot, swap_short_price_per_lot) < 0:
         raise ValueError("All cost inputs must be non-negative.")
     if lot_size <= 0 or not 1 <= max_open_trades <= 10:
         raise ValueError("lot_size must be positive and max_open_trades must be 1..10.")
+    if trailing_atr_multiple <= 0:
+        raise ValueError("trailing_atr_multiple must be greater than zero.")
     if len(candles) < 32:
         return {"status": "insufficient_data", "trades": [], "metrics": {},
                 "message": "At least 32 completed candles are required.",
@@ -139,7 +152,7 @@ def _simulate(
             rejected_entries["stop_wrong_side_or_gap"] += 1
             continue
         risk = abs(entry - raw_stop)
-        if not __import__("math").isfinite(atr) or atr <= 0:
+        if not math.isfinite(atr) or atr <= 0:
             rejected_entries["invalid_atr"] += 1
             continue
         if risk < atr * MIN_STOP_RISK_ATR_MULTIPLE:
