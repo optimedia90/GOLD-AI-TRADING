@@ -1436,6 +1436,8 @@ function TradeJournalPage() {
  const [analytics,setAnalytics]=useState(null)
  const [loading,setLoading]=useState(false)
  const [error,setError]=useState('')
+ const [closeForm,setCloseForm]=useState({id:'',exit_price:'',exit_reason:'',net_r:'',net_pnl:'',closed_at:new Date().toISOString().slice(0,16)})
+ const [signalId,setSignalId]=useState('')
  const [form,setForm]=useState({symbol:'XAUUSD',direction:'BUY',entry:'',stop_loss:'',targets:'[]',opened_at:new Date().toISOString().slice(0,16),strategy:'',timeframe:'M15',session:'',volatility:'',market_regime:'',signal_explanation:'',notes:''})
  const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
  const load=async()=>{
