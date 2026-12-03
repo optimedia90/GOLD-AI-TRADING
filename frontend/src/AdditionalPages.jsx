@@ -83,7 +83,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
      if(initialLoad||!previous.length)return data.candles
      const latest=data.candles[data.candles.length-1]
      const oldLast=previous[previous.length-1]
-     if(!oldLast||latest.time>oldLast.time)return [...previous.slice(-199),latest]
+     if(!oldLast||latest.time>oldLast.time)return [...previous.slice(-499),latest]
      if(latest.time===oldLast.time){
       if(latest.close===oldLast.close&&latest.high===oldLast.high&&latest.low===oldLast.low&&latest.tick_volume===oldLast.tick_volume)return previous
       return [...previous.slice(0,-1),latest]
@@ -155,7 +155,11 @@ function LiveChartPage({timeframe,setTimeframe}) {
     const response=await fetch(apiBase+'/api/v1/market-data/candles?'+params,{signal:controller.signal,headers:{Accept:'application/json'}})
     const data=await response.json()
     if(response.ok&&data.status==='ok'&&Array.isArray(data.candles)){
-     setCandles(data.candles)
+     setCandles(previous=>{
+      const byTime=new Map(previous.map(candle=>[candle.time,candle]))
+      data.candles.forEach(candle=>byTime.set(candle.time,candle))
+      return [...byTime.values()].sort((a,b)=>a.time.localeCompare(b.time)).slice(-500)
+     })
      setHistoryMessage((data.gap_count||0)+' detected time gaps in recent history (may include market closures).')
     }
     const indicatorParams=new URLSearchParams({symbol:asset,timeframe,count:'200'})
