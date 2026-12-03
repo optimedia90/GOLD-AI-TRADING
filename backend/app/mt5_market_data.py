@@ -10,6 +10,7 @@ from __future__ import annotations
 import atexit
 from datetime import datetime, timezone
 from threading import RLock
+from time import monotonic
 from typing import Any
 
 TIMEFRAMES = {
@@ -25,6 +26,8 @@ _mt5_lock = RLock()
 _mt5_module: Any = None
 _mt5_initialized = False
 _last_tick_by_symbol: dict[str, dict[str, Any]] = {}
+_next_initialize_at = 0.0
+_initialize_backoff_seconds = 1.0
 
 
 def _load_mt5():
@@ -37,7 +40,7 @@ def _load_mt5():
 
 def _ensure_initialized(mt5: Any) -> bool:
     """Initialize once per loaded MT5 module; keep the session for process life."""
-    global _mt5_module, _mt5_initialized
+    global _mt5_module, _mt5_initialized, _next_initialize_at, _initialize_backoff_seconds
     if _mt5_module is not mt5:
         _mt5_module = mt5
         _mt5_initialized = False
@@ -50,6 +53,8 @@ def _ensure_initialized(mt5: Any) -> bool:
             try:
                 terminal = terminal_info_fn()
                 if terminal is not None and getattr(terminal, "connected", True) is not False:
+                    _next_initialize_at = 0.0
+                    _initialize_backoff_seconds = 1.0
                     return True
             except Exception:
                 pass
@@ -63,13 +68,22 @@ def _ensure_initialized(mt5: Any) -> bool:
             # terminal_info; preserve the previous initialized-session path.
             return True
 
+    now = monotonic()
+    if now < _next_initialize_at:
+        return False
+
     try:
         _mt5_initialized = bool(mt5.initialize())
     except Exception:
         _mt5_initialized = False
 
     if not _mt5_initialized:
+        _next_initialize_at = now + _initialize_backoff_seconds
+        _initialize_backoff_seconds = min(30.0, _initialize_backoff_seconds * 2.0)
         return False
+
+    _next_initialize_at = 0.0
+    _initialize_backoff_seconds = 1.0
 
     terminal_info_fn = getattr(mt5, "terminal_info", None)
     if callable(terminal_info_fn):
