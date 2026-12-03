@@ -185,6 +185,7 @@ def _assess_events(events: list[dict[str, Any]], stamp: datetime, window_minutes
     relevant.sort(key=lambda item: abs(item["minutes_from_candle"]))
     risk = ("high" if any(e["impact"] == "high" for e in relevant) else
             "medium" if any(e["impact"] == "medium" for e in relevant) else
+            "unknown" if any(e["impact"] == "unknown" for e in relevant) else
             "low" if relevant else "none")
     if not complete and not relevant:
         risk = "unknown"
