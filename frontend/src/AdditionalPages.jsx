@@ -1626,7 +1626,16 @@ function TradeJournalPage() {
    {analytics?.trade_distribution?<DataTable headers={['R range','Trades']} rows={Object.entries(analytics.trade_distribution).map(([k,v])=>[k,v])}/>:<div className="empty-state">No distribution data yet.</div>}
   </Panel>
   <Panel title="Monthly results" icon={CalendarDays}>
-   {analytics?.monthly_heatmap&&Object.keys(analytics.monthly_heatmap).length?<div className="metrics-grid">{Object.entries(analytics.monthly_heatmap).sort((a,b)=>a[0].localeCompare(b[0])).map(([month,value])=><div className="metric-card" key={month} style={{borderColor:Number(value)>0?'#16a34a':Number(value)<0?'#dc2626':'rgba(148,163,184,.3)'}}><span>{month}</span><strong>{Number(value)>0?'+':''}{Number(value).toFixed(2)}R</strong></div>)}</div>:<div className="empty-state">Monthly results will appear after trades are closed and Net R is recorded.</div>}
+    {analytics && analytics.monthly_heatmap && Object.keys(analytics.monthly_heatmap).length > 0 ? (
+     <div className="metrics-grid">
+      {Object.entries(analytics.monthly_heatmap).map(([month, value]) => (
+       <div className="metric-card" key={month}>
+        <span>{month}</span>
+        <strong>{Number(value).toFixed(2)}R</strong>
+       </div>
+      ))}
+     </div>
+    ) : <div className="empty-state">Monthly results will appear after trades are closed and Net R is recorded.</div>}
   </Panel>
   <Panel title="Daily and weekly performance" icon={CalendarDays}>
    <h4>Daily Net R</h4>
