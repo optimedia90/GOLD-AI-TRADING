@@ -96,6 +96,12 @@ def _assess_events(events: list[dict[str, Any]], stamp: datetime, window_minutes
     for event in events:
         if not isinstance(event, dict):
             continue
+        currency = str(event.get("currency") or "").upper()
+        country = str(event.get("country") or "").upper()
+        if currency and currency != "USD":
+            continue
+        if country and country not in {"US", "USA"}:
+            continue
         event_time = _parse_aware(event.get("time") or event.get("scheduledAt"))
         if event_time is None:
             continue
