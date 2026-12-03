@@ -124,7 +124,7 @@ def _simulate(
         active = survivors
 
         # Generate signal from data through the just-completed candle only.
-        if index < entry_start_index or index >= len(candles) - 1 or len(active) >= max_open_trades:
+        if index < max(30, entry_start_index - 1) or index >= len(candles) - 1 or len(active) >= max_open_trades:
             continue
         window_start = max(0, index - LOOKBACK + 1)
         signal = generate_signal(candles[window_start:index + 1])
