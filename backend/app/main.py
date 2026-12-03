@@ -458,6 +458,49 @@ async def market_data_indicators(
 
 
 
+@app.get("/api/v1/market-data/context", tags=["market-data"])
+async def market_data_context(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+) -> dict[str, Any]:
+    """Return explainable session and rule-based sentiment from MT5 candles; read-only."""
+    normalized = timeframe.upper()
+    if normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}")
+    market = get_candles(symbol, normalized, 200)
+    if market.get("status") != "ok" or not market.get("candles"):
+        return {"status": "unavailable", "symbol": symbol, "timeframe": normalized,
+                "message": market.get("message", "MT5 candle data is unavailable."),
+                "sentiment": {"status": "unavailable", "label": "Not calculated"},
+                "session": {"status": "unavailable", "label": "Unavailable"},
+                "source": market.get("source")}
+    candles = market["candles"]
+    completed = candles[:-1] if len(candles) > 1 else candles
+    context = analyze_strategy_context(completed, completed[-1].get("time"))
+    indicator_data = calculate_indicators(completed)
+    latest = indicator_data.get("indicators", [])[-1] if indicator_data.get("indicators") else {}
+    ema9, ema21, rsi = latest.get("ema_9"), latest.get("ema_21"), latest.get("rsi_14")
+    if ema9 is None or ema21 is None or rsi is None:
+        sentiment = {"status": "insufficient_data", "label": "Insufficient data", "score": None,
+                     "method": "EMA 9/21 and RSI 14 rule-based context; not an AI prediction."}
+    else:
+        score = (1 if ema9 > ema21 else -1 if ema9 < ema21 else 0) + (1 if rsi > 55 else -1 if rsi < 45 else 0)
+        label = "Bullish" if score == 2 else "Bearish" if score == -2 else "Neutral"
+        sentiment = {"status": "ok", "label": label, "score": score,
+                     "ema_trend": "bullish" if ema9 > ema21 else "bearish" if ema9 < ema21 else "flat",
+                     "rsi_14": round(float(rsi), 2),
+                     "method": "Rule-based EMA 9/21 and RSI 14; descriptive context, not predictive."}
+    session = context.get("session", {})
+    session_view = {**session, "label": session.get("session", "Unknown")}
+    return {"status": "ok", "symbol": symbol, "timeframe": normalized,
+            "source": market.get("source", "MetaTrader 5 terminal"),
+            "last_completed_candle": completed[-1].get("time"),
+            "sentiment": sentiment, "session": session_view,
+            "trend_strength": context.get("trend_strength", {}),
+            "volatility_regime": context.get("volatility_regime", {}),
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"}}
+
+
 @app.get("/api/v1/market-data/multi-timeframe", tags=["market-data"])
 async def market_data_multi_timeframe(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
