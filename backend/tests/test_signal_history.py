@@ -355,6 +355,7 @@ def test_database_backup_and_restore_preserve_signal_history(tmp_path, monkeypat
     database = tmp_path / "signals.db"
     monkeypatch.setenv("SIGNAL_DB_PATH", str(database))
     store.init_db()
+    store.init_shadow_db()
     store.record_signal("XAUUSD", "M15", _signal())
 
     backup_path = tmp_path / "backup.db"
@@ -376,6 +377,7 @@ def test_database_backup_and_restore_preserve_signal_history(tmp_path, monkeypat
 def test_database_backup_refuses_to_overwrite_existing_destination(tmp_path, monkeypatch):
     monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "signals.db"))
     store.init_db()
+    store.init_shadow_db()
     destination = tmp_path / "existing-backup.db"
     destination.write_bytes(b"keep this file")
 
@@ -389,6 +391,7 @@ def test_database_restore_rejects_invalid_backup_without_changing_live_database(
     database = tmp_path / "signals.db"
     monkeypatch.setenv("SIGNAL_DB_PATH", str(database))
     store.init_db()
+    store.init_shadow_db()
     store.record_signal("XAUUSD", "M15", _signal())
     invalid_backup = tmp_path / "invalid.db"
     connection = sqlite3.connect(invalid_backup)
