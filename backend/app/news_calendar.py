@@ -165,7 +165,7 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
         return {"status": "unavailable", "risk": "unknown",
                 "reason": "A timezone-aware candle timestamp is required."}
 
-    provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "xoomar").strip().lower()
+    provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "auto").strip().lower()
     local_path = os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()
     if provider in {"none", "disabled"}:
         return {"status": "unavailable", "risk": "unknown", "source": provider,
