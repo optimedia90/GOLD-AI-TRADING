@@ -130,7 +130,7 @@ def write_audit_event(request: Request, status_code: int, identity: dict[str,Any
     path = Path(target)
     path.parent.mkdir(parents=True,exist_ok=True)
     with path.open("a",encoding="utf-8") as stream:
-        stream.write(json.dumps(event,separators=(",",":"))+"\\n")
+        stream.write(json.dumps(event,separators=(",",":"))+"\n")
 
 def clear_rate_limit_state() -> None:
     _RATE_BUCKETS.clear()
