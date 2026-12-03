@@ -355,7 +355,7 @@ def get_symbol_specification(symbol: str) -> dict[str, Any]:
             tick_value = number("trade_tick_value")
             tick_profit = number("trade_tick_value_profit", tick_value) or tick_value
             tick_loss = number("trade_tick_value_loss", tick_value) or tick_value
-            conservative_tick_value = max(abs(tick_value), abs(tick_profit), abs(tick_loss))
+            conservative_tick_value = abs(tick_loss or tick_value or tick_profit)
             value_per_point = conservative_tick_value * point / tick_size if point > 0 and tick_size > 0 and conservative_tick_value > 0 else None
             return {
                 "status": "ok" if value_per_point is not None else "incomplete_specification",
