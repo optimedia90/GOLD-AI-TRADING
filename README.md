@@ -252,3 +252,23 @@ All account and position reads are read-only. Risk-limit status is advisory in t
 - **Actual consecutive losses:** MT5 deal history is grouped by position ID, and net P/L includes profit, commission, swap and fees. Positions that remain open are excluded so partial closes are not treated as completed trades. The current trailing loss streak is unknown when broker history or open-position data is unavailable.
 - The Risk Management page displays all three measurements and the pairwise correlation table. The risk endpoint still treats these as advisory diagnostics; no order is placed, modified, blocked or closed.
 - Endpoint: `GET /api/v1/risk/assessment`. Broker execution remains disabled and signal-only mode is unchanged.
+
+## Phase 11 — Performance Analytics & Trade Journal
+
+- Added a dedicated SQLite `trade_journal` table with optional Signal ID, symbol, BUY/SELL, entry, stop, target ladder, exit, exit reason, opened/closed timestamps, calculated holding duration, strategy, timeframe, session, volatility, market regime, original signal explanation, notes, net R, net P/L, commission, swap and record type.
+- `POST /api/v1/trade-journal` creates a manual/verified journal entry; `PATCH /api/v1/trade-journal/{id}` records exit details and final results. These endpoints never send broker orders.
+- `POST /api/v1/trade-journal/from-signal/{signal_id}` imports an AI signal-history record and explicitly labels it `signal_simulation`; imported signals are not represented as actual MT5 fills.
+- `GET /api/v1/trade-journal` returns records plus analytics. `GET /api/v1/trade-journal/analytics` returns win rate, profit factor, expectancy, net/average R, max drawdown in R, consecutive win/loss streaks, equity curve, trade distribution, daily/weekly/monthly results and breakdowns by direction, strategy, timeframe, session, volatility and market regime.
+- `GET /api/v1/trade-journal/compare` compares two historical periods using the same journal-only Net R basis.
+- `GET /api/v1/trade-journal/export.csv` exports journal records. `GET /api/v1/trade-journal/report.pdf` generates a PDF summary and recent trade table (ReportLab dependency).
+- Frontend: new **Trade Journal** workspace includes manual record creation, close details, AI signal import, performance metrics, equity curve table, trade distribution, monthly results, analytics breakdowns, CSV export and PDF report.
+- Performance metrics include only closed records with a recorded Net R. They do not infer actual profit from an AI signal or a target touch. Historical comparisons and exports use the same explicit journal data source.
+- Broker execution remains disabled; journal functions are record-keeping only.
+
+### Phase 11 metric definitions and limitations
+
+- Win rate counts trades with Net R greater than zero as wins; zero-R records are neither wins nor losses.
+- Profit factor is gross positive R divided by absolute gross negative R. It is shown as infinite when there are gains but no losses.
+- Expectancy and average R are mean recorded Net R per closed trade. Maximum drawdown is measured on cumulative R from the journal sample's starting point, not account-currency equity.
+- A monthly heatmap is represented as monthly Net R buckets; daily/weekly/monthly tables are UTC/date-string grouped from the recorded close timestamps.
+- Manual execution records require the user to supply actual net R and net P/L; the system does not claim broker verification without a broker execution integration.
