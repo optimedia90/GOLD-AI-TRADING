@@ -184,13 +184,17 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           onFeedUpdate({ status: 'offline', error: 'MT5 returned an invalid tick.', roundTripMs: requestRttMs })
           return
         }
-        const tickAgeMs = Math.max(0, Date.now() - tickTimeMsc)
+        const tickAgeMs = Number.isFinite(Number(tick.tick_age_ms))
+          ? Number(tick.tick_age_ms)
+          : Math.max(0, Date.now() - tickTimeMsc)
+        const stale = tick.is_stale === true || tick.feed_status === 'stale' || tickAgeMs > 5000
         onFeedUpdate({
-          status: tickAgeMs > 5000 ? 'stale' : 'connected',
+          status: stale ? 'stale' : 'connected',
           price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal',
           roundTripMs: requestRttMs, tickAgeMs,
         })
-        if (tickTimeMsc <= lastTickTimeMsc) return
+        // A stale quote may be displayed with a warning, but must never update the live candle.
+        if (stale || tickTimeMsc <= lastTickTimeMsc) return
         lastTickTimeMsc = tickTimeMsc
         const tickBarTime = Math.floor(tickTime / periodSeconds) * periodSeconds
         if (tickBarTime > latestBar.time) {
@@ -300,7 +304,7 @@ function SignalCard({ timeframe }) {
   const signal = payload?.signal
   const direction = signal?.direction || 'WAIT'
   const isSetup = direction === 'BUY' || direction === 'SELL'
-  const formatPrice = value => Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  const formatPrice = value => value == null || value === '' || !Number.isFinite(Number(value)) ? '—' : Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const takeProfits = signal?.take_profits || []
   const DirectionIcon = direction === 'SELL' ? ArrowDownRight : direction === 'BUY' ? TrendingUp : Clock3
 
@@ -330,23 +334,23 @@ function BotsPanel() {
   return (
     <section className="panel bots-panel">
       <div className="panel-heading">
-        <div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> AI Bots Control Room</div>
-        <span className="muted">12 Bots</span>
+        <div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> Analysis Modules</div>
+        <span className="muted">Reference list</span>
       </div>
       <div className="bot-list">
-        {botRows.map(([name, score], index) => (
+        {botRows.map(([name], index) => (
           <div className="bot-row" key={name}>
             <span className="bot-number">{index + 1}</span>
             <span className="bot-name">{name}</span>
-            <span className="bot-state"><i /> Configured</span>
-            <span className="bot-score"><i><b style={{ width: score + '%' }} /></i>{score}%</span>
+            <span className="bot-state"><i /> Design reference</span>
+            <span className="bot-score">Not deployed</span>
           </div>
         ))}
       </div>
       <div className="master-controller">
         <div className="master-icon"><Bot size={25} /></div>
-        <div><strong>Master AI Controller</strong><small>Orchestrates analysis and validates decisions</small></div>
-        <span className="running"><i /> UI DEMO</span>
+        <div><strong>Rule-Based Analysis Pipeline</strong><small>Request-driven API; no autonomous workers are running</small></div>
+        <span className="wait">SIGNAL ONLY</span>
       </div>
     </section>
   )
@@ -446,7 +450,7 @@ function App() {
           <>
           <div className="page-title-row">
             <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> {marketFeed.status === 'connected' ? 'MT5 LIVE MARKET DATA' : 'DEMO / FEED UNAVAILABLE'}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
-            <div className="date-chip"><CalendarDays size={15} /> Demo workspace</div>
+            <div className="date-chip"><CalendarDays size={15} /> Read-only workspace</div>
           </div>
 
           <section className="market-strip">
