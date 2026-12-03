@@ -314,6 +314,12 @@ export default function AISignalsPage() {
         </div>
         <div className="confluence-reasons-grid">
           <div className="confluence-reason-card">
+            <strong>BOS / CHoCH Events</strong>
+            <small>External BOS: {signal.smc.market_structure?.external?.bos?.direction || 'none'} · External CHoCH: {signal.smc.market_structure?.external?.choch?.direction || 'none'}</small>
+            <small>Internal BOS: {signal.smc.market_structure?.internal?.bos?.direction || 'none'} · Internal CHoCH: {signal.smc.market_structure?.internal?.choch?.direction || 'none'}</small>
+            <small>External swings: {signal.smc.market_structure?.external?.swing_highs?.length ?? 0} highs · {signal.smc.market_structure?.external?.swing_lows?.length ?? 0} lows</small>
+          </div>
+          <div className="confluence-reason-card">
             <strong>Liquidity Map</strong>
             <small>Equal highs: {signal.smc.liquidity?.equal_highs?.length ?? 0} · Equal lows: {signal.smc.liquidity?.equal_lows?.length ?? 0}</small>
             <small>Buy-side pools: {signal.smc.liquidity?.buy_side_liquidity?.length ?? 0} · Sell-side pools: {signal.smc.liquidity?.sell_side_liquidity?.length ?? 0}</small>
