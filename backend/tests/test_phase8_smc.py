@@ -26,7 +26,7 @@ def test_phase8_returns_all_smc_domains_and_execution_stays_disabled():
         "lower_timeframe_bias": "bullish", "alignment": "aligned",
         "timeframes": {"H1": {"trend": "bullish"}, "H4": {"trend": "bullish"}},
     }
-    session = {"status": "ok", "session": "London", "active_sessions": ["London"]}
+    session = {"status": "ok", "session": "London", "active_sessions": ["London"], "utc_hour": 8}
     result = build_smc_analysis(candles, multi_timeframe=mtf, session_context=session)
 
     assert result["status"] == "ok"
@@ -42,6 +42,7 @@ def test_phase8_returns_all_smc_domains_and_execution_stays_disabled():
     assert "bearish" in result["fair_value_gaps"]
     assert result["premium_discount"]["dealing_range"]["equilibrium"] is not None
     assert result["session_liquidity"]["primary_session"] == "London"
+    assert result["session_liquidity"]["kill_zone_candidates"] == ["London"]
     assert result["multi_timeframe_alignment"]["aligned"] is True
     assert result["broker_execution"] == {
         "enabled": False, "orders_enabled": False, "mode": "signal_only"
