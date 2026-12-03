@@ -23,9 +23,11 @@ def provider_status() -> dict[str, Any]:
     configured = bool(os.getenv("AI_API_BASE_URL", "").strip() and
                       os.getenv("AI_API_KEY", "").strip() and
                       os.getenv("AI_MODEL", "").strip())
+    enabled = provider not in {"", "disabled", "none"} and configured
     return {
+        "status": "connected" if enabled else "not_connected",
         "provider": provider,
-        "enabled": provider not in {"", "disabled", "none"} and configured,
+        "enabled": enabled,
         "configuration_complete": configured,
         "model": os.getenv("AI_MODEL", "").strip() or None,
         "prompt_version": PROMPT_VERSION,
