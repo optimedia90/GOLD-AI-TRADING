@@ -52,8 +52,8 @@ def _bot_result(bot_id: str, vote: str = "WAIT", confidence: int = 0,
     return {
         "bot_id": bot_id, "bot_name": BOT_NAMES[bot_id], "status": status,
         "vote": _vote(vote), "confidence": max(0, min(100, int(confidence))),
-        "weight": BOT_WEIGHTS[bot_id], "evidence": (evidence or [])[:12],
-        "warnings": (warnings or [])[:12], "details": details or {},
+        "weight": BOT_WEIGHTS[bot_id], "evidence": [str(x.get("reason", x)) if isinstance(x, dict) else str(x) for x in (evidence or [])[:12]],
+        "warnings": [str(x.get("reason", x)) if isinstance(x, dict) else str(x) for x in (warnings or [])[:12]], "details": details or {},
         "broker_execution": {"enabled": False, "orders_enabled": False},
     }
 
