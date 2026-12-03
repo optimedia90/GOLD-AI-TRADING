@@ -396,6 +396,8 @@ function App() {
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
   const [terminalStatus, setTerminalStatus] = useState('checking')
   const [databaseStatus, setDatabaseStatus] = useState('checking')
+  const [marketContext, setMarketContext] = useState(null)
+  const [contextStatus, setContextStatus] = useState('loading')
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
   useEffect(() => {
     let cancelled = false
@@ -420,7 +422,156 @@ function App() {
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
 
-  const formattedGoldPrice = Number.isFinite(marketFeed.price) ? '$' + marketFeed.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const refreshContext = async () => {
+      try {
+        const base = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe })
+        const response = await fetch(base + '/api/v1/market-data/context?' + params, {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Market context request failed.')
+        if (!cancelled) {
+          setMarketContext(data)
+          setContextStatus(data.status === 'ok' ? 'ready' : 'unavailable')
+        }
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') {
+          setMarketContext(null)
+          setContextStatus('unavailable')
+        }
+      }
+    }
+    refreshContext()
+    const timer = setInterval(refreshContext, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [timeframe])
+
+  const formattedGoldPrice = Number.isFinite(marketFeed.price) ? '
+  const [mobileMenu, setMobileMenu] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
+  const [showProfile, setShowProfile] = useState(false)
+
+  return (
+    <div className={'app-shell ' + (savedAppSettings.compact ? 'compact-ui' : '')}>
+      <header className="topbar">
+        <button className="mobile-menu" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle navigation" aria-expanded={mobileMenu}><Menu size={20} /></button>
+        <div className="brand">
+          <div className="brand-mark">♞</div>
+          <div><div className="brand-name">GOLD <em>AI</em></div><div className="brand-subtitle">TRADING PLATFORM</div></div>
+        </div>
+        <div className="system-tag"><CpuIcon /> TRADING INTELLIGENCE WORKSPACE</div>
+        <div className="topbar-spacer" />
+        <div className="system-online"><i /> {databaseStatus === 'connected' ? 'API + DB Ready' : databaseStatus.toUpperCase()}</div>
+        <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'MT5 Live Feed' : 'Feed unavailable'}</div>
+        <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' ? 'MT5 Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 ' + terminalStatus.replaceAll('_', ' ')} {terminalStatus !== 'connected' && <AlertTriangle size={14} className="red" />}</div>
+        <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
+        <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
+        {showProfile && <div className="notification-popover profile-popover"><strong>Local Workspace</strong><p>Gold AI · Signal-only mode</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
+        {showNotifications && <div className="notification-popover"><strong>Notifications</strong>{savedAppSettings.notifications ? <><p>No live alerts connected yet.</p><small>Notification preference is enabled; live alert delivery is not connected.</small></> : <><p>Notifications are turned off.</p><small>Enable Signal notifications in Settings to show alert status here.</small></>}</div>}
+      </header>
+
+      <div className="workspace">
+        <aside className={'sidebar ' + (mobileMenu ? 'sidebar-open' : '')}>
+          <nav>
+            {navItems.map(({ label, icon: Icon }) => (
+              <button key={label} className={'nav-item ' + (activeNav === label ? 'active' : '')} aria-current={activeNav === label ? 'page' : undefined} onClick={() => { setActiveNav(label); setMobileMenu(false) }}>
+                <Icon size={19} strokeWidth={1.8} /><span>{label}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="sidebar-bottom">
+            <div className="gold-bars">▰ ▰ ▰</div>
+            <span>GOLD AI <b>INTELLIGENCE</b></span>
+            <small>Local analysis workspace · Signal-only</small>
+          </div>
+        </aside>
+        {mobileMenu && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
+
+        <main className="main-content">
+          <Suspense fallback={<div className="panel" role="status" style={{ padding: 24 }}>Loading workspace…</div>}>
+          {activeNav === 'Dashboard' ? (
+          <>
+          <div className="page-title-row">
+            <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> {marketFeed.status === 'connected' ? 'MT5 LIVE MARKET DATA' : 'DEMO / FEED UNAVAILABLE'}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
+            <div className="date-chip"><CalendarDays size={15} /> Read-only workspace</div>
+          </div>
+
+          <section className="market-strip">
+            <div className="market-price-card">
+              <div className="gold-stack">▰<br/>▰</div>
+              <div><strong>XAUUSD <span>(Gold)</span></strong><small>Spot Gold vs US Dollar</small></div>
+              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 QUOTE · ' : 'MT5 quote · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : 'Waiting for MT5 quote'}</small>
+              {(marketFeed.status === 'connected' || marketFeed.status === 'stale') && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.status === 'stale' || marketFeed.roundTripMs >= 400 ? 'red' : marketFeed.roundTripMs < 150 ? 'green' : 'wait'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}{marketFeed.status === 'stale' ? ' · FEED STALE' : ''}</small>}</div>
+            </div>
+            <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="wait">See AI Analysis</strong></div></div>
+            <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong className={marketContext?.sentiment?.label === 'Bullish' ? 'green' : marketContext?.sentiment?.label === 'Bearish' ? 'red' : 'wait'}>{contextStatus === 'ready' ? marketContext?.sentiment?.label || 'Unavailable' : contextStatus === 'loading' ? 'Loading…' : 'Unavailable'}</strong><small>{marketContext?.sentiment?.rsi_14 != null ? 'RSI ' + marketContext.sentiment.rsi_14 : marketContext?.sentiment?.method || 'Waiting for MT5 candle analysis'}</small></div></div>
+            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Market Session</small><strong>{contextStatus === 'ready' ? marketContext?.session?.label || 'Unknown' : contextStatus === 'loading' ? 'Loading…' : 'Unavailable'}</strong><small>{marketContext?.session?.active_sessions?.length ? marketContext.session.active_sessions.join(' + ') : marketContext?.session?.note || 'Waiting for MT5 candle time'}</small></div></div>
+            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'MT5 · STALE FEED' : 'METATRADER 5') : terminalStatus === 'connected' ? 'MT5 TERMINAL CONNECTED' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || (terminalStatus === 'connected' ? 'Terminal online · waiting for live quote' : 'Waiting for market feed')}</span></div>
+          </section>
+
+          <section className="primary-grid">
+            <div className="panel chart-panel">
+              <div className="chart-toolbar">
+                <div className="timeframes">{['M1','M5','M15','H1','H4','D1'].map(t => <button key={t} className={timeframe === t ? 'selected' : ''} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
+                <button className="chart-tool" onClick={() => setActiveNav("Live Chart")}><SlidersHorizontal size={15} /> Indicators</button>
+                <button className="square-tool" aria-label="Open full chart" title="Open full chart" onClick={() => setActiveNav("Live Chart")}><LineChart size={16} /></button>
+              </div>
+              <div className="chart-caption"><strong>XAUUSD · {timeframe} · {marketFeed.status === 'connected' ? 'MT5 FEED' : 'FEED UNAVAILABLE'}</strong><span>{marketFeed.status === 'connected' ? 'Latest close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || 'MT5') : 'Waiting for verified MT5 candle data'}</span></div>
+              <GoldChart timeframe={timeframe} onFeedUpdate={handleFeedUpdate} />
+              <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <span>Not shown on dashboard yet</span></div><small>Use Live Chart technical indicators for the calculated MT5 RSI value. No simulated RSI is displayed here.</small></div>
+            </div>
+            <SignalCard timeframe={timeframe} />
+            <BotsPanel />
+          </section>
+
+          <section className="lower-grid">
+            <div className="panel lower-panel">
+              <div className="panel-heading"><div className="heading-label"><Brain size={17} className="gold-text" /> Market Analysis</div><span className="muted">Live data in AI Analysis</span></div>
+              <div className="data-row"><span>Market Structure</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Key Support / Resistance</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Volatility (ATR)</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Overall Bias</span><b className="wait">Not assessed</b></div>
+            </div>
+            <div className="panel lower-panel">
+              <div className="panel-heading"><div className="heading-label"><Layers3 size={17} className="gold-text" /> Multi-Timeframe Outlook</div></div>
+              {['H4','H1','M15','M5','M1'].map(tf => <div className="tf-row" key={tf}><b>{tf}</b><span className="wait">Open AI Analysis</span></div>)}
+            </div>
+            <div className="panel lower-panel">
+              <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">SQLite history</span></div>
+              <div className="data-row"><span>Total Signals</span><b>Open Performance</b></div>
+              <div className="data-row"><span>Win / Loss</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Win Rate</span><b>Not loaded</b></div>
+              <div className="data-row"><span>Net P/L</span><b>Not loaded</b></div>
+            </div>
+            <div className="panel lower-panel">
+              <div className="panel-heading"><div className="heading-label"><Target size={17} className="gold-text" /> Analysis Factors</div></div>
+              <div className="empty-state">Open AI Analysis for live technical, structure, liquidity and news context. No synthetic scores are displayed.</div>
+            </div>
+          </section>
+          </>
+           ) : activeNav === 'AI Signals' ? <AISignalsPage /> : activeNav === 'Advanced Strategy' ? <AdvancedStrategyPage timeframe={timeframe} /> : activeNav === 'Phase 3 AI Analysis' ? <Phase3AnalysisPage timeframe={timeframe} /> : activeNav === 'Phase 15 Validation' ? <Phase15Page timeframe={timeframe} /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
+          </Suspense>
+        </main>
+      </div>
+      <footer className="news-ticker">
+        <div className="ticker-label"><Activity size={16} /> Economic Calendar</div>
+        <span>No sample events are shown. Open News & Calendar for the verified feed status and upcoming USD events.</span>
+        <button onClick={() => setActiveNav("News & Calendar")}><CalendarDays size={15} /> Economic Calendar</button>
+      </footer>
+    </div>
+  )
+}
+
+function CpuIcon() {
+  return <span className="cpu-mark"><Zap size={17} /></span>
+}
+
+export default App
+ + marketFeed.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
