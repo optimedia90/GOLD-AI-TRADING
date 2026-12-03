@@ -98,6 +98,17 @@ The Phase 2 strategy engine uses the XOOMAR public USD economic-calendar endpoin
 - If the free provider is unavailable or its update is older than 36 hours, news risk is marked unknown and the Advanced Strategy Engine returns WAIT.
 - An operator-maintained local JSON file can be used as an offline override by setting `ECONOMIC_CALENDAR_JSON`. Timestamps must include a timezone and the file must be refreshed by the operator.
 
+## Backtest entry validation
+
+Phase 4 historical simulation validates every proposed entry against the executable next-candle price before admitting a trade:
+
+- Stop-loss must remain on the adverse side of the executable entry; gaps through the stop are rejected.
+- Initial stop distance must be at least 0.10 × ATR(14); missing or invalid ATR is rejected rather than producing an unstable R denominator.
+- All three targets must be favorable and strictly ordered in the trade direction.
+- Rejected entry counts are returned in `entry_diagnostics`; they are not silently included in performance metrics.
+
+These guards reduce malformed or artificially inflated R-multiples. They do not make candle-based backtests equivalent to tick-level execution or establish live-trading readiness.
+
 ## Important endpoint groups
 
 - `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
