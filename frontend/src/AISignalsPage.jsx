@@ -300,6 +300,42 @@ export default function AISignalsPage() {
 
     <section className="panel confluence-panel">
       <div className="panel-heading">
+        <div className="heading-label"><span className="gold-icon"><ShieldCheck size={16}/></span> Phase 7 · Signal Lifecycle & Quality</div>
+        <span className="confluence-mode">CLOSED-CANDLE VALIDATION</span>
+      </div>
+      {signal?.phase7 ? <>
+        <div className="signal-kpi-grid">
+          <Metric label="Lifecycle" value={signal.phase7.lifecycle?.status || 'unknown'} detail={'Expires '+(signal.phase7.lifecycle?.expires_at ? new Date(signal.phase7.lifecycle.expires_at).toLocaleString() : 'not applicable')}/>
+          <Metric label="Quality" value={(signal.phase7.quality?.quality_status || 'unknown').replaceAll('_', ' ')} detail={(signal.phase7.quality?.agreement_count ?? 0)+' agreeing · '+(signal.phase7.quality?.disagreement_count ?? 0)+' disagreeing'}/>
+          <Metric label="Entry Confirmation" value={signal.phase7.lifecycle?.entry_confirmation?.confirmed ? 'Confirmed candle' : 'Not confirmed'} detail="Last completed MT5 candle only"/>
+          <Metric label="Risk Distance" value={formatPrice(signal.phase7.explanation?.risk_price_distance)} detail="Entry-to-stop price distance"/>
+        </div>
+        <div className="confluence-reasons-grid">
+          <div className="confluence-reason-card">
+            <strong>Supporting Factors</strong>
+            {(signal.phase7.quality?.agreeing_factors || []).length ? <ul>{signal.phase7.quality.agreeing_factors.map((item,index)=><li key={'agree'+index}>{item}</li>)}</ul> : <small>No confirmed supporting factors.</small>}
+          </div>
+          <div className="confluence-reason-card">
+            <strong>Conflicting Factors</strong>
+            {(signal.phase7.quality?.disagreeing_factors || []).length ? <ul>{signal.phase7.quality.disagreeing_factors.map((item,index)=><li key={'disagree'+index}>{item}</li>)}</ul> : <small>No conflicting factors reported.</small>}
+          </div>
+          <div className="confluence-reason-card">
+            <strong>Risk / Reward by Target</strong>
+            {(signal.phase7.explanation?.risk_to_reward || []).length ? signal.phase7.explanation.risk_to_reward.map((item,index)=><small key={'rr'+index}>{item.target}: {item.ratio}R</small>) : <small>R:R unavailable.</small>}
+          </div>
+          <div className="confluence-reason-card">
+            <strong>Protection</strong>
+            <small>{signal.phase7.protection?.conflict_detected ? 'Directional conflict detected' : 'No directional conflict flagged'}</small>
+            <small>{signal.phase7.protection?.no_trade ? 'No-trade protection active' : 'Setup remains advisory'}</small>
+            <small>{signal.phase7.lifecycle?.invalidation?.rule || 'No invalidation level available'}</small>
+          </div>
+        </div>
+        <p className="signals-note">Quality is a rule checklist, not a win probability. Expiry and invalidation are based on completed candles. Broker orders remain disabled.</p>
+      </> : <p className="muted">Phase 7 lifecycle metadata unavailable.</p>}
+    </section>
+
+    <section className="panel confluence-panel">
+      <div className="panel-heading">
         <div className="heading-label"><span className="gold-icon"><Brain size={16}/></span> Phase 8 · Smart Money Concepts</div>
         <span className="confluence-mode">COMPLETED CANDLES · CONTEXT ONLY</span>
       </div>
