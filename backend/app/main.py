@@ -608,6 +608,9 @@ async def risk_assessment(
     """Read-only account, open exposure and broker-aware sizing diagnostics."""
     account = get_account_snapshot()
     spec = get_symbol_specification(symbol)
+    live_quote = get_tick(symbol)
+    if spread_price is None and live_quote.get("status") == "ok" and not live_quote.get("is_stale"):
+        spread_price = live_quote.get("spread")
     open_data = get_open_positions()
     positions_available = open_data.get("status") == "ok"
     positions = open_data.get("positions", []) if positions_available else []
