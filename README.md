@@ -109,6 +109,19 @@ Phase 4 historical simulation validates every proposed entry against the executa
 
 These guards reduce malformed or artificially inflated R-multiples. They do not make candle-based backtests equivalent to tick-level execution or establish live-trading readiness.
 
+## Phase 3 explainable signal intelligence
+
+The `/api/v1/analysis/phase3` endpoint and Phase 3 dashboard combine deterministic, inspectable analysis:
+
+- Weighted strategy-family confluence from EMA, RSI, market structure, multi-timeframe alignment, liquidity sweeps, active OB/FVG zones and premium/discount location. The score is evidence agreement, not probability or win rate.
+- Descriptive market-regime classification using recent completed-candle directional efficiency and Phase 2 ADX/ATR context.
+- Historical candle-body analogues with a minimum-sample warning and signal-direction favorable/adverse counts. This is a simple pattern analogue, not a predictive model.
+- False-signal caution flags for timeframe conflict, unconfirmed BOS, high volatility, opposing votes, high or unknown news risk, weak confluence and non-trending conditions.
+- Plain-language supporting/opposing evidence and risk explanations.
+- Fixed-filter and walk-forward strategy comparisons using historical simulation only.
+
+All Phase 3 outputs are shadow-only. They do not override the baseline signal or authorize broker orders. Historical samples are descriptive, and small samples must not be interpreted as a performance guarantee.
+
 ## Important endpoint groups
 
 - `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
