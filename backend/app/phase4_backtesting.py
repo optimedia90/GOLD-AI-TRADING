@@ -13,6 +13,7 @@ from app.backtesting import build_monte_carlo_report
 
 LOOKBACK = 300
 ALLOCATIONS = (0.40, 0.30, 0.30)
+MIN_STOP_RISK_ATR_MULTIPLE = 0.10
 
 
 def _stamp(value: Any) -> datetime | None:
@@ -45,6 +46,8 @@ def _simulate(
     active: list[dict[str, Any]] = []
     trades: list[dict[str, Any]] = []
     max_active_positions = 0
+    rejected_entries = {"invalid_signal_levels": 0, "stop_wrong_side_or_gap": 0,
+                        "risk_below_minimum_atr": 0, "invalid_atr": 0}
     for index in range(30, len(candles)):
         candle = candles[index]
         high, low, close = float(candle["high"]), float(candle["low"]), float(candle["close"])
@@ -116,19 +119,37 @@ def _simulate(
         sign = 1.0 if direction == "BUY" else -1.0
         next_open = float(candles[index + 1]["open"])
         entry = next_open + sign * (spread_price / 2.0 + slippage_price)
-        raw_stop = float(signal["stop_loss"])
-        raw_targets = [float(item["price"]) for item in (signal.get("take_profits") or [])[:3]]
-        if len(raw_targets) != 3 or any((target - entry) * sign <= 0 for target in raw_targets):
+        try:
+            raw_stop = float(signal["stop_loss"])
+            raw_targets = [float(item["price"]) for item in (signal.get("take_profits") or [])[:3]]
+            atr = float((signal.get("indicators") or {}).get("atr_14") or 0.0)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            rejected_entries["invalid_signal_levels"] += 1
+            continue
+        if (len(raw_targets) != 3
+                or any(not __import__("math").isfinite(value) for value in [entry, raw_stop, *raw_targets])
+                or any((target - entry) * sign <= 0 for target in raw_targets)
+                or any((raw_targets[i + 1] - raw_targets[i]) * sign <= 0 for i in range(2))):
+            rejected_entries["invalid_signal_levels"] += 1
+            continue
+        # The executable next-open entry must still be on the safe side of the
+        # original stop. This also rejects gaps through the stop at entry.
+        if (direction == "BUY" and raw_stop >= entry) or (direction == "SELL" and raw_stop <= entry):
+            rejected_entries["stop_wrong_side_or_gap"] += 1
             continue
         risk = abs(entry - raw_stop)
-        if risk <= 0:
+        if not __import__("math").isfinite(atr) or atr <= 0:
+            rejected_entries["invalid_atr"] += 1
+            continue
+        if risk < atr * MIN_STOP_RISK_ATR_MULTIPLE:
+            rejected_entries["risk_below_minimum_atr"] += 1
             continue
         active.append({
             "symbol": symbol, "timeframe": timeframe, "direction": direction,
             "signal_time": signal.get("candle_time"), "entry_time": candles[index + 1].get("time"),
             "entry": round(entry, 6), "initial_stop": round(raw_stop, 6),
             "stop": raw_stop, "targets": raw_targets, "initial_risk": risk,
-            "atr": float((signal.get("indicators") or {}).get("atr_14") or 0.0),
+            "atr": atr,
             "remaining": 1.0, "closed_fraction": 0.0, "realized": 0.0,
             "exit_cost_price": 0.0, "filled": [],
             "outcome": "open", "sign": sign,
@@ -157,7 +178,7 @@ def _simulate(
         drawdown = max(drawdown, peak - equity)
     return {
         "status": "ok", "symbol": symbol, "timeframe": timeframe,
-        "candle_count": len(candles), "trades": trades,
+        "candle_count": len(candles), "trades": trades,\n        "entry_diagnostics": {"rejected": rejected_entries,\n                              "minimum_stop_risk_atr_multiple": MIN_STOP_RISK_ATR_MULTIPLE},
         "metrics": {
             "total_trades": len(trades), "closed_trades": len(closed),
             "open_trades": len(trades) - len(closed), "wins": wins,
