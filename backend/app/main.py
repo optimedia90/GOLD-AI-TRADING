@@ -592,7 +592,7 @@ async def risk_assessment(
     stop_loss: float | None = Query(default=None, gt=0, allow_inf_nan=False),
     direction: str = Query(default="BUY", pattern="^(BUY|SELL)$"),
     risk_percent: float = Query(default=1.0, gt=0, le=10, allow_inf_nan=False),
-    conversion_rate: float = Query(default=1.0, gt=0, allow_inf_nan=False),
+    conversion_rate: float | None = Query(default=None, gt=0, allow_inf_nan=False),
     daily_limit_percent: float = Query(default=3.0, gt=0, le=100),
     weekly_limit_percent: float = Query(default=6.0, gt=0, le=100),
     max_drawdown_percent: float = Query(default=10.0, gt=0, le=100),
@@ -600,7 +600,7 @@ async def risk_assessment(
     max_concurrent_trades: int = Query(default=3, ge=1, le=50),
     weekly_loss_percent: float | None = Query(default=None, ge=0, le=100),
     drawdown_percent: float | None = Query(default=None, ge=0, le=100),
-    consecutive_losses: int = Query(default=0, ge=0, le=1000),
+    consecutive_losses: int | None = Query(default=None, ge=0, le=1000),
     spread_price: float | None = Query(default=None, ge=0, allow_inf_nan=False),
     atr_price: float | None = Query(default=None, gt=0, allow_inf_nan=False),
     risk_reward: float | None = Query(default=None, gt=0, allow_inf_nan=False),
@@ -627,10 +627,11 @@ async def risk_assessment(
             sizing = calculate_position_size(
                 balance=account["balance"], risk_percent=risk_percent, entry=entry,
                 stop_loss=stop_loss, tick_size=spec["trade_tick_size"],
-                tick_value=max(spec.get("trade_tick_value_profit") or 0, spec.get("trade_tick_value_loss") or 0, spec.get("trade_tick_value") or 0),
+                tick_value=abs(spec.get("trade_tick_value_loss") or spec.get("trade_tick_value") or spec.get("trade_tick_value_profit") or 0),
                 volume_min=spec["volume_min"], volume_max=spec["volume_max"],
                 volume_step=spec["volume_step"], direction=direction,
-                conversion_rate=conversion_rate,
+                conversion_rate=(conversion_rate if conversion_rate is not None else
+                    1.0 if str(spec.get("currency_profit") or "").upper() == str(account.get("currency") or "").upper() and spec.get("currency_profit") else None),
             )
         except (ValueError, TypeError, KeyError) as exc:
             sizing_error = str(exc)
@@ -650,8 +651,9 @@ async def risk_assessment(
         "input_measurement_notes": {
             "weekly_loss_percent": "Caller-supplied override." if weekly_loss_percent is not None else "Estimated from MT5 week-to-date deal history plus floating P/L; UTC Monday baseline.",
             "drawdown_percent": "Caller-supplied peak-to-equity drawdown." if drawdown_percent is not None else "Unknown; no persisted equity high-water mark is assumed.",
-            "consecutive_losses": "Caller-supplied closed-trade streak; zero is a default, not an inferred broker statistic.",
-            "conversion_rate": "Explicit account conversion factor; default 1.0 is valid only when profit currency equals account currency.",
+            "consecutive_losses": "Caller-supplied closed-trade streak; unknown until explicitly supplied.",
+            "conversion_rate": "Caller-supplied conversion factor; automatically 1.0 only when broker profit currency matches account currency. Otherwise sizing is unavailable until a verified rate is supplied.",
+            "tick_value_for_sizing": "Broker loss-side tick value is preferred; falls back to generic then profit-side tick value only when loss-side value is unavailable.",
         },
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_diagnostics"},
     }
