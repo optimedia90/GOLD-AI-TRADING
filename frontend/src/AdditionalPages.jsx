@@ -695,11 +695,7 @@ function RiskPage() {
  const loadAccountSnapshot=async()=>{
   setAccountLoading(true);setAccountError('')
   try{
-   const curve=analytics?.equity_curve||[]
- const curveValues=curve.map(x=>Number(x.cumulative_r)).filter(Number.isFinite)
- const curveMin=Math.min(0,...curveValues),curveMax=Math.max(1,...curveValues)
- const curvePoints=curve.map((x,i)=>{const px=curve.length<2?50:i/(curve.length-1)*700+10;const py=180-((Number(x.cumulative_r)-curveMin)/(curveMax-curveMin||1))*160;return px.toFixed(1)+','+py.toFixed(1)}).join(' ')
- const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
    const response=await fetch(base+'/api/v1/account/snapshot',{headers:{Accept:'application/json'}})
    const data=await response.json()
    if(!response.ok) throw new Error(data.detail||'Account snapshot request failed.')
@@ -999,8 +995,8 @@ function SettingsPage() {
  }
  useEffect(()=>{
   const controller=new AbortController()
-  loadSystemStatus(controller.signal)
-  return ()=>controller.abort()
+  const timer=setTimeout(()=>{loadSystemStatus(controller.signal)},0)
+  return ()=>{clearTimeout(timer);controller.abort()}
  },[])
  const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaveMessage('')}
  const savePreferences=()=>{
