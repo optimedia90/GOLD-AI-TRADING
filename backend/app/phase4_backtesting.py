@@ -57,6 +57,7 @@ def _simulate(
             hit_stop = low <= stop if direction == "BUY" else high >= stop
             if hit_stop:
                 trade["realized"] += (stop - trade["entry"]) * sign * trade["remaining"]
+                trade["exit_cost_price"] += (spread_price / 2.0 + slippage_price) * trade["remaining"]
                 trade["closed_fraction"] += trade["remaining"]
                 trade["remaining"] = 0.0
                 trade["exit_price"] = stop
@@ -72,6 +73,7 @@ def _simulate(
                         continue
                     filled = min(fraction, trade["remaining"])
                     trade["realized"] += (target - trade["entry"]) * sign * filled
+                    trade["exit_cost_price"] += (spread_price / 2.0 + slippage_price) * filled
                     trade["remaining"] -= filled
                     trade["closed_fraction"] += filled
                     trade["filled"].append(target_no)
@@ -90,10 +92,7 @@ def _simulate(
                     survivors.append(trade)
 
             if trade["outcome"] in {"win", "loss"}:
-                # Charge adverse exit-side spread/slippage on every fraction actually closed,
-                # including TP scale-outs and the final stop/target fill.
-                exit_cost = (spread_price / 2.0 + slippage_price) * trade["closed_fraction"]
-                trade["realized"] -= exit_cost
+                # Exit-side costs are accrued at each partial or final fill.
                 entry_dt, exit_dt = _stamp(trade["entry_time"]), _stamp(trade["exit_time"])
                 rollovers = max(0, (exit_dt.date() - entry_dt.date()).days) if entry_dt and exit_dt else 0
                 swap_rate = swap_long_price_per_lot if direction == "BUY" else swap_short_price_per_lot
@@ -110,7 +109,7 @@ def _simulate(
         if index >= len(candles) - 1 or len(active) >= max_open_trades:
             continue
         window_start = max(0, index - LOOKBACK + 1)
-        signal = generate_signal(candles[window_start:index + 2])
+        signal = generate_signal(candles[window_start:index + 1])
         direction = signal.get("direction")
         if direction not in {"BUY", "SELL"}:
             continue
@@ -130,7 +129,8 @@ def _simulate(
             "entry": round(entry, 6), "initial_stop": round(raw_stop, 6),
             "stop": raw_stop, "targets": raw_targets, "initial_risk": risk,
             "atr": float((signal.get("indicators") or {}).get("atr_14") or 0.0),
-            "remaining": 1.0, "closed_fraction": 0.0, "realized": 0.0, "filled": [],
+            "remaining": 1.0, "closed_fraction": 0.0, "realized": 0.0,
+            "exit_cost_price": 0.0, "filled": [],
             "outcome": "open", "sign": sign,
         })
         max_active_positions = max(max_active_positions, len(active))
