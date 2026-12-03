@@ -22,6 +22,7 @@ const agents = [
  ['Entry & Exit Planning Module','Entry trigger and target planning','Execution'],
  ['Risk Management Module','Position sizing and exposure checks','Risk'],
  ['Signal Validation Module','Confluence and duplicate-signal checks','Validation'],
+ ['Portfolio Module','Open exposure and recorded performance','Risk'],
 ]
 function PageHeading({eyebrow,title,description,tag='READ-ONLY WORKSPACE'}) {
  return <div className="workspace-page-heading"><div><span className="eyebrow">{eyebrow}<i className="live-dot"/> {tag}</span><h2>{title}</h2><p>{description}</p></div><span className="page-demo-tag"><ShieldCheck size={14}/>{tag==='DEMO MODE'?'SIMULATION':tag}</span></div>
