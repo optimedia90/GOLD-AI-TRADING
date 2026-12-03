@@ -1174,6 +1174,7 @@ function IntelligencePage() {
  const apiBaseRaw=import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000'
  const apiBase=apiBaseRaw.endsWith('/')?apiBaseRaw.slice(0,-1):apiBaseRaw
  const load=useCallback(async(signal)=>{
+  setLoading(true)
   try{
    const params=new URLSearchParams({symbol:'XAUUSD',timeframe,strategy_profile:profile,history_limit:'250'})
    const response=await fetch(apiBase+'/api/v1/intelligence/insights?'+params,{signal})
@@ -1182,7 +1183,7 @@ function IntelligencePage() {
    if(data.status!=='ok') throw new Error(data.message||'Market assessment is unavailable.')
    setReport(data);setError('')
   }catch(e){if(e.name!=='AbortError'){setReport(null);setError(e.message||'Intelligence request failed.')}}
-  finally{setLoading(false)}
+  finally{if(!signal?.aborted)setLoading(false)}
  },[apiBase,timeframe,profile])
  useEffect(()=>{const controller=new AbortController();Promise.resolve().then(()=>{if(!controller.signal.aborted)load(controller.signal)});return()=>controller.abort()},[load])
  const handleRefresh=()=>{setLoading(true);load() }
