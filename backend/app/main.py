@@ -18,6 +18,7 @@ from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.phase7_signal_lifecycle import build_signal_lifecycle
 from app.phase8_smc import build_smc_analysis
+from app.phase10_risk import calculate_position_size, assess_risk_limits, build_exposure_diagnostics, build_risk_analytics
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, database_health
 from app.strategy_context import analyze_strategy_context
 from app.advanced_strategy import analyze_advanced_strategy
@@ -575,6 +576,79 @@ async def signals_shadow_history(
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "shadow_only"}}
 
 
+
+
+
+@app.get("/api/v1/risk/assessment", tags=["risk"])
+async def risk_assessment(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    entry: float | None = Query(default=None, gt=0, allow_inf_nan=False),
+    stop_loss: float | None = Query(default=None, gt=0, allow_inf_nan=False),
+    direction: str = Query(default="BUY", pattern="^(BUY|SELL)$"),
+    risk_percent: float = Query(default=1.0, gt=0, le=10, allow_inf_nan=False),
+    conversion_rate: float = Query(default=1.0, gt=0, allow_inf_nan=False),
+    daily_limit_percent: float = Query(default=3.0, gt=0, le=100),
+    weekly_limit_percent: float = Query(default=6.0, gt=0, le=100),
+    max_drawdown_percent: float = Query(default=10.0, gt=0, le=100),
+    max_consecutive_losses: int = Query(default=3, ge=1, le=20),
+    max_concurrent_trades: int = Query(default=3, ge=1, le=50),
+    weekly_loss_percent: float | None = Query(default=None, ge=0, le=100),
+    drawdown_percent: float | None = Query(default=None, ge=0, le=100),
+    consecutive_losses: int = Query(default=0, ge=0, le=1000),
+    spread_price: float | None = Query(default=None, ge=0, allow_inf_nan=False),
+    atr_price: float | None = Query(default=None, gt=0, allow_inf_nan=False),
+    risk_reward: float | None = Query(default=None, gt=0, allow_inf_nan=False),
+) -> dict[str, Any]:
+    """Read-only account, open exposure and broker-aware sizing diagnostics."""
+    account = get_account_snapshot()
+    spec = get_symbol_specification(symbol)
+    open_data = get_open_positions()
+    positions = open_data.get("positions", []) if open_data.get("status") == "ok" else []
+    exposure = build_exposure_diagnostics(positions, max_concurrent_trades=max_concurrent_trades)
+    daily_loss = account.get("daily_loss_percent_estimate") if account.get("status") == "ok" else None
+    limits = assess_risk_limits(
+        daily_loss_percent=daily_loss, weekly_loss_percent=weekly_loss_percent,
+        drawdown_percent=drawdown_percent, consecutive_losses=consecutive_losses,
+        open_positions=len(positions), risk_per_trade_percent=risk_percent,
+        daily_limit_percent=daily_limit_percent, weekly_limit_percent=weekly_limit_percent,
+        max_drawdown_percent=max_drawdown_percent, max_consecutive_losses=max_consecutive_losses,
+        max_concurrent_trades=max_concurrent_trades,
+    )
+    sizing = None
+    sizing_error = None
+    if entry is not None and stop_loss is not None and spec.get("status") == "ok" and account.get("status") == "ok":
+        try:
+            sizing = calculate_position_size(
+                balance=account["balance"], risk_percent=risk_percent, entry=entry,
+                stop_loss=stop_loss, tick_size=spec["trade_tick_size"],
+                tick_value=max(spec.get("trade_tick_value_profit") or 0, spec.get("trade_tick_value_loss") or 0, spec.get("trade_tick_value") or 0),
+                volume_min=spec["volume_min"], volume_max=spec["volume_max"],
+                volume_step=spec["volume_step"], direction=direction,
+                conversion_rate=conversion_rate,
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            sizing_error = str(exc)
+    elif entry is not None or stop_loss is not None:
+        sizing_error = "Complete entry and stop-loss plus live account and complete broker symbol specification are required."
+    analytics = build_risk_analytics(
+        risk_reward=risk_reward,
+        spread_price=spread_price,
+        stop_distance_price=abs(entry - stop_loss) if entry is not None and stop_loss is not None else None,
+        atr_price=atr_price,
+    )
+    return {
+        "status": "ok", "symbol": symbol, "account": account,
+        "symbol_specification": spec, "open_positions": open_data,
+        "position_sizing": sizing, "position_sizing_error": sizing_error,
+        "risk_limits": limits, "exposure": exposure, "risk_analytics": analytics,
+        "input_measurement_notes": {
+            "weekly_loss_percent": "Caller-supplied until broker deal-history weekly baseline is available." if weekly_loss_percent is not None else "Unknown; not inferred.",
+            "drawdown_percent": "Caller-supplied peak-to-equity drawdown." if drawdown_percent is not None else "Unknown; no persisted equity high-water mark is assumed.",
+            "consecutive_losses": "Caller-supplied closed-trade streak; zero is a default, not an inferred broker statistic.",
+            "conversion_rate": "Explicit account conversion factor; default 1.0 is valid only when profit currency equals account currency.",
+        },
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_diagnostics"},
+    }
 
 
 @app.get("/api/v1/risk/monitor", tags=["risk"])
