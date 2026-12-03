@@ -341,10 +341,30 @@ async def advanced_strategy_analysis(
             "message": "Completed MT5 candles are unavailable.",
             "broker_execution": {"enabled": False, "orders_enabled": False},
         }
+    analysis = analyze_advanced_strategy(completed, candles_by_timeframe, completed[-1].get("time"))
+    tick = get_tick(symbol)
+    tick_fresh = (
+        tick.get("status") == "ok"
+        and tick.get("feed_status") == "live"
+        and tick.get("is_stale") is False
+    )
+    if not tick_fresh:
+        readiness = analysis.setdefault("readiness", {})
+        blockers = list(readiness.get("blockers", []))
+        blockers.append("MT5 quote feed is unavailable or stale; WAIT until a fresh tick is received.")
+        readiness["blockers"] = list(dict.fromkeys(blockers))
+        readiness["status"] = "blocked"
+        readiness["decision"] = "WAIT"
+        readiness["is_trade_signal"] = False
     return {
-        **analyze_advanced_strategy(completed, candles_by_timeframe, completed[-1].get("time")),
+        **analysis,
         "symbol": symbol, "timeframe": normalized_timeframe,
         "source_by_timeframe": sources,
+        "tick_feed": {
+            "status": tick.get("feed_status", tick.get("status", "unavailable")),
+            "tick_age_ms": tick.get("tick_age_ms"),
+            "last_tick_time": tick.get("time"),
+        },
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
 
@@ -384,6 +404,37 @@ async def latest_signal(
                 "confidence": 0, "risk_reward": None,
             },
             "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+
+    tick = get_tick(symbol)
+    tick_fresh = (
+        tick.get("status") == "ok"
+        and tick.get("feed_status") == "live"
+        and tick.get("is_stale") is False
+    )
+    if not tick_fresh:
+        return {
+            "status": "ok",
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "source": market_data.get("source", "MetaTrader 5 terminal"),
+            "message": "Signal blocked because the MT5 quote feed is unavailable or stale.",
+            "signal": {
+                "status": "blocked",
+                "direction": "WAIT",
+                "reason": "A fresh MT5 tick is required before a signal can be considered.",
+                "entry": None,
+                "stop_loss": None,
+                "take_profits": [],
+                "confidence": 0,
+                "risk_reward": None,
+            },
+            "tick_feed": {
+                "status": tick.get("feed_status", tick.get("status", "unavailable")),
+                "tick_age_ms": tick.get("tick_age_ms"),
+                "last_tick_time": tick.get("time"),
+            },
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
         }
 
     # MT5 candle position 0 is still forming; only completed candles can resolve outcomes.
