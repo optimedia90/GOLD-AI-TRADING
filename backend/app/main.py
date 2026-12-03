@@ -193,7 +193,7 @@ async def system_status() -> dict[str, Any]:
         "market_data": connection_status(),
         "database": {**database_health(), "purpose": "signal_history"},
         "ai_inference": {"status": "not_connected", "provider": None},
-        "news": {"status": "configured", "provider": "XOOMAR free USD economic calendar", "mode": "no_api_key", "live_status": "checked_on_calendar_request"},
+        "news": {"status": "not_connected", "provider": "XOOMAR free USD economic calendar", "mode": "no_api_key", "live_status": "checked_on_calendar_request"},
         "broker_execution": {
             "status": "disabled",
             "mode": "signal_only",
@@ -446,7 +446,11 @@ async def latest_signal(
             "signal": {
                 "status": "blocked",
                 "direction": "WAIT",
-                "reason": "A fresh MT5 tick is required before a signal can be considered.",
+                "reason": (
+                    "MT5 tick feed is stale; a fresh MT5 tick is required before a signal can be considered."
+                    if tick.get("is_stale") or tick.get("feed_status") == "stale"
+                    else "MT5 tick feed is unavailable; a fresh MT5 tick is required before a signal can be considered."
+                ),
                 "entry": None,
                 "stop_loss": None,
                 "take_profits": [],
