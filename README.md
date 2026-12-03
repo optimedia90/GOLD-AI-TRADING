@@ -217,3 +217,15 @@ These health/metrics values are operational diagnostics, not a guarantee of brok
 - The dashboard and module registry no longer display fabricated agent health percentages, bot counts as running workers, or simulated agent activity. They identify modules as reference-only until actual workers and telemetry are implemented.
 - A failed Advanced Strategy or Phase 3 refresh clears old results rather than presenting stale analysis as current.
 
+
+
+## Phase 9 — Backtesting, Analytics, Monte Carlo and Optimization
+
+The Phase 4 portfolio simulator is extended with Phase 9 reporting:
+- Optional custom ISO date range (maximum 730 days) in addition to lookback days.
+- Configurable starting balance and risk percentage, with per-trade indicative lot sizing from stop distance, tick size and tick value. This is a sizing reference; the historical portfolio simulator still uses the explicit fixed lot-size input.
+- Closed-trade average win/loss, consecutive win/loss streaks, UTC daily and monthly summaries, UTC session summaries, BUY-vs-SELL comparison, and R-multiple equity/drawdown curves.
+- Monte Carlo now includes maximum losing-streak percentiles alongside final R and drawdown distributions.
+- Existing fixed management comparison (fixed stop, break-even, ATR trailing and combined variants), bounded parameter grid, and chronological train/holdout optimization remain in place.
+
+The API endpoint `GET /api/v1/backtesting/phase4` accepts `start_date`, `end_date`, `starting_balance`, `risk_percent`, `tick_size`, and `tick_value_per_lot` in addition to existing symbol, timeframe, costs, lot size, position cap and Monte Carlo controls. Use ISO-8601 timestamps for dates. All output is historical simulation only; no broker order is submitted. Account-currency sizing must be calibrated to the connected broker's contract specification and profit-currency conversion.
