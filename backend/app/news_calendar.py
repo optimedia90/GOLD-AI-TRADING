@@ -75,7 +75,7 @@ def _classify_event(title: Any) -> str:
         ("FOMC", ("FOMC", "FEDERAL FUNDS", "INTEREST RATE DECISION")),
         ("CPI", ("CPI", "CONSUMER PRICE")),
         ("PCE", ("PCE", "PERSONAL CONSUMPTION")),
-        ("NFP", ("NONFARM", "NON-FARM", "PAYROLL")),
+        ("NFP", ("NFP", "NONFARM", "NON-FARM", "PAYROLL")),
         ("UNEMPLOYMENT", ("UNEMPLOYMENT", "JOBLESS")),
         ("GDP", ("GDP", "GROSS DOMESTIC")),
         ("RETAIL_SALES", ("RETAIL SALES",)),
