@@ -71,3 +71,13 @@ def verify_restore_backup(backup_file: str) -> dict[str,Any]:
         target.close(); source.close()
         try: test_path.unlink(missing_ok=True)
         except OSError: pass
+
+
+def error_snapshot() -> dict[str, Any]:
+    """Describe configured error-monitoring capability without claiming external alerting."""
+    return {
+        "status": "ok",
+        "monitor": "structured_application_logs",
+        "provider": "local",
+        "external_alerting_configured": bool(os.getenv("ERROR_WEBHOOK_URL")),
+    }
