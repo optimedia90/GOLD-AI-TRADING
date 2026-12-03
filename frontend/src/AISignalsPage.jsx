@@ -22,6 +22,8 @@ export default function AISignalsPage() {
   const [feedState, setFeedState] = useState('loading')
   const [error, setError] = useState('')
   const [shadowStats, setShadowStats] = useState(null)
+  const [historyItems, setHistoryItems] = useState([])
+  const [historyError, setHistoryError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -42,9 +44,16 @@ export default function AISignalsPage() {
           headers: { Accept: 'application/json' },
         })
         const shadowData = shadowResponse.ok ? await shadowResponse.json() : null
+        const historyResponse = await fetch(API_BASE + '/api/v1/signals/history?' + shadowParams + '&limit=20', {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        })
+        const historyData = historyResponse.ok ? await historyResponse.json() : null
         if (!cancelled) {
           setPayload(data)
           setShadowStats(shadowData?.status === 'ok' ? shadowData : null)
+          setHistoryItems(Array.isArray(historyData?.items) ? historyData.items : [])
+          setHistoryError(historyResponse.ok ? '' : 'Signal history endpoint is unavailable.')
           setFeedState(data.status === 'ok' ? 'connected' : 'unavailable')
           setError(data.message || '')
         }
@@ -240,7 +249,7 @@ export default function AISignalsPage() {
             {item.required_points != null && <small>Profile threshold: {item.required_points} · {item.passed ? 'PASS' : 'NOT MET'}</small>}
           </div>)}
         </div>
-        <p className="signals-note">{signal.strategy_profile.disclaimer} {signal.strategy_profile.news_gate?.blocks_clearance ? 'News review is still required because no calendar provider is connected.' : ''}</p>
+        <p className="signals-note">{signal.strategy_profile.disclaimer} {signal.strategy_profile.news_gate?.blocks_clearance ? 'News review is still required because the calendar feed is unavailable, stale, or indicates event risk.' : ''}</p>
       </> : <p className="muted">Profile assessment unavailable.</p>}
     </section>
 
@@ -291,8 +300,8 @@ export default function AISignalsPage() {
 
     <section className="panel signal-history-panel">
       <div className="signal-history-toolbar"><div className="signal-tabs"><button className="active">Latest Assessment</button></div><div className="signal-history-actions"><button className="signal-export" onClick={exportSnapshot}><Download size={14}/> Export Current Signal</button></div></div>
-      <div className="empty-state"><Clock3 size={23}/><strong>Signal history is not connected yet</strong><p>Historical signals, win rate and P/L will appear after persistent signal logging is implemented. No sample trade records are shown.</p></div>
+      {historyItems.length ? <div className="signal-history-table-wrap"><table className="signal-history-table"><thead><tr><th>Time (UTC)</th><th>Symbol</th><th>TF</th><th>Direction</th><th>Status</th><th>Outcome</th><th>Entry</th><th>SL</th><th>TP1</th></tr></thead><tbody>{historyItems.map(item => <tr key={item.id}><td>{item.candle_time ? new Date(item.candle_time).toLocaleString() : '—'}</td><td>{item.symbol}</td><td>{item.timeframe}</td><td className={item.direction === 'BUY' ? 'green' : item.direction === 'SELL' ? 'red' : 'wait'}>{item.direction}</td><td>{item.signal_status || '—'}</td><td>{item.outcome || '—'}</td><td>{formatPrice(item.entry)}</td><td>{formatPrice(item.stop_loss)}</td><td>{formatPrice(item.take_profit_1)}</td></tr>)}</tbody></table></div> : <div className="empty-state"><Clock3 size={23}/><strong>{historyError ? 'Signal history unavailable' : 'No persisted signal assessments yet'}</strong><p>{historyError || 'The history ledger is connected. Records will appear after the backend has assessed completed MT5 candles.'}</p></div>}
     </section>
-    <div className="signal-bottom-note"><AlertTriangle size={14}/> Signal history, performance statistics and economic-event checks are not connected yet. <span>Live signal preview</span></div>
+    <div className="signal-bottom-note"><AlertTriangle size={14}/> Signal history and performance are read from local SQLite outcome records. Economic-event risk is supplied by the configured calendar adapter; if unavailable or stale, readiness remains blocked. <span>Signal only · no broker orders</span></div>
   </div>
 }
