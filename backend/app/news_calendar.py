@@ -199,7 +199,9 @@ def _assess_events(events: list[dict[str, Any]], stamp: datetime, window_minutes
     }
 
 
-def assess_news_risk(as_of: str | None, window_minutes: int = 30,\n                     pre_event_minutes: int = DEFAULT_PRE_EVENT_MINUTES,\n                     post_event_minutes: int = DEFAULT_POST_EVENT_MINUTES) -> dict[str, Any]:
+def assess_news_risk(as_of: str | None, window_minutes: int = 30,
+                     pre_event_minutes: int = DEFAULT_PRE_EVENT_MINUTES,
+                     post_event_minutes: int = DEFAULT_POST_EVENT_MINUTES) -> dict[str, Any]:
     """Assess nearby USD macro releases without a paid key; unknown never means clear."""
     stamp = _parse_aware(as_of)
     if stamp is None:
@@ -220,7 +222,8 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30,\n             
             events = payload.get("events", []) if isinstance(payload, dict) else None
             if not isinstance(events, list):
                 raise ValueError("calendar JSON must contain an events array")
-            result = _assess_events(events, stamp, window_minutes, "local JSON calendar",\n                                    pre_event_minutes=pre_event_minutes, post_event_minutes=post_event_minutes)
+            result = _assess_events(events, stamp, window_minutes, "local JSON calendar",
+                                    pre_event_minutes=pre_event_minutes, post_event_minutes=post_event_minutes)
             result.update({"updated_at": payload.get("updated_at"), "provider_health": "healthy",
                            "forecast_available": any(e.get("forecast") is not None for e in events),
                            "provider": "local_json"})
@@ -245,7 +248,8 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30,\n             
                     "updated_at": updated.isoformat(), "age_hours": round(age_hours, 1),
                     "reason": "Free calendar is older than 36 hours; news clearance is not assumed."}
         events = _normalize_free_events(payload)
-        result = _assess_events(events, stamp, window_minutes, "Configured economic calendar" if provider == "finance_api" else "XOOMAR free official-source calendar",\n                                pre_event_minutes=pre_event_minutes, post_event_minutes=post_event_minutes)
+        result = _assess_events(events, stamp, window_minutes, "Configured economic calendar" if provider == "finance_api" else "XOOMAR free official-source calendar",
+                                pre_event_minutes=pre_event_minutes, post_event_minutes=post_event_minutes)
         result.update({"updated_at": updated.isoformat(), "age_hours": round(age_hours, 1),
                        "attribution_url": FREE_CALENDAR_ATTRIBUTION,
                        "provider_source": payload.get("source"), "provider": provider if provider == "finance_api" else "xoomar",
