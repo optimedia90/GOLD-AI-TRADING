@@ -19,6 +19,7 @@ from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_prof
 from app.intelligence import build_intelligence_report
 from app.phase3_analysis import build_phase3_analysis
 from app.assistant import answer_market_question
+from app.news_calendar import assess_news_risk
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -79,7 +80,7 @@ async def system_status() -> dict[str, Any]:
         "market_data": connection_status(),
         "database": {"status": "connected", "engine": "SQLite", "purpose": "signal_history"},
         "ai_inference": {"status": "not_connected", "provider": None},
-        "news": {"status": "not_connected", "provider": None},
+        "news": {"status": "configured", "provider": "XOOMAR free USD economic calendar", "mode": "no_api_key", "live_status": "checked_on_calendar_request"},
         "broker_execution": {
             "status": "disabled",
             "mode": "signal_only",
@@ -182,6 +183,22 @@ async def market_data_multi_timeframe(
     return {
         **analysis, "symbol": symbol, "source_by_timeframe": sources,
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
+
+
+@app.get("/api/v1/news/calendar", tags=["news"])
+async def news_calendar(
+    window_minutes: int = Query(default=10080, ge=1, le=10080),
+) -> dict[str, Any]:
+    """Return verified upcoming USD macro events; unavailable or stale data stays unknown."""
+    now = datetime.now(timezone.utc)
+    report = assess_news_risk(now.isoformat(), window_minutes=window_minutes)
+    return {
+        **report,
+        "as_of": now.isoformat(),
+        "window_minutes": window_minutes,
+        "forecast_available": False,
+        "broker_execution": {"enabled": False, "orders_enabled": False},
     }
 
 
