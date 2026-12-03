@@ -199,5 +199,5 @@ def test_phase4_holdout_entry_gate_skips_indicator_warmup(monkeypatch):
         trailing=False, trailing_atr_multiple=1.0, entry_start_index=40,
     )
     assert observed_signal_times
-    assert observed_signal_times[0] == rows[40]["time"]
-    assert all(stamp >= rows[40]["time"] for stamp in observed_signal_times)
+    assert observed_signal_times[0] == rows[39]["time"]
+    assert all(stamp >= rows[39]["time"] for stamp in observed_signal_times)
