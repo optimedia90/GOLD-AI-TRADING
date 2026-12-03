@@ -145,7 +145,41 @@ def analyze_advanced_strategy(
     elif not session.get("trade_window"):
         blockers.append("Outside the defined Asia, London and New York trading windows.")
 
-    readiness = "blocked" if blockers else "caution" if cautions else "context_ready"
+    # Cross-component consistency gates: missing or conflicting inputs never become clearance.
+    timeframe_rows = multi.get("timeframes", {})
+    required_timeframes = ("M5", "M15", "H1", "H4")
+    missing_timeframes = [
+        tf for tf in required_timeframes
+        if timeframe_rows.get(tf, {}).get("status") != "ok"
+    ]
+    if missing_timeframes:
+        blockers.append("Incomplete multi-timeframe data: " + ", ".join(missing_timeframes) + ".")
+    if multi.get("alignment") != "aligned":
+        blockers.append("Higher/lower timeframe alignment is conflicting or unknown.")
+    adx_value = context.get("trend_strength", {}).get("adx_14")
+    atr_value = context.get("volatility_regime", {}).get("atr_14")
+    if not isinstance(adx_value, (int, float)):
+        blockers.append("ADX(14) is unavailable; trend strength cannot be confirmed.")
+    if not isinstance(atr_value, (int, float)) or atr_value <= 0:
+        blockers.append("ATR(14) is unavailable or invalid; volatility cannot be assessed.")
+    if structure.get("trend") not in {"bullish", "bearish"}:
+        cautions.append("Market structure is weak, ranging or unknown.")
+    if confluence.get("direction") == "WAIT" or confluence.get("strength") == "weak":
+        blockers.append("Confluence is weak or directional evidence is conflicting; WAIT.")
+    if news.get("status") != "ok" or news_risk == "unknown":
+        blockers.append("News feed is unavailable, stale or incomplete; WAIT until reviewed.")
+    elif news_risk == "high":
+        blockers.append("High-impact USD news is inside the configured event window.")
+    elif news_risk == "medium":
+        blockers.append("Medium-impact USD news is inside the configured event window; manual review required.")
+    if session.get("status") != "ok" or not session.get("trade_window"):
+        blockers.append("Session is unavailable or outside configured trading hours.")
+
+    # Deduplicate while preserving the first explanatory reason.
+    blockers = list(dict.fromkeys(blockers))
+    cautions = list(dict.fromkeys(cautions))
+    readiness = "blocked" if blockers else "caution" if cautions else "manual_review"
+    decision = "WAIT" if blockers or cautions else "MANUAL_REVIEW"
     return {
         "status": "ok",
         "components": {
@@ -163,8 +197,9 @@ def analyze_advanced_strategy(
             },
             "session_strategy": session,
         },
-        "readiness": {"status": readiness, "blockers": blockers, "cautions": cautions,
-                      "is_trade_signal": False},
+        "readiness": {"status": readiness, "decision": decision, "blockers": blockers,
+                      "cautions": cautions, "is_trade_signal": False,
+                      "policy": "Incomplete, stale, weak or conflicting context always returns WAIT; a clean checklist still requires human review."},
         "mode": "shadow_only_no_signal_override",
         "broker_execution": {"enabled": False, "orders_enabled": False},
     }
