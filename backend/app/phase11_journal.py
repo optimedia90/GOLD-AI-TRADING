@@ -59,7 +59,7 @@ def init_trade_journal() -> None:
 
 
 def _validate_trade(payload: dict[str, Any], partial: bool = False) -> dict[str, Any]:
-    allowed = set(JOURNAL_FIELDS)
+    allowed = set(JOURNAL_FIELDS) | {"targets"}
     unknown = set(payload) - allowed
     if unknown:
         raise ValueError("Unsupported fields: " + ", ".join(sorted(unknown)))
@@ -154,7 +154,8 @@ def list_trades(symbol: str | None = None, timeframe: str | None = None, limit: 
 
 def build_trade_analytics(trades: list[dict[str, Any]]) -> dict[str, Any]:
     closed = [t for t in trades if t.get("closed_at") and t.get("net_r") is not None]
-    values = [float(t["net_r"]) for t in sorted(closed,key=lambda x:(x.get("closed_at") or "",x.get("id") or 0))]
+    closed = sorted(closed, key=lambda x: (x.get("closed_at") or "", x.get("id") or 0))
+    values = [float(t["net_r"]) for t in closed]
     wins = [v for v in values if v > 0]; losses = [v for v in values if v < 0]
     gross_win, gross_loss = sum(wins), abs(sum(losses))
     cumulative=peak=max_dd=0.0; equity=[]
@@ -171,7 +172,7 @@ def build_trade_analytics(trades: list[dict[str, Any]]) -> dict[str, Any]:
             row=result.setdefault(label,{"trades":0,"wins":0,"net_r":0.0,"values":[]})
             v=float(t["net_r"]); row["trades"]+=1; row["wins"]+=v>0; row["net_r"]+=v; row["values"].append(v)
         return {k:{"trades":v["trades"],"win_rate_percent":round(v["wins"]/v["trades"]*100,2),"net_r":round(v["net_r"],5),"expectancy_r":round(v["net_r"]/v["trades"],5)} for k,v in result.items()}
-    periods={}
+    periods={"daily": {}, "weekly": {}, "monthly": {}}
     for t in closed:
         stamp=str(t.get("closed_at") or "")
         if len(stamp)>=10:
