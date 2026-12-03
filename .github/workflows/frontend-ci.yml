@@ -2,7 +2,7 @@ name: Frontend quality checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**", "fix/**"]
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-ci.yml"
