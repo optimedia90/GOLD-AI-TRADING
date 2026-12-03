@@ -24,7 +24,7 @@ def production_mode() -> bool:
 def validate_security_configuration() -> None:
     if production_mode():
         _secret()
-        required = ("AUTH_ADMIN_USERNAME", "AUTH_ADMIN_PASSWORD", "API_KEY_SHA256", "CORS_ORIGINS")
+        required = ("AUTH_ADMIN_USERNAME", "AUTH_ADMIN_PASSWORD", "AUTH_PASSWORD_SALT", "API_KEY_SHA256", "CORS_ORIGINS")
         missing = [name for name in required if not os.getenv(name)]
         if missing:
             raise RuntimeError("Missing production security configuration: " + ", ".join(missing))
