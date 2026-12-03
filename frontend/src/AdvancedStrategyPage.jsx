@@ -138,7 +138,7 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
           <div className="advanced-readiness-copy">
             <span>ENGINE READINESS</span>
             <strong className={statusTone(readiness.status)}>{label(readiness.status)}</strong>
-            <small>{readiness.is_trade_signal ? 'Signal eligibility is reported by the engine.' : 'Context analysis only · This is not a trade signal.'}</small>
+            <small>{readiness.decision || 'WAIT'} · {readiness.is_trade_signal ? 'Signal eligibility is reported by the engine.' : 'Context analysis only · No automatic trade approval.'}</small>
           </div>
           <div className="advanced-readiness-meta">
             <span>Session: <b>{label(session.session)}</b></span>
@@ -192,7 +192,17 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
           <ComponentCard title="Economic News Risk" status={newsStatus}>
             <div className="advanced-data-row"><span>Risk</span><b className={statusTone(news.risk)}>{label(news.risk)}</b></div>
             <div className="advanced-data-row"><span>Calendar source</span><b>{label(news.source || 'Not connected')}</b></div>
-            <div className="advanced-news-note">{news.reason || news.note || 'No nearby USD event returned by the configured calendar.'}</div>
+            <div className="advanced-news-note">
+              {news.reason || (news.status === 'ok' ? 'Calendar loaded; no high-impact USD release inside the configured window.' : 'News clearance unavailable; keep the setup on WAIT.')}
+              {news.updated_at && <small>Updated {new Date(news.updated_at).toLocaleString()} · {news.age_hours ?? '—'}h old</small>}
+              {news.attribution_url && <small>Source: <a href={news.attribution_url} target="_blank" rel="noreferrer">Free USD economic calendar</a></small>}
+            </div>
+            {news.events?.length > 0 && <div className="advanced-news-events">
+              {news.events.slice(0, 5).map((event, index) => <div className="advanced-data-row" key={event.time + index}>
+                <span>{event.title}<small>{event.impact?.toUpperCase()} · {event.agency || 'USD'}</small></span>
+                <b>{new Date(event.time).toLocaleString()}</b>
+              </div>)}
+            </div>}
           </ComponentCard>
         </div>
 
