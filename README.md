@@ -284,3 +284,17 @@ All account and position reads are read-only. Risk-limit status is advisory in t
 - The frontend calendar shows event countdown/phase, country, currency, impact, previous, forecast, actual, source, feed freshness, provider health and a high-impact warning. Times are returned in UTC and rendered in the browser's local timezone.
 - After-event monitoring is represented by the event phase and post-event window. ATR-based volatility regime remains a separate completed-candle measure; it must not be interpreted as causal proof that an event caused a price move.
 - News risk is informational/advisory. No broker orders are submitted, modified or blocked. Missing or unknown impact is not silently downgraded to low risk.
+
+
+## Phase 13 — Market Intelligence, Explanation Engine & Assistant
+
+- The intelligence report combines descriptive market regime (30 completed candles), ADX trend-strength context, RSI/MACD momentum readings when present, ATR volatility regime, liquidity sweeps and active OB/FVG candidates, premium/discount location, and M5/M15/H1/H4 confluence supplied by the live signal.
+- Strategy comparison is an evidence-vote comparison across EMA trend, RSI momentum, market structure, multi-timeframe alignment, liquidity sweep, OB/FVG and premium/discount. Missing evidence does not earn points. The score is agreement weight, not probability or win rate.
+- Historical analogues compare the last five candle-body directions with prior windows at >=80% similarity and report subsequent five-candle descriptive outcomes. Fewer than five matches are sample-gated and never interpreted as a forecast.
+- The explanation payload returns supporting evidence, conflicting strategy votes, WAIT/no-trade reason, deterministic risk warnings and evidence-source/candle-count metadata.
+- The assistant handles signal/structure/strategy explanations, regime/momentum/liquidity questions, historical performance context and backtest summaries. Backtest questions run the local historical simulator over available completed candles; summary metrics include closed trades, win rate, Net R, expectancy and max drawdown with the simulator's execution/cost caveats.
+- Optional LLM adapter is disabled by default. To enable, configure `AI_PROVIDER=openai_compatible`, `AI_API_BASE_URL` (OpenAI-compatible base URL, e.g. `https://api.openai.com/v1`), `AI_API_KEY`, and `AI_MODEL` in the backend environment. The key remains server-side. If the provider is disabled, misconfigured, unavailable or returns invalid output, deterministic answers remain the fallback.
+- Prompt version is `gold-assistant-v1.0`. The adapter passes only the question and selected market/history/backtest context, instructs the model to treat inputs as data, requires unknowns to remain unknown, limits output length, strips HTML-like tags, and provides no broker/order tools. LLM output is still untrusted explanatory text and should be checked against the structured evidence.
+- Monthly usage telemetry stores token counts and estimated USD cost in SQLite. Configure `AI_INPUT_USD_PER_1K_TOKENS` and `AI_OUTPUT_USD_PER_1K_TOKENS` for estimates. Zero rates do not mean the service is free; provider billing remains authoritative.
+- Read-only endpoints: `GET /api/v1/assistant/provider` (safe provider/config status and monthly usage), `POST /api/v1/assistant/ask`, and `GET /api/v1/intelligence/insights`.
+- All outputs are descriptive and advisory. Historical analogues do not establish causation, backtests do not predict future performance, and broker execution remains disabled.
