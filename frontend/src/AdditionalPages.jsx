@@ -719,13 +719,27 @@ function SettingsPage() {
  const [settings,setSettings]=useState(loadSettings)
  const [saveMessage,setSaveMessage]=useState('')
  const [systemStatus,setSystemStatus]=useState(null)
+ const [readiness,setReadiness]=useState(null)
+ const [apiMetrics,setApiMetrics]=useState(null)
  const [statusLoading,setStatusLoading]=useState(true)
  const [statusError,setStatusError]=useState('')
  const loadSystemStatus=async(signal)=>{
   try {
-   const response=await fetch(API_BASE_URL+'/api/v1/system/status',{signal,headers:{Accept:'application/json'}})
-   if(!response.ok) throw new Error('Status API returned HTTP '+response.status)
-   setSystemStatus(await response.json())
+   const requests=await Promise.allSettled([
+    fetch(API_BASE_URL+'/api/v1/system/status',{signal,headers:{Accept:'application/json'}}),
+    fetch(API_BASE_URL+'/health/ready',{signal,headers:{Accept:'application/json'}}),
+    fetch(API_BASE_URL+'/api/v1/system/metrics',{signal,headers:{Accept:'application/json'}}),
+   ])
+   const [statusResult,readyResult,metricsResult]=requests
+   if(statusResult.status!=='fulfilled') throw statusResult.reason
+   if(!statusResult.value.ok) throw new Error('Status API returned HTTP '+statusResult.value.status)
+   setSystemStatus(await statusResult.value.json())
+   if(readyResult.status==='fulfilled') {
+    const data=await readyResult.value.json()
+    setReadiness({http_status:readyResult.value.status,...data})
+   } else setReadiness({status:'unavailable',message:readyResult.reason?.message||'Readiness request failed'})
+   if(metricsResult.status==='fulfilled'&&metricsResult.value.ok) setApiMetrics(await metricsResult.value.json())
+   else setApiMetrics(null)
    setStatusError('')
   } catch(error) {
    if(error.name!=='AbortError') setStatusError(error.message||'Could not connect to the backend API.')
@@ -740,18 +754,7 @@ function SettingsPage() {
  }
  useEffect(()=>{
   const controller=new AbortController()
-  const fetchInitialStatus=async()=>{
-   try {
-    const response=await fetch(API_BASE_URL+'/api/v1/system/status',{signal:controller.signal,headers:{Accept:'application/json'}})
-    if(!response.ok) throw new Error('Status API returned HTTP '+response.status)
-    setSystemStatus(await response.json())
-   } catch(error) {
-    if(error.name!=='AbortError') setStatusError(error.message||'Could not connect to the backend API.')
-   } finally {
-    if(!controller.signal.aborted) setStatusLoading(false)
-   }
-  }
-  fetchInitialStatus()
+  loadSystemStatus(controller.signal)
   return ()=>controller.abort()
  },[])
  const update=(key,value)=>{setSettings(old=>({...old,[key]:value}));setSaveMessage('')}
@@ -777,7 +780,10 @@ function SettingsPage() {
     <div><span>AI inference</span><b className={systemStatus?.ai_inference?.status==='connected'?'green':'red'}>{systemStatus?.ai_inference?.status||'Unknown'}</b><small>Provider: {systemStatus?.ai_inference?.provider||'Not configured'}</small></div>
     <div><span>News provider</span><b className={systemStatus?.news?.status==='connected'?'green':'red'}>{systemStatus?.news?.status||'Unknown'}</b><small>Provider: {systemStatus?.news?.provider||'Not configured'}</small></div>
     <div><span>Broker execution</span><b className="wait">{systemStatus?.broker_execution?.status||'Unknown'}</b><small>{systemStatus?.broker_execution?.orders_enabled===false?'Orders disabled · Signal-only mode':'Execution state from API'}</small></div>
-    <div><span>Database</span><b className={systemStatus?.database?.status==='connected'?'green':'wait'}>{systemStatus?.database?.status||'Unknown'}</b><small>Backend-reported database state</small></div>
+    <div><span>Database</span><b className={systemStatus?.database?.status==='connected'?'green':'wait'}>{systemStatus?.database?.status||'Unknown'}</b><small>SQLite · integrity {systemStatus?.database?.integrity||'not checked'} · schema v{systemStatus?.database?.schema_version??'—'}</small></div>
+    <div><span>MT5 quote feed</span><b className={systemStatus?.market_data?.tick_feed?.status==='live'?'green':systemStatus?.market_data?.tick_feed?.status==='stale'?'red':'wait'}>{systemStatus?.market_data?.tick_feed?.status||'No tick yet'}</b><small>{systemStatus?.market_data?.tick_feed?.tick_age_ms==null?'Waiting for first tick':'Tick age '+systemStatus.market_data.tick_feed.tick_age_ms+' ms'} · {systemStatus?.market_data?.default_symbol||'XAUUSD'} {systemStatus?.market_data?.symbol_available===false?'symbol unavailable':''}</small></div>
+    <div><span>Database readiness</span><b className={readiness?.status==='ready'?'green':'red'}>{readiness?.status||'Checking'}</b><small>HTTP {readiness?.http_status??'—'} · actual SQLite check</small></div>
+    <div><span>API latency</span><b className="wait">{apiMetrics?.average_duration_ms==null?'No samples':apiMetrics.average_duration_ms+' ms avg'}</b><small>{apiMetrics?.sample_count??0} recent requests · p95 {apiMetrics?.p95_duration_ms??'—'} ms</small></div>
    </div>
   </Panel>
   <div className="settings-actions"><button className="gold-action" onClick={savePreferences}>Save preferences</button><button className="signal-filter-reset" onClick={resetDefaults}>Reset defaults</button>{saveMessage&&<span className="save-confirm">{saveMessage}</span>}</div>
