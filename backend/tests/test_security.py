@@ -4,6 +4,9 @@ import json
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
+from fastapi.testclient import TestClient
+
+from app.main import app
 
 from app import security
 
@@ -81,3 +84,24 @@ def test_audit_log_excludes_credentials_and_records_identity(monkeypatch,tmp_pat
     assert record["subject"] == "qa-user"
     assert record["method"] == "POST"
     assert "never-log-this" not in target.read_text(encoding="utf-8")
+
+
+def test_api_auth_middleware_protects_versioned_routes_but_keeps_health_public(monkeypatch):
+    monkeypatch.setenv("SECURITY_ENFORCE_AUTH","true")
+    monkeypatch.setenv("AUTH_TOKEN_SECRET","z"*48)
+    client = TestClient(app)
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v1/system/status").status_code == 401
+    token = security.issue_token("read-only-user","viewer")
+    response = client.get("/api/v1/system/status",headers={"Authorization":"Bearer "+token})
+    assert response.status_code == 200
+
+
+def test_api_auth_middleware_requires_operator_for_write_routes(monkeypatch):
+    monkeypatch.setenv("SECURITY_ENFORCE_AUTH","true")
+    monkeypatch.setenv("AUTH_TOKEN_SECRET","z"*48)
+    client = TestClient(app)
+    token = security.issue_token("read-only-user","viewer")
+    response = client.post("/api/v1/phase15/historical/validate",
+                           headers={"Authorization":"Bearer "+token},json={"candles":[]})
+    assert response.status_code == 403
