@@ -23,12 +23,6 @@ const agents = [
  ['Risk Management Bot','Position sizing and exposure checks',94,'Risk'],
  ['Signal Validation Bot','Confluence and duplicate-signal checks',92,'Validation'],
 ]
-const events = [
- {time:'09:30',currency:'USD',event:'ADP Employment Change',impact:'High',actual:'—',forecast:'+0.1%',previous:'+0.2%'},
- {time:'11:00',currency:'USD',event:'Existing Home Sales',impact:'Medium',actual:'—',forecast:'4.10M',previous:'4.06M'},
- {time:'14:00',currency:'USD',event:'FOMC Meeting Minutes',impact:'High',actual:'—',forecast:'—',previous:'—'},
- {time:'16:30',currency:'USD',event:'Crude Oil Inventories',impact:'Medium',actual:'—',forecast:'-1.2M',previous:'+0.8M'},
-]
 function PageHeading({eyebrow,title,description,tag='DEMO MODE'}) {
  return <div className="workspace-page-heading"><div><span className="eyebrow">{eyebrow}<i className="live-dot"/> {tag}</span><h2>{title}</h2><p>{description}</p></div><span className="page-demo-tag"><ShieldCheck size={14}/>{tag==='DEMO MODE'?'SIMULATION':tag}</span></div>
 }
@@ -427,20 +421,51 @@ function PerformancePage() {
 function NewsPage() {
  const [tab,setTab]=useState('Economic Calendar')
  const [impact,setImpact]=useState('All Impact')
- const [currency,setCurrency]=useState('All')
+ const [currency,setCurrency]=useState('USD')
  const [query,setQuery]=useState('')
- const filtered=events.filter(e=>(impact==='All Impact'||e.impact===impact)&&(currency==='All'||e.currency===currency)&&(!query||e.event.toLowerCase().includes(query.toLowerCase())))
+ const [calendar,setCalendar]=useState(null)
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const apiBase=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+ useEffect(()=>{
+  const controller=new AbortController()
+  const load=async()=>{
+   setLoading(true)
+   try{
+    const response=await fetch(apiBase+'/api/v1/news/calendar?window_minutes=10080',{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok)throw new Error(data.detail||data.message||'Economic calendar request failed.')
+    setCalendar(data)
+    setError(data.risk==='unknown'?(data.reason||'Calendar status is unknown; do not assume there is no event.'):'')
+   }catch(e){
+    if(e.name!=='AbortError'){setCalendar(null);setError(e.message||'Economic calendar is unavailable.')}
+   }finally{if(!controller.signal.aborted)setLoading(false)}
+  }
+  load()
+  return ()=>controller.abort()
+ },[apiBase])
+ const events=calendar?.events||[]
+ const filtered=events.filter(e=>(impact==='All Impact'||String(e.impact).toLowerCase()===impact.toLowerCase())&&(currency==='All'||e.currency===currency)&&(!query||String(e.title||'').toLowerCase().includes(query.toLowerCase())))
+ const countImpact=level=>events.filter(e=>String(e.impact).toLowerCase()===level).length
+ const feedLabel=loading?'LOADING':calendar?.status==='ok'?'CONNECTED':calendar?.status?.toUpperCase()||'UNKNOWN'
+ const eventTime=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?String(value||'—'):date.toLocaleString()}
  return <div className="workspace-page">
-  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Monitor scheduled macro releases and review market context before signal decisions"/>
-  <Metrics items={[[ 'Events Listed','04','Sample calendar'],['High Impact','02','Illustrative'],['Medium Impact','02','Illustrative'],['News Provider','OFFLINE','Connect a source']]}/>
+  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Verified USD macro releases from the free official-source calendar adapter" tag="SHADOW ANALYSIS"/>
+  <Metrics items={[[ 'Events Listed',loading?'—':String(events.length),'Next 7 days'],['High Impact',loading?'—':String(countImpact('high')),'Calendar feed'],['Medium Impact',loading?'—':String(countImpact('medium')),'Calendar feed'],['News Provider',feedLabel,calendar?.source||'No verified feed response']]}/>
   <div className="news-page-tabs">{['Economic Calendar','Market News','Event Risk Settings'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}</button>)}</div>
-  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays}><div className="history-filters"><label><span>IMPACT</span><select className="dark-select" value={impact} onChange={e=>setImpact(e.target.value)}>{['All Impact','High','Medium','Low'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>CURRENCY</span><select className="dark-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['All','USD','EUR','GBP','JPY'].map(x=><option key={x}>{x}</option>)}</select></label><label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label></div><DataTable headers={['Time','Currency','Event','Impact','Actual','Forecast','Previous']} rows={filtered.map(e=>[e.time,e.currency,e.event,<span className={'impact-tag '+e.impact.toLowerCase()}>{e.impact}</span>,e.actual,e.forecast,e.previous])}/>{filtered.length===0&&<div className="empty-state">No events match these filters.</div>}</Panel>}
-  {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>News provider not connected</strong><p>Connect a trusted news API to show verified headlines, source links and publication times.</p></div></Panel>}
-  {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="Mark affected signal windows for manual review" initial/><SettingLine title="Pause new signals before major releases" detail="Requires signal-engine integration" initial={false}/><SettingLine title="Show post-event volatility warning" detail="Display ATR expansion warning after releases" initial/><SettingLine title="Require manual confirmation after news" detail="UI preference only until backend integration" initial/></Panel>}
-  <Disclaimer>Calendar entries are illustrative examples, not today's verified economic schedule. Live news and calendar provider are not connected.</Disclaimer>
+  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays} action={<button className="chart-tool" onClick={()=>{setCalendar(null);setError('');setLoading(true);fetch(apiBase+'/api/v1/news/calendar?window_minutes=10080',{headers:{Accept:'application/json'}}).then(r=>r.json()).then(setCalendar).catch(e=>setError(e.message)).finally(()=>setLoading(false))}} disabled={loading}><RefreshCw size={14}/> Refresh</button>}>
+   <div className="history-filters"><label><span>IMPACT</span><select className="dark-select" value={impact} onChange={e=>setImpact(e.target.value)}>{['All Impact','High','Medium','Low'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>CURRENCY</span><select className="dark-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['All','USD'].map(x=><option key={x}>{x}</option>)}</select></label><label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label></div>
+   {loading&&<div className="empty-state">Loading verified economic calendar…</div>}
+   {error&&<div className="advanced-error" role="alert"><AlertTriangle size={16}/>{error}</div>}
+   {!loading&&calendar?.updated_at&&<p className="advanced-subtitle">Feed updated: {eventTime(calendar.updated_at)} · Age: {calendar.age_hours??'—'} hours · Source: <a href={calendar.attribution_url} target="_blank" rel="noreferrer">provider attribution</a></p>}
+   <DataTable headers={['Time','Currency','Event','Impact','Actual','Previous','Agency / Source']} rows={filtered.map(e=>[eventTime(e.time),e.currency,e.title,<span className={'impact-tag '+String(e.impact).toLowerCase()}>{e.impact}</span>,e.actual??'—',e.previous??'—',e.agency||<a href={e.source_url} target="_blank" rel="noreferrer">Source</a>])}/>
+   {!loading&&filtered.length===0&&<div className="empty-state">{calendar?.risk==='unknown'?'No verified event list is available. Unknown does not mean clear.':'No upcoming events match these filters.'}</div>}
+  </Panel>}
+  {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>Headlines feed not connected</strong><p>The free integration currently supplies scheduled USD macro events only. It does not fabricate live headlines or consensus forecasts.</p></div></Panel>}
+  {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="The Phase 2 analysis engine flags nearby high-impact USD releases" initial/><SettingLine title="Pause new signals before major releases" detail="Signal engine remains shadow-only; no automatic execution" initial={false}/><SettingLine title="Show post-event volatility warning" detail="ATR expansion is evaluated by the strategy context" initial/><SettingLine title="Require manual confirmation after news" detail="Unknown and medium news risk require manual review" initial/></Panel>}
+  <Disclaimer>Calendar events are provider-sourced when the feed is fresh. Stale, unavailable or incomplete data is shown as unknown, never as a clear trading window. Consensus forecasts are not supplied by this integration.</Disclaimer>
  </div>
 }
-
 function SettingLine({title,detail,initial=false,value,onChange}) {
  const [localValue,setLocalValue]=useState(initial)
  const active=value===undefined?localValue:value
