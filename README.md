@@ -109,6 +109,22 @@ Phase 4 historical simulation validates every proposed entry against the executa
 
 These guards reduce malformed or artificially inflated R-multiples. They do not make candle-based backtests equivalent to tick-level execution or establish live-trading readiness.
 
+## Phase 4 historical backtesting and validation
+
+The Phase 4 simulator is a deterministic, candle-based research engine:
+
+- TP1 / TP2 / TP3 partial exits use fixed 40% / 30% / 30% allocations.
+- Break-even management can move the stop to entry after TP1 and lock TP1 after TP2.
+- ATR trailing updates after a completed candle and applies from the next candle.
+- Spread and slippage are adverse price-unit costs; commission is an explicit round-turn price-unit input.
+- Long and short swap inputs are explicit per-lot rollover assumptions. The simulator uses a calendar-date rollover approximation; broker triple-swap schedules and contract-specific conversions are not modelled.
+- Monte Carlo bootstraps closed-trade R multiples with a fixed seed; it describes sequence risk, not future returns.
+- A predeclared parameter grid selects only on the first 70% chronological training segment and reports once on the final 30% holdout. At least 20 closed training trades are required before selecting parameters.
+- The Phase 4.1 validation suite runs independent 90 / 180 / 365-day samples and compares fixed-stop, break-even-only, trailing-only, and combined management, with risk and Monte Carlo diagnostics.
+- Entry validation rejects wrong-side/gapped stops, invalid target order, invalid ATR, non-finite inputs and stop distances below the configured ATR floor.
+
+All price-unit costs must be calibrated against the instrument's contract and broker statement. OHLC candles cannot reveal exact intrabar ordering; stop-first handling is conservative, not tick-level execution. Open trades are excluded from closed-trade performance metrics. These simulations do not establish production readiness or future profitability.
+
 ## Phase 3 explainable signal intelligence
 
 The `/api/v1/analysis/phase3` endpoint and Phase 3 dashboard combine deterministic, inspectable analysis:
