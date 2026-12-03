@@ -1656,6 +1656,8 @@ function TradeJournalPage() {
   </Panel>
   <Disclaimer>Only journal entries with a closed_at timestamp and recorded net_r are included in performance calculations. Manual entries are not verified MT5 fills. No orders are placed.</Disclaimer>
 
+  </div>
+ }
 export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
  if(page==='AI Analysis') return <AnalysisPage/>
