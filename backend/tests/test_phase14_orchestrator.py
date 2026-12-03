@@ -40,7 +40,7 @@ def test_phase14_directional_decision_needs_weighted_consensus_and_risk_clearanc
     monkeypatch.setattr(orch, "_audit_path", lambda: tmp_path / "audit.db")
     result = orch.run_orchestration(context(), timeout_seconds=1.0)
     assert result["decision"] == "BUY"
-    assert result["baseline_signal"]["direction"] if "baseline_signal" in result else result["audit"]["baseline_direction"] == "BUY"
+    assert result["audit"]["baseline_direction"] == "BUY"
     assert len(result["bots"]) == 13
     assert result["broker_execution"]["orders_enabled"] is False
     assert len(orch.list_orchestration_audit(10)) == 1
