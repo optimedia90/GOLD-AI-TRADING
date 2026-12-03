@@ -116,12 +116,12 @@ def _fetch_finance_api(stamp: datetime) -> dict[str, Any]:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        events.append({"time": row.get("time") or row.get("datetime") or row.get("date"),
-                       "title": row.get("title") or row.get("event") or row.get("name"),
-                       "impact": row.get("impact") or row.get("importance") or "unknown",
+        events.append({"scheduledAt": row.get("time") or row.get("datetime") or row.get("date"),
+                       "eventName": row.get("title") or row.get("event") or row.get("name"),
+                       "importance": row.get("impact") or row.get("importance") or "unknown",
                        "currency": row.get("currency") or "USD", "country": row.get("country") or "US",
-                       "source_url": row.get("source_url") or row.get("url") or url,
-                       "agency": row.get("source") or row.get("agency"),
+                       "canonicalUrl": row.get("source_url") or row.get("url") or url,
+                       "source": row.get("source") or row.get("agency"),
                        "actual": row.get("actual"), "forecast": row.get("forecast"),
                        "previous": row.get("previous")})
     payload = {"updatedAt": raw.get("updated_at") or raw.get("updatedAt") or datetime.now(timezone.utc).isoformat(),
