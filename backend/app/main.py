@@ -30,6 +30,7 @@ from app.phase3_analysis import build_phase3_analysis
 from app.assistant import answer_market_question
 from app.phase13_ai import answer_with_optional_llm, provider_status as ai_provider_status, monthly_usage as ai_monthly_usage
 from app.phase14_orchestrator import run_orchestration, orchestration_health, list_orchestration_audit
+from app.phase15_validation import (init_phase15_db, build_historical_validation, record_shadow_signal, reconcile_shadow_candle, shadow_status, stability_report)
 from app.news_calendar import assess_news_risk
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -56,6 +57,7 @@ app = FastAPI(
 init_db()
 init_shadow_db()
 init_trade_journal()
+init_phase15_db()
 
 # Bounded in-process request telemetry; intentionally excludes query strings and payloads.
 _request_metrics: deque[dict[str, Any]] = deque(maxlen=500)
@@ -191,6 +193,68 @@ async def system_metrics() -> dict[str, Any]:
         },
         "broker_execution": {"enabled": False, "orders_enabled": False},
     }
+
+
+
+
+@app.get("/api/v1/phase15/stability", tags=["phase15"])
+async def phase15_stability() -> dict[str, Any]:
+    """SQLite integrity, persisted shadow recovery and duplicate-candle guard status."""
+    return stability_report()
+
+
+@app.get("/api/v1/phase15/shadow", tags=["phase15"])
+async def phase15_shadow_status(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
+    """Read persisted virtual positions; no broker order access."""
+    return shadow_status(limit)
+
+
+@app.post("/api/v1/phase15/historical/validate", tags=["phase15"])
+async def phase15_historical_validate(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate supplied historical OHLC candles and optional closed-trade R multiples."""
+    candles = payload.get("candles")
+    if not isinstance(candles, list):
+        raise HTTPException(status_code=422, detail="candles must be an array of OHLC records.")
+    try:
+        return build_historical_validation(
+            candles, payload.get("trades_r"),
+            walk_forward_folds=int(payload.get("walk_forward_folds", 4)),
+            monte_carlo_runs=int(payload.get("monte_carlo_runs", 1000)),
+            seed=int(payload.get("seed", 1501)),
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/phase15/shadow/step", tags=["phase15"])
+async def phase15_shadow_step(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+) -> dict[str, Any]:
+    """Read completed MT5 candles, create at most one virtual signal and reconcile prior virtual trades."""
+    normalized = timeframe.upper()
+    if normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe. Allowed: {', '.join(TIMEFRAMES)}")
+    market = get_candles(symbol, normalized, 200)
+    if market.get("status") != "ok" or len(market.get("candles", [])) < 32:
+        return {"status":"unavailable","message":"Insufficient completed MT5 candles for shadow step.",
+                "broker_execution":{"enabled":False,"orders_enabled":False}}
+    candles = market["candles"]
+    completed = candles[:-1] if len(candles) > 1 else []
+    if len(completed) < 31:
+        return {"status":"insufficient_data","broker_execution":{"enabled":False,"orders_enabled":False}}
+    last = completed[-1]
+    reconciliation = reconcile_shadow_candle(symbol=symbol,timeframe=normalized,candle=last)
+    signal = generate_signal(completed[-300:])
+    entry = signal.get("entry")
+    if not isinstance(entry,(int,float)):
+        entry = float(last["close"])
+    recorded = record_shadow_signal(symbol=symbol,timeframe=normalized,signal=signal,
+                                    entry_price=float(entry),entry_time=str(last["time"]))
+    return {"status":"ok","symbol":symbol,"timeframe":normalized,"source":market.get("source"),
+            "last_completed_candle":last.get("time"),"signal":signal,
+            "shadow_record":recorded,"reconciliation":reconciliation,
+            "virtual_only":True,"broker_execution":{"enabled":False,"orders_enabled":False}}
 
 
 @app.get("/api/v1/system/status", tags=["system"])
