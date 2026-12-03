@@ -11,6 +11,7 @@ import random
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean, median, pstdev
@@ -40,9 +41,21 @@ def _connect() -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
+@contextmanager
+def _session():
+    conn = _connect()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
 
 def init_phase15_db() -> None:
-    with _LOCK, _connect() as conn:
+    with _LOCK, _session() as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS shadow_trades (
           id TEXT PRIMARY KEY, symbol TEXT NOT NULL, timeframe TEXT NOT NULL,
