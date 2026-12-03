@@ -487,11 +487,22 @@ function NewsPage() {
  const countImpact=level=>events.filter(e=>String(e.impact).toLowerCase()===level).length
  const feedLabel=loading?'LOADING':calendar?.status==='ok'?'CONNECTED':calendar?.status?.toUpperCase()||'UNKNOWN'
  const eventTime=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?String(value||'—'):date.toLocaleString()}
+ const refreshCalendar=async()=>{
+  setLoading(true);setCalendar(null);setError('')
+  try{
+   const response=await fetch(apiBase+'/api/v1/news/calendar?window_minutes=10080',{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok)throw new Error(data.detail||data.message||'Economic calendar refresh failed.')
+   setCalendar(data)
+   setError(data.risk==='unknown'?(data.reason||'Calendar status is unknown; do not assume there is no event.'):'')
+  }catch(e){setCalendar(null);setError(e.message||'Economic calendar is unavailable.')}
+  finally{setLoading(false)}
+ }
  return <div className="workspace-page">
   <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Verified USD macro releases from the free official-source calendar adapter" tag="SHADOW ANALYSIS"/>
   <Metrics items={[[ 'Events Listed',loading?'—':String(events.length),'Next 7 days'],['High Impact',loading?'—':String(countImpact('high')),'Calendar feed'],['Medium Impact',loading?'—':String(countImpact('medium')),'Calendar feed'],['News Provider',feedLabel,calendar?.source||'No verified feed response']]}/>
   <div className="news-page-tabs">{['Economic Calendar','Market News','Event Risk Settings'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}</button>)}</div>
-  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays} action={<button className="chart-tool" onClick={()=>{setCalendar(null);setError('');setLoading(true);fetch(apiBase+'/api/v1/news/calendar?window_minutes=10080',{headers:{Accept:'application/json'}}).then(r=>r.json()).then(setCalendar).catch(e=>setError(e.message)).finally(()=>setLoading(false))}} disabled={loading}><RefreshCw size={14}/> Refresh</button>}>
+  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays} action={<button className="chart-tool" onClick={refreshCalendar} disabled={loading}><RefreshCw size={14}/> Refresh</button>}>
    <div className="history-filters"><label><span>IMPACT</span><select className="dark-select" value={impact} onChange={e=>setImpact(e.target.value)}>{['All Impact','High','Medium','Low'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>CURRENCY</span><select className="dark-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['All','USD'].map(x=><option key={x}>{x}</option>)}</select></label><label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label></div>
    {loading&&<div className="empty-state">Loading verified economic calendar…</div>}
    {error&&<div className="advanced-error" role="alert"><AlertTriangle size={16}/>{error}</div>}
@@ -1170,7 +1181,7 @@ function IntelligencePage() {
    if(!response.ok) throw new Error(data.detail||data.message||'Unable to load intelligence report.')
    if(data.status!=='ok') throw new Error(data.message||'Market assessment is unavailable.')
    setReport(data);setError('')
-  }catch(e){if(e.name!=='AbortError')setError(e.message||'Intelligence request failed.')}
+  }catch(e){if(e.name!=='AbortError'){setReport(null);setError(e.message||'Intelligence request failed.')}}
   finally{setLoading(false)}
  },[apiBase,timeframe,profile])
  useEffect(()=>{const controller=new AbortController();Promise.resolve().then(()=>{if(!controller.signal.aborted)load(controller.signal)});return()=>controller.abort()},[load])
