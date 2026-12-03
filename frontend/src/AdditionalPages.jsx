@@ -942,6 +942,8 @@ function BacktestingPage() {
  const [riskPercent,setRiskPercent]=useState('1')
  const [tickSize,setTickSize]=useState('0.01')
  const [tickValue,setTickValue]=useState('1')
+ const [lotSize,setLotSize]=useState('0.01')
+ const [maxOpenPositions,setMaxOpenPositions]=useState('1')
  const runPhase4Grid=async()=>{
   setPhase4GridLoading(true);setError('');setPhase4Grid(null)
   try{
@@ -949,7 +951,7 @@ function BacktestingPage() {
     symbol,timeframe,days:String(Math.max(30,Number(days)||30)),
     spread_price:String(spread),slippage_price:String(slippage),
     commission_price:String(commissionPrice),swap_long_price_per_lot:String(swapLong),
-    swap_short_price_per_lot:String(swapShort),lot_size:'0.01',max_open_trades:'1',
+    swap_short_price_per_lot:String(swapShort),lot_size:String(lotSize),max_open_trades:String(maxOpenPositions),
     monte_carlo_simulations:'1000',
     ...(startDate?{start_date:startDate+'T00:00:00Z'}:{}),
     ...(endDate?{end_date:endDate+'T23:59:59Z'}:{}),
@@ -1193,9 +1195,11 @@ function BacktestingPage() {
     <label className="field-label">Risk per trade (%)<input type="number" min="0.01" max="10" step="0.01" value={riskPercent} onChange={e=>setRiskPercent(e.target.value)}/></label>
     <label className="field-label">Tick size<input type="number" min="0.000001" step="any" value={tickSize} onChange={e=>setTickSize(e.target.value)}/></label>
     <label className="field-label">Tick value / lot (account currency)<input type="number" min="0.000001" step="any" value={tickValue} onChange={e=>setTickValue(e.target.value)}/></label>
+    <label className="field-label">Simulation lot size<input type="number" min="0.0001" max="100" step="0.01" value={lotSize} onChange={e=>setLotSize(e.target.value)}/></label>
+    <label className="field-label">Maximum open positions<input type="number" min="1" max="10" step="1" value={maxOpenPositions} onChange={e=>setMaxOpenPositions(e.target.value)}/></label>
    </div>
    <div className="backtest-validation-controls">
-    <button className="gold-action" onClick={runPhase4Grid} disabled={phase4GridLoading||Number(days)<30||Number(startingBalance)<=0||Number(riskPercent)<=0||Number(tickSize)<=0||Number(tickValue)<=0||(startDate&&endDate&&startDate>=endDate)}>{phase4GridLoading?<RefreshCw size={14} className="spin"/>:<SlidersHorizontal size={14}/>} {phase4GridLoading?'Optimizing…':'Run parameter grid & holdout'}</button>
+    <button className="gold-action" onClick={runPhase4Grid} disabled={phase4GridLoading||Number(days)<30||Number(startingBalance)<=0||Number(riskPercent)<=0||Number(tickSize)<=0||Number(tickValue)<=0||Number(lotSize)<=0||!Number.isInteger(Number(maxOpenPositions))||Number(maxOpenPositions)<1||Number(maxOpenPositions)>10||(startDate&&endDate&&startDate>=endDate)}>{phase4GridLoading?<RefreshCw size={14} className="spin"/>:<SlidersHorizontal size={14}/>} {phase4GridLoading?'Optimizing…':'Run parameter grid & holdout'}</button>
    </div>
    <p className="muted-paragraph">The predeclared grid compares break-even and ATR-trailing configurations. Parameters are selected on the first 70% chronological training segment, then evaluated once on the final 30% holdout. It never changes live strategy settings.</p>
    {phase4Grid&&<>
