@@ -122,6 +122,10 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
             "premium_discount": {},
         },
     )
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "feed_status": "live", "is_stale": False,
+        "tick_age_ms": 120, "time": "2026-12-01T12:00:00+00:00",
+    })
     monkeypatch.setattr(main, "resolve_outcomes", lambda *args: None)
     monkeypatch.setattr(main, "record_signal", lambda *args: 123)
 
@@ -137,6 +141,37 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
     assert signal["confluence"]["direction"] == "WAIT"
     assert payload["broker_execution"]["orders_enabled"] is False
 
+
+
+def test_latest_signal_returns_wait_when_tick_feed_is_stale(monkeypatch):
+    import app.main as main
+
+    candles = []
+    price = 2000.0
+    for index in range(80):
+        next_price = price + 0.5
+        candles.append({
+            "time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": price, "high": next_price + 0.2,
+            "low": price - 0.2, "close": next_price,
+        })
+        price = next_price
+
+    monkeypatch.setattr(main, "get_candles", lambda *args: {
+        "status": "ok", "candles": candles, "source": "test MT5"
+    })
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "feed_status": "stale", "is_stale": True,
+        "tick_age_ms": 9000, "time": "2026-12-01T11:00:00+00:00",
+    })
+    response = client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["signal"]["direction"] == "WAIT"
+    assert payload["signal"]["status"] == "blocked"
+    assert "stale" in payload["signal"]["reason"].lower()
+    assert payload["broker_execution"]["orders_enabled"] is False
 
 def test_backtest_endpoint_rejects_unsupported_timeframe():
     response = client.get("/api/v1/backtesting/run?timeframe=M1")
@@ -590,6 +625,10 @@ def test_advanced_strategy_endpoint_returns_shadow_only_context(monkeypatch):
 
     monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
         "status": "ok", "candles": candles, "source": "test MT5"
+    })
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "feed_status": "live", "is_stale": False,
+        "tick_age_ms": 100, "time": "2026-12-02T12:00:00+00:00",
     })
     response = client.get("/api/v1/strategy/advanced?symbol=XAUUSD&timeframe=M15")
 
