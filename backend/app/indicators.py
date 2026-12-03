@@ -204,7 +204,9 @@ def calculate_indicators(candles: list[dict[str, Any]]) -> dict[str, Any]:
         })
 
     latest = rows[-1]
-    required = ("ema_9", "ema_20", "ema_50", "ema_100", "ema_200", "rsi_14", "macd", "macd_signal", "atr_14", "adx_14", "bb_middle", "bb_upper", "bb_lower")
+    # Core signal indicators can be ready before the long EMA/ADX warm-up.
+    # Keep the longer-period series aligned and nullable until enough candles exist.
+    required = ("ema_9", "ema_20", "ema_21", "rsi_14", "macd", "macd_signal", "atr_14", "bb_middle", "bb_upper", "bb_lower")
     ready = all(latest[key] is not None for key in required)
     return {
         "status": "ok" if ready else "insufficient_data",
