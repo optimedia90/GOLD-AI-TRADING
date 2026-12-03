@@ -29,7 +29,7 @@ def test_api_security_headers_are_present():
 
 
 def test_invalid_api_query_returns_stable_validation_envelope():
-    response = client.get("/api/v1/market-data/candles?symbol=XAUUSD&timeframe=M30&count=10")
+    response = client.get("/api/v1/market-data/candles?symbol=XAUUSD&timeframe=M15&count=not-a-number")
     assert response.status_code == 422
     payload = response.json()
     assert payload["status"] == "error"
