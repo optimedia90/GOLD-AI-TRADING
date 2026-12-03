@@ -229,3 +229,18 @@ The Phase 4 portfolio simulator is extended with Phase 9 reporting:
 - Existing fixed management comparison (fixed stop, break-even, ATR trailing and combined variants), bounded parameter grid, and chronological train/holdout optimization remain in place.
 
 The API endpoint `GET /api/v1/backtesting/phase4` accepts `start_date`, `end_date`, `starting_balance`, `risk_percent`, `tick_size`, and `tick_value_per_lot` in addition to existing symbol, timeframe, costs, lot size, position cap and Monte Carlo controls. Use ISO-8601 timestamps for dates. All output is historical simulation only; no broker order is submitted. Account-currency sizing must be calibrated to the connected broker's contract specification and profit-currency conversion.
+
+
+## Phase 10 — Account Information and Risk Management
+
+Phase 10 adds read-only account and exposure diagnostics:
+- Account snapshot reports balance, equity, floating P/L, account currency, used/free margin, margin level, leverage, and UTC daily and Monday-to-date weekly realized-plus-floating P/L estimates from MT5 deal history.
+- Broker symbol specification exposes point, tick size/value (including profit/loss tick values), contract size, profit/margin currencies, minimum/maximum volume and volume step.
+- `GET /api/v1/market-data/open-positions` (via the account risk assessment) reads open MT5 positions without modifying them.
+- `GET /api/v1/risk/assessment` combines account, symbol specification, open-position exposure, configurable guardrail thresholds, risk/reward, spread-to-stop and ATR-to-stop diagnostics.
+- The position-size engine rounds down to broker volume step and refuses a size below minimum or above maximum. Profit-currency to account-currency conversion must be explicitly verified; the API does not invent an exchange rate.
+- Exposure summaries report open positions, gross lots, buy/sell lots by symbol, and floating P/L plus swap. Stop-risk and correlation risk remain explicitly unavailable unless reliable stop economics and synchronized return series are supplied.
+- Daily and weekly loss use UTC deal-history estimates plus floating P/L. Peak-to-equity drawdown and consecutive closed-loss streak remain caller-supplied unless a reliable persisted/equity-history source is available. Unknown measurements are warnings, not assumed-safe values.
+- The Risk Management page now includes a Phase 10 assessment refresh, open exposure by symbol, guardrail status and broker-aware suggested sizing based on a fresh XAUUSD quote and the configured stop distance.
+
+All account and position reads are read-only. Risk-limit status is advisory in the current signal-only system: it does not block, submit, modify or close broker orders. Correlation analysis requires synchronized multi-symbol return history; it is not inferred from symbol names or current position direction.
