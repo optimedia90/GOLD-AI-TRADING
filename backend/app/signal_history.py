@@ -91,6 +91,47 @@ def init_db() -> None:
             "CREATE INDEX IF NOT EXISTS idx_signal_history_created "
             "ON signal_history(created_at DESC)"
         )
+        connection.execute("PRAGMA user_version = 2")
+
+
+def database_health() -> dict[str, Any]:
+    """Check the actual SQLite file and schema; never report connected by assumption."""
+    path = _db_path()
+    try:
+        with _database() as connection:
+            check = connection.execute("PRAGMA quick_check").fetchone()
+            integrity = str(check[0]) if check else "unknown"
+            tables = {
+                row["name"] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            required = {"signal_history", "shadow_signal_history"}
+            missing = sorted(required - tables)
+            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            counts = {}
+            for table in sorted(required & tables):
+                counts[table] = int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+        healthy = integrity.lower() == "ok" and not missing
+        return {
+            "status": "connected" if healthy else "degraded",
+            "engine": "SQLite",
+            "path": str(path),
+            "exists": path.is_file(),
+            "integrity": integrity,
+            "schema_version": version,
+            "missing_tables": missing,
+            "record_counts": counts,
+        }
+    except (sqlite3.Error, OSError) as exc:
+        return {
+            "status": "error",
+            "engine": "SQLite",
+            "path": str(path),
+            "exists": path.is_file(),
+            "integrity": "unavailable",
+            "message": str(exc),
+        }
 
 
 def record_signal(symbol: str, timeframe: str, signal: dict[str, Any]) -> int | None:
