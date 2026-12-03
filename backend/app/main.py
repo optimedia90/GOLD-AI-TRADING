@@ -579,6 +579,12 @@ async def signals_shadow_history(
 
 
 
+@app.get("/api/v1/market-data/open-positions", tags=["market-data"])
+async def market_data_open_positions() -> dict[str, Any]:
+    """Read open MT5 positions for risk diagnostics; never manages them."""
+    return get_open_positions()
+
+
 @app.get("/api/v1/risk/assessment", tags=["risk"])
 async def risk_assessment(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
@@ -640,7 +646,7 @@ async def risk_assessment(
         "status": "ok", "symbol": symbol, "account": account,
         "symbol_specification": spec, "open_positions": open_data,
         "position_sizing": sizing, "position_sizing_error": sizing_error,
-        "risk_limits": limits, "exposure": exposure, "risk_analytics": analytics,
+        "risk_limits": limits, "exposure": exposure, "risk_analytics": analytics, "live_quote": live_quote,
         "input_measurement_notes": {
             "weekly_loss_percent": "Caller-supplied override." if weekly_loss_percent is not None else "Estimated from MT5 week-to-date deal history plus floating P/L; UTC Monday baseline.",
             "drawdown_percent": "Caller-supplied peak-to-equity drawdown." if drawdown_percent is not None else "Unknown; no persisted equity high-water mark is assumed.",
