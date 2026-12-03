@@ -6,6 +6,7 @@ a deterministic historical simulator only; it never connects to order execution.
 from __future__ import annotations
 
 from datetime import datetime
+import math
 from typing import Any
 
 from app.signals import generate_signal
@@ -127,7 +128,7 @@ def _simulate(
             rejected_entries["invalid_signal_levels"] += 1
             continue
         if (len(raw_targets) != 3
-                or any(not __import__("math").isfinite(value) for value in [entry, raw_stop, *raw_targets])
+                or any(not math.isfinite(value) for value in [entry, raw_stop, *raw_targets])
                 or any((target - entry) * sign <= 0 for target in raw_targets)
                 or any((raw_targets[i + 1] - raw_targets[i]) * sign <= 0 for i in range(2))):
             rejected_entries["invalid_signal_levels"] += 1
