@@ -1442,6 +1442,8 @@ function TradeJournalPage() {
  const [error,setError]=useState('')
  const [closeForm,setCloseForm]=useState({id:'',exit_price:'',exit_reason:'',net_r:'',net_pnl:'',closed_at:new Date().toISOString().slice(0,16)})
  const [signalId,setSignalId]=useState('')
+ const [comparison,setComparison]=useState(null)
+ const [compareDates,setCompareDates]=useState({current_start:'',current_end:'',previous_start:'',previous_end:''})
  const [form,setForm]=useState({symbol:'XAUUSD',direction:'BUY',entry:'',stop_loss:'',targets:'[]',opened_at:new Date().toISOString().slice(0,16),strategy:'',timeframe:'M15',session:'',volatility:'',market_regime:'',signal_explanation:'',notes:''})
  const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
  const load=async()=>{
@@ -1457,6 +1459,11 @@ function TradeJournalPage() {
    const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.detail||'Could not close journal trade.')
    setCloseForm(v=>({...v,id:'',exit_price:'',exit_reason:'',net_r:'',net_pnl:''}));await load()
   }catch(e){setError(e.message||'Could not update trade.')}
+ }
+ const comparePeriods=async()=>{
+  setError('')
+  try{const query=new URLSearchParams(compareDates);const response=await fetch(base+'/api/v1/trade-journal/compare?'+query.toString(),{headers:{Accept:'application/json'}});const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.detail||'Historical comparison failed.');setComparison(data)}
+  catch(e){setError(e.message||'Could not compare historical periods.')}
  }
  const importSignal=async()=>{
   setError('')
@@ -1512,6 +1519,11 @@ function TradeJournalPage() {
   </Panel>
   <Panel title="Performance breakdowns" icon={Activity}>
    {['by_direction','by_strategy','by_timeframe','by_session','by_volatility','by_market_regime'].map(key=><div key={key}><h4>{key.replaceAll('by_','').replaceAll('_',' ')}</h4><DataTable headers={['Group','Trades','Win rate','Net R','Expectancy R']} rows={Object.entries(analytics?.[key]||{}).map(([name,v])=>[name,v.trades,v.win_rate_percent+'%',v.net_r,v.expectancy_r])}/></div>)}
+  </Panel>
+  <Panel title="Historical period comparison" icon={TrendingUp}>
+   <div className="form-grid">{Object.keys(compareDates).map(key=><label className="field" key={key}><span>{key.replaceAll('_',' ')}</span><input type="date" value={compareDates[key]} onChange={e=>setCompareDates(v=>({...v,[key]:e.target.value}))}/></label>)}</div>
+   <button className="secondary-action" onClick={comparePeriods} disabled={Object.values(compareDates).some(v=>!v)}>Compare periods</button>
+   {comparison&&<div className="metrics-grid">{[['Current Net R',comparison.current_period.analytics.net_r],['Previous Net R',comparison.previous_period.analytics.net_r],['Net R change',comparison.changes.net_r],['Win-rate change (pp)',comparison.changes.win_rate_percentage_points],['Trade-count change',comparison.changes.closed_trades]].map(([k,v])=><div className="metric-card" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>}
   </Panel>
   <Panel title="Journal records" icon={BookOpen}>
    {loading?<div className="empty-state">Loading journal…</div>:<DataTable headers={['ID','Signal ID','Symbol','Side','Entry','Exit','Exit reason','Time in trade','Strategy','TF','Session','Net R','Status']} rows={items.map(t=>[t.id,t.signal_id??'—',t.symbol,t.direction,t.entry,t.exit_price??'Open',t.exit_reason||'—',t.time_in_trade_seconds==null?'—':Math.round(t.time_in_trade_seconds/60)+' min',t.strategy||'—',t.timeframe||'—',t.session||'—',t.net_r??'—',t.closed_at?'Closed':'Open'])}/>}
