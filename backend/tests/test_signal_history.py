@@ -1,3 +1,7 @@
+import sqlite3
+
+import pytest
+
 from app import signal_history as store
 
 
@@ -345,3 +349,56 @@ def test_init_db_migrates_existing_signal_history_table(tmp_path, monkeypatch):
     store.init_db()
     columns = {row["name"] for row in store._connect().execute("PRAGMA table_info(signal_history)")}
     assert {"journal_notes", "setup_quality", "entry_review", "exit_review"} <= columns
+
+
+def test_database_backup_and_restore_preserve_signal_history(tmp_path, monkeypatch):
+    database = tmp_path / "signals.db"
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(database))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal())
+
+    backup_path = tmp_path / "backup.db"
+    backup = store.backup_database(str(backup_path))
+    assert backup["status"] == "ok"
+    assert backup["integrity"] == "ok"
+
+    store.record_signal("XAUUSD", "M15", _signal("SELL", "2026-12-01T10:15:00+00:00"))
+    restored = store.restore_database(str(backup_path))
+
+    assert restored["status"] == "ok"
+    assert restored["integrity"] == "ok"
+    assert restored["pre_restore_backup"]
+    history = store.list_history()
+    assert len(history) == 1
+    assert history[0]["direction"] == "BUY"
+
+
+def test_database_backup_refuses_to_overwrite_existing_destination(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "signals.db"))
+    store.init_db()
+    destination = tmp_path / "existing-backup.db"
+    destination.write_bytes(b"keep this file")
+
+    with pytest.raises(FileExistsError):
+        store.backup_database(str(destination))
+
+    assert destination.read_bytes() == b"keep this file"
+
+
+def test_database_restore_rejects_invalid_backup_without_changing_live_database(tmp_path, monkeypatch):
+    database = tmp_path / "signals.db"
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(database))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal())
+    invalid_backup = tmp_path / "invalid.db"
+    connection = sqlite3.connect(invalid_backup)
+    connection.execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(sqlite3.DatabaseError):
+        store.restore_database(str(invalid_backup))
+
+    history = store.list_history()
+    assert len(history) == 1
+    assert history[0]["direction"] == "BUY"
