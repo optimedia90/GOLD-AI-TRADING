@@ -12,10 +12,10 @@ const AdditionalPages = lazy(() => import('./AdditionalPages'))
 import './App.css'
 
 const botRows = [
-  ['Trend Analysis Bot', 88], ['Price Action Bot', 84], ['SMC Analysis Bot', 81],
-  ['Liquidity Bot', 83], ['Support & Resistance Bot', 85], ['Indicator Bot', 86],
-  ['Multi-Timeframe Bot', 87], ['News Intelligence Bot', 80], ['Volatility Bot', 82],
-  ['Entry & Exit Bot', 90], ['Risk Management Bot', 94], ['Signal Validation Bot', 92],
+  'Trend Analysis Module', 'Price Action Module', 'SMC Analysis Module',
+  'Liquidity Module', 'Support & Resistance Module', 'Indicator Module',
+  'Multi-Timeframe Module', 'News Intelligence Module', 'Volatility Module',
+  'Entry & Exit Planning Module', 'Risk Management Module', 'Signal Validation Module',
 ]
 
 const navItems = [
@@ -338,7 +338,7 @@ function BotsPanel() {
         <span className="muted">Reference list</span>
       </div>
       <div className="bot-list">
-        {botRows.map(([name], index) => (
+        {botRows.map((name, index) => (
           <div className="bot-row" key={name}>
             <span className="bot-number">{index + 1}</span>
             <span className="bot-name">{name}</span>
