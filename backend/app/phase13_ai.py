@@ -59,7 +59,7 @@ def _record_usage(model: str, input_tokens: int, output_tokens: int) -> dict[str
     return {"month_utc": datetime.now(timezone.utc).strftime("%Y-%m"),
             "calls": row["calls"], "input_tokens": row["input_tokens"],
             "output_tokens": row["output_tokens"],
-            "estimated_cost_usd": round(float(row["estimated_cost_usd"]), 8),
+            "estimated_cost_usd": round(float(row["estimated_cost_usd"]), 8) if float(row["estimated_cost_usd"]) > 0 else None,
             "cost_basis": "Estimated from operator-configured per-1K token rates; zero rates mean cost is unknown, not free."}
 
 
