@@ -45,9 +45,9 @@ def _simulate(
     }
     if any(not math.isfinite(float(value)) for value in numeric_inputs.values()):
         raise ValueError("All price, cost, lot-size and trailing inputs must be finite numbers.")
-    if min(spread_price, slippage_price, commission_price,
-           swap_long_price_per_lot, swap_short_price_per_lot) < 0:
-        raise ValueError("All cost inputs must be non-negative.")
+    if min(spread_price, slippage_price, commission_price) < 0:
+        raise ValueError("Spread, slippage and commission inputs must be non-negative.")
+    # Swap may be a debit or a credit depending on broker and instrument.
     if lot_size <= 0 or not 1 <= max_open_trades <= 10:
         raise ValueError("lot_size must be positive and max_open_trades must be 1..10.")
     if trailing_atr_multiple <= 0:
