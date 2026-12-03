@@ -332,16 +332,31 @@ async def market_data_multi_timeframe(
 @app.get("/api/v1/news/calendar", tags=["news"])
 async def news_calendar(
     window_minutes: int = Query(default=10080, ge=1, le=10080),
+    pre_event_minutes: int = Query(default=30, ge=0, le=1440),
+    post_event_minutes: int = Query(default=30, ge=0, le=1440),
 ) -> dict[str, Any]:
-    """Return verified upcoming USD macro events; unavailable or stale data stays unknown."""
+    """Return verified macro events with countdown and pre/post-event risk context."""
     now = datetime.now(timezone.utc)
-    report = assess_news_risk(now.isoformat(), window_minutes=window_minutes)
+    report = assess_news_risk(now.isoformat(), window_minutes=window_minutes,
+                              pre_event_minutes=pre_event_minutes,
+                              post_event_minutes=post_event_minutes)
     return {
-        **report,
-        "as_of": now.isoformat(),
-        "window_minutes": window_minutes,
-        "forecast_available": False,
-        "broker_execution": {"enabled": False, "orders_enabled": False},
+        **report, "as_of": now.isoformat(), "window_minutes": window_minutes,
+        "forecast_available": report.get("forecast_available", False),
+        "timezone": "UTC", "broker_execution": {"enabled": False, "orders_enabled": False},
+    }
+
+
+@app.get("/api/v1/news/provider", tags=["news"])
+async def news_provider_status() -> dict[str, Any]:
+    """Expose provider configuration status, never secret API-key values."""
+    provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "xoomar").strip().lower()
+    return {
+        "provider": provider, "supported_providers": ["xoomar", "local_json", "disabled"],
+        "local_json_configured": bool(os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()),
+        "api_key_configured": bool(os.getenv("FINANCE_CALENDAR_API_KEY", "").strip()),
+        "status": "configured" if provider == "xoomar" or (provider == "local_json" and os.getenv("ECONOMIC_CALENDAR_JSON")) else "check_configuration",
+        "secrets_exposed": False,
     }
 
 
