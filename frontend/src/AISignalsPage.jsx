@@ -382,6 +382,19 @@ export default function AISignalsPage() {
             <small>Partial/full fills and invalidations are tracked per zone.</small>
           </div>
         </div>
+        <div className="confluence-reasons-grid">
+          {[
+            ...((signal.smc.order_blocks?.bullish || []).map(zone => ({...zone, label: 'Bullish OB'}))),
+            ...((signal.smc.order_blocks?.bearish || []).map(zone => ({...zone, label: 'Bearish OB'}))),
+            ...((signal.smc.fair_value_gaps?.bullish || []).map(zone => ({...zone, label: 'Bullish FVG'}))),
+            ...((signal.smc.fair_value_gaps?.bearish || []).map(zone => ({...zone, label: 'Bearish FVG'}))),
+          ].slice(0, 8).map((zone,index) => <div className="confluence-reason-card" key={zone.label + zone.time + index}>
+            <strong>{zone.label} · {formatPrice(zone.low)}–{formatPrice(zone.high)}</strong>
+            <small>{(zone.validity || 'unknown').replaceAll('_',' ').toUpperCase()} · Size {formatPrice(zone.size)}</small>
+            <small>Mitigation {zone.mitigation_percent ?? 0}% · Age {zone.age_bars ?? '—'} bars</small>
+            <small>{zone.invalidated ? 'Invalidated by completed close' : zone.first_retest_time ? 'First retest '+new Date(zone.first_retest_time).toLocaleString() : 'No retest recorded'}</small>
+          </div>)}
+        </div>
         <p className="signals-note">SMC zones are deterministic candle-based interpretations, not verified institutional order flow. Kill-zone windows are approximate and DST-sensitive. These readings do not override the baseline signal or enable broker orders.</p>
       </> : <p className="muted">Phase 8 SMC analysis is unavailable or candle history is insufficient.</p>}
     </section>
