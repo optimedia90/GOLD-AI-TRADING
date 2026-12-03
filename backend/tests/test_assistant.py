@@ -34,5 +34,5 @@ def test_assistant_risk_response_discloses_signal_history_basis():
 
 def test_assistant_does_not_claim_external_llm():
     result = answer_market_question("What is happening?", _signal(), {})
-    assert "not an external LLM" in result["response"]
-    assert "No connected economic calendar" in result["limitations"][1]
+    assert "optional LLM integration is separately configured" in result["response"]
+    assert "Missing market, news, risk or historical evidence remains unknown." in result["limitations"][1]
