@@ -352,10 +352,10 @@ async def news_provider_status() -> dict[str, Any]:
     """Expose provider configuration status, never secret API-key values."""
     provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "xoomar").strip().lower()
     return {
-        "provider": provider, "supported_providers": ["xoomar", "local_json", "disabled"],
+        "provider": provider, "supported_providers": ["auto", "xoomar", "local_json", "finance_api", "disabled"],
         "local_json_configured": bool(os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()),
         "api_key_configured": bool(os.getenv("FINANCE_CALENDAR_API_KEY", "").strip()),
-        "status": "configured" if provider == "xoomar" or (provider == "local_json" and os.getenv("ECONOMIC_CALENDAR_JSON")) else "check_configuration",
+        "status": "configured" if provider in {"xoomar", "auto"} or (provider == "local_json" and os.getenv("ECONOMIC_CALENDAR_JSON")) or (provider == "finance_api" and os.getenv("FINANCE_CALENDAR_API_URL")) else "check_configuration",
         "secrets_exposed": False,
     }
 
