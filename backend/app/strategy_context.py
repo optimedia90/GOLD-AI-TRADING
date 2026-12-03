@@ -1,7 +1,8 @@
 """Additional deterministic strategy context; read-only and non-predictive."""
 from __future__ import annotations
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.news_calendar import assess_news_risk
 
 
@@ -39,18 +40,39 @@ def _adx(candles: list[dict[str, Any]], period: int = 14) -> float | None:
 
 
 def _utc_session(candle_time: str | None) -> dict[str, Any]:
+    """DST-aware session context using the same IANA windows as Phase 2."""
     try:
         stamp = datetime.fromisoformat(str(candle_time).replace("Z", "+00:00"))
         if stamp.tzinfo is None:
             raise ValueError("timezone required")
-        hour = stamp.astimezone(timezone.utc).hour
-    except (TypeError, ValueError):
+        utc = stamp.astimezone(timezone.utc)
+        tokyo = utc.astimezone(ZoneInfo("Asia/Tokyo")).time().replace(tzinfo=None)
+        london = utc.astimezone(ZoneInfo("Europe/London")).time().replace(tzinfo=None)
+        new_york = utc.astimezone(ZoneInfo("America/New_York")).time().replace(tzinfo=None)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
         return {"status": "unavailable", "session": "unknown", "utc_hour": None,
-                "note": "Candle timestamp must include a timezone."}
-    session = "Asia" if hour < 7 else "London" if hour < 13 else "New York" if hour < 21 else "Rollover"
-    return {"status": "ok", "session": session, "utc_hour": hour,
-            "overlap": "London-New York" if 13 <= hour < 16 else None,
-            "timezone": "UTC", "note": "Fixed UTC windows; daylight-saving changes are not applied."}
+                "note": "Candle timestamp must be timezone-aware and IANA timezone data available."}
+
+    active = []
+    if time(9, 0) <= tokyo < time(18, 0):
+        active.append("Asia")
+    if time(8, 0) <= london < time(17, 0):
+        active.append("London")
+    if time(8, 0) <= new_york < time(17, 0):
+        active.append("New York")
+    if "London" in active and "New York" in active:
+        session = "London-New York overlap"
+    elif "London" in active:
+        session = "London"
+    elif "New York" in active:
+        session = "New York"
+    elif "Asia" in active:
+        session = "Asia"
+    else:
+        session = "Rollover"
+    return {"status": "ok", "session": session, "active_sessions": active,
+            "utc_hour": utc.hour, "overlap": "London-New York" if session == "London-New York overlap" else None,
+            "timezone": "IANA local zones; daylight-saving aware"}
 
 
 def analyze_strategy_context(candles: list[dict[str, Any]], candle_time: str | None = None) -> dict[str, Any]:
