@@ -1430,13 +1430,75 @@ function IntelligencePage() {
  </div>
 }
 
+
+function TradeJournalPage() {
+ const [items,setItems]=useState([])
+ const [analytics,setAnalytics]=useState(null)
+ const [loading,setLoading]=useState(false)
+ const [error,setError]=useState('')
+ const [form,setForm]=useState({symbol:'XAUUSD',direction:'BUY',entry:'',stop_loss:'',targets:'[]',opened_at:new Date().toISOString().slice(0,16),strategy:'',timeframe:'M15',session:'',volatility:'',market_regime:'',signal_explanation:'',notes:''})
+ const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+ const load=async()=>{
+  setLoading(true);setError('')
+  try{const response=await fetch(base+'/api/v1/trade-journal?limit=5000',{headers:{Accept:'application/json'}});const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.detail||'Trade journal unavailable.');setItems(data.items||[]);setAnalytics(data.analytics||null)}
+  catch(e){setError(e.message||'Could not load journal.')}finally{setLoading(false)}
+ }
+ useEffect(()=>{load()},[])
+ const create=async()=>{
+  setError('')
+  try{
+   const targets=JSON.parse(form.targets||'[]');if(!Array.isArray(targets))throw new Error('Targets must be a JSON array.')
+   const payload={...form,entry:Number(form.entry),stop_loss:form.stop_loss===''?null:Number(form.stop_loss),targets,opened_at:new Date(form.opened_at).toISOString(),record_type:'manual_execution'}
+   const response=await fetch(base+'/api/v1/trade-journal',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)})
+   const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.detail||'Could not save trade.')
+   setForm(v=>({...v,entry:'',stop_loss:'',targets:'[]',signal_explanation:'',notes:''}));await load()
+  }catch(e){setError(e.message||'Invalid journal entry.')}
+ }
+ return <div className="workspace-page">
+  <PageHeading eyebrow="PHASE 11 · PERFORMANCE" title="Trade Journal & Analytics" description="Record verified or manually entered trades, review performance in R, and export historical reports."/>
+  <Panel title="Add journal record" icon={BookOpen}>
+   <div className="form-grid">
+    {['symbol','direction','entry','stop_loss','opened_at','strategy','timeframe','session','volatility','market_regime','targets','signal_explanation','notes'].map(key=><label className="field" key={key}><span>{key.replaceAll('_',' ')}</span><input value={form[key]} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))} placeholder={key==='targets'?'[{"level":"TP1","price":...}]':''}/></label>)}
+   </div>
+   <p className="muted-paragraph">To close a trade, update its record with exit price, exit reason, closed_at, net_r and net_pnl using the journal API. Net R must reflect the actual recorded result; it is not inferred from signal targets.</p>
+   <button className="gold-action" onClick={create} disabled={loading||!form.entry||!form.opened_at}>Save journal record</button>
+   {error&&<p className="error-text">{error}</p>}
+  </Panel>
+  <Panel title="Performance overview" icon={BarChart3}>
+   <div className="metrics-grid">{[
+    ['Closed trades',analytics?.closed_trades??0],['Win rate',analytics?.win_rate_percent==null?'—':analytics.win_rate_percent+'%'],
+    ['Profit factor',analytics?.profit_factor??'—'],['Expectancy (R)',analytics?.expectancy_r??'—'],
+    ['Net R',analytics?.net_r??0],['Average R',analytics?.average_r??'—'],
+    ['Maximum drawdown (R)',analytics?.max_drawdown_r??0],['Win / loss streak',String(analytics?.max_consecutive_wins??0)+' / '+String(analytics?.max_consecutive_losses??0)]
+   ].map(([label,value])=><div className="metric-card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+   <div className="button-row"><button className="secondary-action" onClick={()=>window.open(base+'/api/v1/trade-journal/export.csv','_blank')}>Export CSV</button><button className="secondary-action" onClick={()=>window.open(base+'/api/v1/trade-journal/report.pdf','_blank')}>Download PDF report</button><button className="secondary-action" onClick={load}>Refresh</button></div>
+  </Panel>
+  <Panel title="Equity curve · cumulative R" icon={LineChart}>
+   {analytics?.equity_curve?.length?<DataTable headers={['Trade','Closed at','Cumulative R','Drawdown R']} rows={analytics.equity_curve.map(x=>[x.trade,x.closed_at,x.cumulative_r,x.drawdown_r])}/>:<div className="empty-state">No closed journal trades with Net R are available yet.</div>}
+  </Panel>
+  <Panel title="Trade distribution" icon={BarChart3}>
+   {analytics?.trade_distribution?<DataTable headers={['R range','Trades']} rows={Object.entries(analytics.trade_distribution).map(([k,v])=>[k,v])}/>:<div className="empty-state">No distribution data yet.</div>}
+  </Panel>
+  <Panel title="Monthly results" icon={CalendarDays}>
+   {analytics?.monthly_heatmap&&Object.keys(analytics.monthly_heatmap).length?<DataTable headers={['Month','Net R']} rows={Object.entries(analytics.monthly_heatmap).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>[k,Number(v).toFixed(3)])}/>:<div className="empty-state">Monthly results will appear after trades are closed and Net R is recorded.</div>}
+  </Panel>
+  <Panel title="Performance breakdowns" icon={Activity}>
+   {['by_direction','by_strategy','by_timeframe','by_session','by_volatility','by_market_regime'].map(key=><div key={key}><h4>{key.replaceAll('by_','').replaceAll('_',' ')}</h4><DataTable headers={['Group','Trades','Win rate','Net R','Expectancy R']} rows={Object.entries(analytics?.[key]||{}).map(([name,v])=>[name,v.trades,v.win_rate_percent+'%',v.net_r,v.expectancy_r])}/></div>)}
+  </Panel>
+  <Panel title="Journal records" icon={BookOpen}>
+   {loading?<div className="empty-state">Loading journal…</div>:<DataTable headers={['ID','Signal ID','Symbol','Side','Entry','Exit','Exit reason','Time in trade','Strategy','TF','Session','Net R','Status']} rows={items.map(t=>[t.id,t.signal_id??'—',t.symbol,t.direction,t.entry,t.exit_price??'Open',t.exit_reason||'—',t.time_in_trade_seconds==null?'—':Math.round(t.time_in_trade_seconds/60)+' min',t.strategy||'—',t.timeframe||'—',t.session||'—',t.net_r??'—',t.closed_at?'Closed':'Open'])}/>}
+  </Panel>
+  <Disclaimer>Only journal entries with a closed_at timestamp and recorded net_r are included in performance calculations. Manual entries are not verified MT5 fills. No orders are placed.</Disclaimer>
+ </div>
+}
+
 export default function AdditionalPages({page,timeframe,setTimeframe}) {
  if(page==='Live Chart') return <LiveChartPage timeframe={timeframe} setTimeframe={setTimeframe}/>
  if(page==='AI Analysis') return <AnalysisPage/>
  if(page==='AI Intelligence') return <IntelligencePage/>
  if(page==='AI Bots Control') return <BotsPage/>
  if(page==='Signal History') return <HistoryPage/>
- if(page==='Performance') return <PerformancePage/>
+ if(page==='Performance') return <PerformancePage/>\n if(page==='Trade Journal') return <TradeJournalPage/>
  if(page==='Backtesting') return <BacktestingPage/>
  if(page==='News & Calendar') return <NewsPage/>
  if(page==='Risk Management') return <RiskPage/>
