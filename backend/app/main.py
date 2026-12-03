@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import csv
 from collections import deque
 from time import perf_counter
@@ -32,6 +33,8 @@ from app.phase13_ai import answer_with_optional_llm, provider_status as ai_provi
 from app.phase14_orchestrator import run_orchestration, orchestration_health, list_orchestration_audit
 from app.phase15_validation import (init_phase15_db, build_historical_validation, record_shadow_signal, reconcile_shadow_candle, shadow_status, stability_report)
 from app.security import (authenticate_password, enforce_rate_limit, request_identity, security_enabled, validate_security_configuration, write_audit_event, ROLE_LEVELS)
+from app.infrastructure import configure_logging, backup_all_databases, verify_restore_backup, error_snapshot
+import logging
 from app.news_calendar import assess_news_risk
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -59,6 +62,7 @@ init_db()
 init_shadow_db()
 init_trade_journal()
 init_phase15_db()
+configure_logging()
 validate_security_configuration()
 
 # Bounded in-process request telemetry; intentionally excludes query strings and payloads.
@@ -120,6 +124,7 @@ async def request_validation_exception_handler(request: Request, exc: RequestVal
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Return a stable, non-sensitive error shape for unexpected server failures."""
+    logging.getLogger("gold_ai.api").exception("Unhandled API exception", extra={"method":request.method,"path":request.url.path,"error_type":type(exc).__name__})
     return JSONResponse(
         status_code=500,
         content={
@@ -198,6 +203,35 @@ async def current_identity(request: Request) -> dict[str, Any]:
         return {"authenticated": False, "mode": "local_development_auth_disabled"}
     identity = request_identity(request)
     return {"authenticated": True, "subject": identity["sub"], "role": identity["role"]}
+
+
+@app.get("/api/v1/system/infrastructure", tags=["system"])
+async def infrastructure_status() -> dict[str, Any]:
+    """Report local logging/error monitoring capabilities and process metrics."""
+    return {"status":"ok","logging":{"format":"json","destination":"stdout_stderr"},
+            "error_monitoring":error_snapshot(),"performance":await system_metrics(),
+            "broker_execution":{"enabled":False,"orders_enabled":False}}
+
+
+@app.post("/api/v1/system/backup", tags=["system"])
+async def create_database_backup() -> dict[str, Any]:
+    """Create online consistent backups of available SQLite databases."""
+    try:
+        return backup_all_databases()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=500,detail="Database backup failed.") from exc
+
+
+@app.post("/api/v1/system/backup/verify-restore", tags=["system"])
+async def verify_database_restore(payload: dict[str, Any]) -> dict[str, Any]:
+    """Verify a backup by restoring it to an isolated temporary SQLite file."""
+    backup_file=str(payload.get("backup_file",""))
+    if not backup_file or len(backup_file)>2048:
+        raise HTTPException(status_code=422,detail="backup_file path is required.")
+    try:
+        return verify_restore_backup(backup_file)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=422,detail="Backup restore verification failed.") from exc
 
 
 @app.get("/health", tags=["system"])
