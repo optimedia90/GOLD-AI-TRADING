@@ -66,6 +66,7 @@ export default function AdvancedStrategyPage({ timeframe = 'M15' }) {
     } catch (requestError) {
       if (requestError.name === 'AbortError') return
       setFeedState('offline')
+      setPayload(null)
       setError(requestError.message || 'Unable to load advanced strategy analysis.')
     }
   }, [selectedTimeframe])
