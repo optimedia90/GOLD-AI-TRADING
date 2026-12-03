@@ -28,6 +28,7 @@ from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_prof
 from app.intelligence import build_intelligence_report
 from app.phase3_analysis import build_phase3_analysis
 from app.assistant import answer_market_question
+from app.phase13_ai import answer_with_optional_llm, provider_status as ai_provider_status, monthly_usage as ai_monthly_usage
 from app.news_calendar import assess_news_risk
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -744,9 +745,36 @@ async def assistant_ask(payload: dict[str, Any]) -> dict[str, Any]:
         return {"status": "unavailable", "message": live.get("message", "Market data is unavailable."),
                 "broker_execution": {"enabled": False, "orders_enabled": False}}
     stats = history_stats(symbol=symbol, timeframe=timeframe.upper())
-    result = answer_market_question(question.strip(), live["signal"], stats)
+    market_data = get_candles(symbol, timeframe.upper(), 500)
+    candles = market_data.get("candles", [])[:-1] if market_data.get("status") == "ok" else []
+    history = list_history(symbol=symbol, timeframe=timeframe.upper(), limit=500)
+    intelligence = build_intelligence_report(live["signal"], history, candles)
+    backtest = {}
+    if any(term in question.casefold() for term in ("backtest", "back testing", "historical simulation", "strategy performance")) and len(candles) >= 32:
+        backtest = run_backtest(candles, symbol=symbol, timeframe=timeframe.upper())
+    deterministic = answer_market_question(question.strip(), live["signal"], stats,
+                                           intelligence=intelligence, backtest=backtest)
+    llm = answer_with_optional_llm(question.strip(), {
+        "symbol": symbol, "timeframe": timeframe.upper(),
+        "signal": live["signal"], "intelligence": intelligence,
+        "history_stats": stats, "backtest": backtest,
+    })
+    if llm.get("used"):
+        deterministic.update({"response": llm["response"], "mode": "optional_grounded_llm",
+                              "llm": {key: llm.get(key) for key in ("provider", "model", "prompt_version", "usage", "cost")}})
+    else:
+        deterministic["llm_fallback_reason"] = llm.get("reason")
     return {"status": "ok", "question": question.strip(), "symbol": symbol,
-            "timeframe": timeframe.upper(), **result}
+            "timeframe": timeframe.upper(), **deterministic}
+
+
+@app.get("/api/v1/assistant/provider", tags=["assistant"])
+async def assistant_provider_status() -> dict[str, Any]:
+    """Expose optional model configuration and aggregate estimated usage, never secrets."""
+    return {"provider": ai_provider_status(), "monthly_usage": ai_monthly_usage(),
+            "deterministic_fallback": True,
+            "api_key_exposed": False,
+            "broker_execution": {"enabled": False, "orders_enabled": False}}
 
 
 @app.get("/api/v1/intelligence/insights", tags=["intelligence"])
@@ -768,11 +796,11 @@ async def intelligence_insights(
         }
     normalized = timeframe.upper()
     history = list_history(symbol=symbol, timeframe=normalized, limit=history_limit)
+    market_data = get_candles(symbol, normalized, 500)
+    candles = market_data.get("candles", [])[:-1] if market_data.get("status") == "ok" else []
     return {
-        "status": "ok",
-        "symbol": symbol,
-        "timeframe": normalized,
-        **build_intelligence_report(live["signal"], history),
+        "status": "ok", "symbol": symbol, "timeframe": normalized,
+        **build_intelligence_report(live["signal"], history, candles),
     }
 
 
