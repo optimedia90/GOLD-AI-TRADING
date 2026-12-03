@@ -806,8 +806,17 @@ function RiskPage() {
     {(riskAssessment.risk_limits?.breaches||[]).map(item=><p className="risk-warning" key={item}>Limit reached: {item.replaceAll('_',' ')}</p>)}
     {(riskAssessment.risk_limits?.warnings||[]).map(item=><p className="muted-paragraph" key={item}>Measurement warning: {item}</p>)}
     <div className="table-scroll"><table className="workspace-table"><thead><tr><th>Symbol</th><th>Positions</th><th>Buy lots</th><th>Sell lots</th><th>Floating P/L + swap</th></tr></thead><tbody>{Object.entries(riskAssessment.exposure?.by_symbol||{}).map(([symbol,row])=><tr key={symbol}><td>{symbol}</td><td>{row.positions}</td><td>{Number(row.buy_lots||0).toFixed(3)}</td><td>{Number(row.sell_lots||0).toFixed(3)}</td><td>{Number(row.floating_pnl||0).toFixed(2)}</td></tr>)}</tbody></table></div>
-    <p className="muted-paragraph">Correlation risk: {riskAssessment.exposure?.correlation_risk?.reason||'Not available'}</p>
-    <p className="muted-paragraph">Unknown weekly loss, peak drawdown and loss streaks are explicitly reported as unknown unless supplied; no safety clearance is inferred from missing data.</p>
+    <Metrics items={[
+     ['Equity peak-to-current DD',riskAssessment.equity_drawdown_tracking?.drawdown_percent==null?'Unknown':Number(riskAssessment.equity_drawdown_tracking.drawdown_percent).toFixed(2)+'%','Since tracking started'],
+     ['Current broker loss streak',riskAssessment.actual_closed_trade_streak?.current_consecutive_losses==null?'Unknown':String(riskAssessment.actual_closed_trade_streak.current_consecutive_losses),'Closed positions · broker net P/L'],
+     ['Correlation pairs',String(riskAssessment.portfolio_correlation?.pairs?.filter(x=>x.correlation!=null).length||0),'Synchronized completed M15 returns'],
+     ['Equity snapshots',String(riskAssessment.equity_drawdown_tracking?.snapshots_recorded??0),'Persisted high-water mark samples']
+    ]}/>
+    <p className="muted-paragraph">{riskAssessment.equity_drawdown_tracking?.note||'Equity drawdown tracking unavailable.'}</p>
+    <p className="muted-paragraph">{riskAssessment.actual_closed_trade_streak?.basis||riskAssessment.actual_closed_trade_streak?.message||'Broker closed-position history unavailable.'}</p>
+    <p className="muted-paragraph">Portfolio correlation · Pearson return correlation (M15)</p>
+    <div className="table-scroll"><table className="workspace-table"><thead><tr><th>Symbol pair</th><th>Correlation</th><th>Samples</th><th>Risk label</th></tr></thead><tbody>{(riskAssessment.portfolio_correlation?.pairs||[]).map(pair=><tr key={pair.symbols.join('-')}><td>{pair.symbols.join(' / ')}</td><td>{pair.correlation==null?'Insufficient data':Number(pair.correlation).toFixed(3)}</td><td>{pair.observations}</td><td>{pair.risk.replaceAll('_',' ')}</td></tr>)}</tbody></table></div>
+    <p className="muted-paragraph">{riskAssessment.portfolio_correlation?.note||'Correlation requires at least two open symbols and 30 aligned completed returns.'}</p>
    </>}
   </Panel>
 
