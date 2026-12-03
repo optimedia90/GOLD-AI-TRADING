@@ -609,13 +609,18 @@ async def risk_assessment(
     account = get_account_snapshot()
     spec = get_symbol_specification(symbol)
     open_data = get_open_positions()
-    positions = open_data.get("positions", []) if open_data.get("status") == "ok" else []
+    positions_available = open_data.get("status") == "ok"
+    positions = open_data.get("positions", []) if positions_available else []
     exposure = build_exposure_diagnostics(positions, max_concurrent_trades=max_concurrent_trades)
+    if not positions_available:
+        exposure.update({"status": "unavailable", "open_positions": None, "gross_lots": None,
+                         "floating_pnl_plus_swap": None, "by_symbol": {},
+                         "data_error": open_data.get("message") or "MT5 open positions could not be read."})
     daily_loss = account.get("daily_loss_percent_estimate") if account.get("status") == "ok" else None
     limits = assess_risk_limits(
         daily_loss_percent=daily_loss, weekly_loss_percent=(weekly_loss_percent if weekly_loss_percent is not None else account.get("weekly_loss_percent_estimate") if account.get("status") == "ok" else None),
         drawdown_percent=drawdown_percent, consecutive_losses=consecutive_losses,
-        open_positions=len(positions), risk_per_trade_percent=risk_percent,
+        open_positions=len(positions) if positions_available else None, risk_per_trade_percent=risk_percent,
         daily_limit_percent=daily_limit_percent, weekly_limit_percent=weekly_limit_percent,
         max_drawdown_percent=max_drawdown_percent, max_consecutive_losses=max_consecutive_losses,
         max_concurrent_trades=max_concurrent_trades,
@@ -652,6 +657,7 @@ async def risk_assessment(
             "weekly_loss_percent": "Caller-supplied override." if weekly_loss_percent is not None else "Estimated from MT5 week-to-date deal history plus floating P/L; UTC Monday baseline.",
             "drawdown_percent": "Caller-supplied peak-to-equity drawdown." if drawdown_percent is not None else "Unknown; no persisted equity high-water mark is assumed.",
             "consecutive_losses": "Caller-supplied closed-trade streak; unknown until explicitly supplied.",
+            "concurrent_trades": "Live MT5 open-position snapshot; unknown when MT5 is unavailable.",
             "conversion_rate": "Caller-supplied conversion factor; automatically 1.0 only when broker profit currency matches account currency. Otherwise sizing is unavailable until a verified rate is supplied.",
             "tick_value_for_sizing": "Broker loss-side tick value is preferred; falls back to generic then profit-side tick value only when loss-side value is unavailable.",
         },
