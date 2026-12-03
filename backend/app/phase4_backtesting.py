@@ -39,7 +39,8 @@ def _simulate(
         raise ValueError("lot_size must be positive and max_open_trades must be 1..10.")
     if len(candles) < 32:
         return {"status": "insufficient_data", "trades": [], "metrics": {},
-                "message": "At least 32 completed candles are required.",\n                "broker_execution": {"enabled": False, "orders_enabled": False}}
+                "message": "At least 32 completed candles are required.",
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
 
     active: list[dict[str, Any]] = []
     trades: list[dict[str, Any]] = []
