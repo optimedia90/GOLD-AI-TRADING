@@ -244,3 +244,11 @@ Phase 10 adds read-only account and exposure diagnostics:
 - The Risk Management page now includes a Phase 10 assessment refresh, open exposure by symbol, guardrail status and broker-aware suggested sizing based on a fresh XAUUSD quote and the configured stop distance.
 
 All account and position reads are read-only. Risk-limit status is advisory in the current signal-only system: it does not block, submit, modify or close broker orders. Correlation analysis requires synchronized multi-symbol return history; it is not inferred from symbol names or current position direction.
+
+### Phase 10 follow-up — portfolio risk tracking
+
+- **Portfolio correlation:** the risk assessment now calculates pairwise Pearson correlation from synchronized, completed M15 close-to-close returns for symbols that currently have open MT5 positions. It requires at least 30 aligned returns per pair; missing/short histories remain unavailable rather than being guessed. Correlation is a co-movement diagnostic, not stop-risk aggregation.
+- **Peak drawdown:** the API persists periodic account equity snapshots in `backend/data/phase10_tracking.sqlite3` (override with `GOLD_RISK_TRACKING_DB`). Peak-to-current drawdown is calculated from the persisted high-water mark **since tracking started**. It cannot reconstruct pre-installation account peaks. Snapshots are rate-limited to one per account per minute.
+- **Actual consecutive losses:** MT5 deal history is grouped by position ID, and net P/L includes profit, commission, swap and fees. Positions that remain open are excluded so partial closes are not treated as completed trades. The current trailing loss streak is unknown when broker history or open-position data is unavailable.
+- The Risk Management page displays all three measurements and the pairwise correlation table. The risk endpoint still treats these as advisory diagnostics; no order is placed, modified, blocked or closed.
+- Endpoint: `GET /api/v1/risk/assessment`. Broker execution remains disabled and signal-only mode is unchanged.
