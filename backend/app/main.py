@@ -956,12 +956,12 @@ async def phase3_advanced_ai_analysis(
 async def phase4_validation_suite(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
     timeframe: str = Query(default="M15"),
-    spread_price: float = Query(default=0.20, ge=0),
-    slippage_price: float = Query(default=0.05, ge=0),
-    commission_price: float = Query(default=0.0, ge=0),
-    swap_long_price_per_lot: float = Query(default=0.0),
-    swap_short_price_per_lot: float = Query(default=0.0),
-    lot_size: float = Query(default=0.01, gt=0, le=100),
+    spread_price: float = Query(default=0.20, ge=0, allow_inf_nan=False),
+    slippage_price: float = Query(default=0.05, ge=0, allow_inf_nan=False),
+    commission_price: float = Query(default=0.0, ge=0, allow_inf_nan=False),
+    swap_long_price_per_lot: float = Query(default=0.0, allow_inf_nan=False),
+    swap_short_price_per_lot: float = Query(default=0.0, allow_inf_nan=False),
+    lot_size: float = Query(default=0.01, gt=0, le=100, allow_inf_nan=False),
     max_open_trades: int = Query(default=1, ge=1, le=10),
     monte_carlo_simulations: int = Query(default=1000, ge=100, le=10000),
 ) -> dict[str, Any]:
