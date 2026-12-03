@@ -1,5 +1,7 @@
 import os
 import csv
+from collections import deque
+from time import perf_counter
 from io import StringIO
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -12,7 +14,7 @@ from fastapi import HTTPException, Query
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
-from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
+from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, database_health
 from app.strategy_context import analyze_strategy_context
 from app.advanced_strategy import analyze_advanced_strategy
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
@@ -45,6 +47,10 @@ app = FastAPI(
 init_db()
 init_shadow_db()
 
+# Bounded in-process request telemetry; intentionally excludes query strings and payloads.
+_request_metrics: deque[dict[str, Any]] = deque(maxlen=500)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins(),
@@ -55,14 +61,25 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_security_headers(request, call_next):
-    response = await call_next(request)
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("Referrer-Policy", "no-referrer")
-    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-    if request.url.path.startswith("/api/") or request.url.path in {"/health", "/docs", "/openapi.json"}:
-        response.headers.setdefault("Cache-Control", "no-store")
-    return response
+    started = perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if request.url.path.startswith("/api/") or request.url.path in {"/health", "/health/ready", "/docs", "/openapi.json"}:
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+    finally:
+        _request_metrics.append({
+            "path": request.url.path,
+            "method": request.method,
+            "status_code": status_code,
+            "duration_ms": round((perf_counter() - started) * 1000, 2),
+        })
 
 
 
@@ -72,13 +89,47 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": "gold-ai-trading-api", "version": "0.1.0"}
 
 
+@app.get("/health/ready", tags=["system"])
+async def readiness() -> dict[str, Any]:
+    """Readiness checks the persistent store separately from process liveness."""
+    database = database_health()
+    ready = database.get("status") == "connected"
+    return {
+        "status": "ready" if ready else "not_ready",
+        "database": database,
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    }
+
+
+@app.get("/api/v1/system/metrics", tags=["system"])
+async def system_metrics() -> dict[str, Any]:
+    """Expose a bounded rolling snapshot of API request latency and status counts."""
+    samples = list(_request_metrics)
+    durations = sorted(item["duration_ms"] for item in samples)
+    count = len(samples)
+    percentile_index = max(0, min(count - 1, int((count - 1) * 0.95))) if count else 0
+    return {
+        "status": "ok",
+        "window": "last_500_requests",
+        "sample_count": count,
+        "average_duration_ms": round(sum(durations) / count, 2) if count else None,
+        "p95_duration_ms": durations[percentile_index] if count else None,
+        "max_duration_ms": durations[-1] if count else None,
+        "status_counts": {
+            str(code): sum(1 for item in samples if item["status_code"] == code)
+            for code in sorted({item["status_code"] for item in samples})
+        },
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    }
+
+
 @app.get("/api/v1/system/status", tags=["system"])
 async def system_status() -> dict[str, Any]:
     """Report actual integration state without pretending unavailable services are online."""
     return {
         "api": {"status": "online", "version": "0.1.0"},
         "market_data": connection_status(),
-        "database": {"status": "connected", "engine": "SQLite", "purpose": "signal_history"},
+        "database": {**database_health(), "purpose": "signal_history"},
         "ai_inference": {"status": "not_connected", "provider": None},
         "news": {"status": "configured", "provider": "XOOMAR free USD economic calendar", "mode": "no_api_key", "live_status": "checked_on_calendar_request"},
         "broker_execution": {
