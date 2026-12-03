@@ -5,7 +5,7 @@ a deterministic historical simulator only; it never connects to order execution.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 import math
 from typing import Any
 
