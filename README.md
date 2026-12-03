@@ -330,3 +330,8 @@ The Phase 14 orchestration service registers 13 independent, request-driven anal
 - `GET /api/v1/orchestration/health` lists configured worker capabilities; it is a registry, not persistent daemon health. `GET /api/v1/orchestration/run?symbol=XAUUSD&timeframe=M15` runs a fresh analysis snapshot. `GET /api/v1/orchestration/audit?limit=50` reads recent audit records.
 - The AI Bots Control page runs the orchestration on demand and displays bot votes, evidence, warnings, execution duration, conflicts, aggregation policy and audit history.
 - No autonomous background bots, model-based agents, broker orders or order-management functions are introduced. All workers are deterministic and read-only; broker execution remains disabled.
+
+
+## Phase 16.1 security
+
+See [Phase 16 Security Guide](docs/PHASE16_SECURITY.md) for authentication, role-based access, API-key handling, CORS, rate limiting, HTTPS, secret management, audit logging and production configuration. Authentication enforcement remains disabled for local development until the frontend sign-in integration is ready; production configuration fails closed if required security settings are absent.
