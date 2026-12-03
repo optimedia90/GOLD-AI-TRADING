@@ -295,13 +295,26 @@ def get_historical_candles(
                     "real_volume": int(row["real_volume"]),
                 }
             candles = [by_time[key] for key in sorted(by_time)]
+            now_epoch = datetime.now(timezone.utc).timestamp()
+            seconds = TIMEFRAME_SECONDS[timeframe]
+            for index, candle in enumerate(candles):
+                open_epoch = int(datetime.fromisoformat(candle["time"]).timestamp())
+                candle["is_closed"] = open_epoch + seconds <= now_epoch
+                candle["is_current"] = not candle["is_closed"] and index == len(candles) - 1
+            gaps = sum(
+                1 for left, right in zip(candles, candles[1:])
+                if (datetime.fromisoformat(right["time"]) - datetime.fromisoformat(left["time"])).total_seconds() > seconds * 1.5
+            )
             return {
                 "status": "ok" if candles else "empty",
                 "symbol": symbol, "timeframe": timeframe, "count": len(candles),
                 "source": "MetaTrader 5 terminal", "timezone": "UTC",
+                "duplicate_count_removed": len(rates) - len(candles), "gap_count": gaps,
+                "gap_note": "Large time gaps can represent normal broker market closures.",
                 "requested_start": start_utc.isoformat(), "requested_end": end_utc.isoformat(),
                 "first_candle_time": candles[0]["time"] if candles else None,
                 "last_candle_time": candles[-1]["time"] if candles else None,
+                "forming_candle": candles[-1] if candles and not candles[-1]["is_closed"] else None,
                 "candles": candles,
             }
         except Exception as exc:
