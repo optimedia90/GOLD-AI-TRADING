@@ -137,25 +137,28 @@ def _zones(
 def _kill_zone(session_context: dict[str, Any]) -> dict[str, Any]:
     session = session_context.get("session", "unknown")
     active = session_context.get("active_sessions", [])
+    hour = session_context.get("utc_hour")
     windows = {
-        "Asia": "00:00-03:00 UTC (approximate; overlaps can vary by DST)",
-        "London": "07:00-10:00 UTC (approximate; local session shifts with DST)",
-        "New York": "12:00-15:00 UTC (approximate; local session shifts with DST)",
+        "Asia": "00:00-03:00 UTC (approximate)",
+        "London": "07:00-10:00 UTC (approximate)",
+        "New York": "12:00-15:00 UTC (approximate)",
     }
     labels = []
-    if "Asia" in active:
-        labels.append("Asia")
-    if "London" in active:
-        labels.append("London")
-    if "New York" in active:
-        labels.append("New York")
+    if isinstance(hour, int):
+        if 0 <= hour < 3:
+            labels.append("Asia")
+        if 7 <= hour < 10:
+            labels.append("London")
+        if 12 <= hour < 15:
+            labels.append("New York")
     return {
         "status": session_context.get("status", "unavailable"),
         "active_sessions": active,
         "primary_session": session,
         "kill_zone_candidates": labels,
         "reference_windows_utc": windows,
-        "note": "Approximate reference windows only; use timezone-aware local session data for DST. Session presence is context, not a trade trigger.",
+        "utc_hour": hour,
+        "note": "Approximate UTC reference windows, not exact exchange-defined kill zones. DST shifts local session relationships; session presence is context, not a trade trigger.",
     }
 
 
