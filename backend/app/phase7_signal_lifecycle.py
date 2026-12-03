@@ -163,6 +163,12 @@ def build_signal_lifecycle(
     return {
         "lifecycle": {
             "status": lifecycle_status,
+            "entry_confirmation": {
+                "confirmed": direction in {"BUY", "SELL"} and bool(signal.get("candle_time")),
+                "basis": "Signal rules evaluate the last completed MT5 candle; the currently-forming candle is excluded.",
+                "confirmation_candle_time": signal.get("candle_time"),
+                "requires_fresh_quote_for_live_readiness": True,
+            },
             "expiry_bars": expiry_bars,
             "expires_at": expires_at.isoformat() if expires_at else None,
             "expiry_reason": expiry_reason,
