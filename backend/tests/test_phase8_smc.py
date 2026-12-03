@@ -26,7 +26,7 @@ def test_phase8_returns_all_smc_domains_and_execution_stays_disabled():
         "lower_timeframe_bias": "bullish", "alignment": "aligned",
         "timeframes": {"H1": {"trend": "bullish"}, "H4": {"trend": "bullish"}},
     }
-    session = {"status": "ok", "session": "London", "active_sessions": ["London"], "utc_hour": 8}
+    session = {"status": "ok", "session": "London", "active_sessions": ["London"], "utc_hour": 8, "new_york_local_time": "03:00"}
     result = build_smc_analysis(candles, multi_timeframe=mtf, session_context=session)
 
     assert result["status"] == "ok"
