@@ -10,18 +10,18 @@ import {
 const MT5_SUPPORTED_TIMEFRAMES = ['M1','M5','M15','H1','H4']
 
 const agents = [
- ['Trend Analysis Bot','Trend structure and directional bias',88,'Technical'],
- ['Price Action Bot','Candles, patterns and rejection zones',84,'Technical'],
- ['SMC Analysis Bot','Order blocks, BOS and CHoCH',81,'Structure'],
- ['Liquidity Bot','Liquidity pools and stop runs',83,'Structure'],
- ['Support & Resistance Bot','Key levels and supply-demand zones',85,'Levels'],
- ['Indicator Bot','RSI, MACD, EMA and ATR signals',86,'Technical'],
- ['Multi-Timeframe Bot','Higher/lower timeframe alignment',87,'Validation'],
- ['News Intelligence Bot','Macro headlines and event risk',80,'News'],
- ['Volatility Bot','ATR regime and volatility spikes',82,'Risk'],
- ['Entry & Exit Bot','Entry trigger and target planning',90,'Execution'],
- ['Risk Management Bot','Position sizing and exposure checks',94,'Risk'],
- ['Signal Validation Bot','Confluence and duplicate-signal checks',92,'Validation'],
+ ['Trend Analysis Module','Trend structure and directional bias','Technical'],
+ ['Price Action Module','Candles, patterns and rejection zones','Technical'],
+ ['SMC Analysis Module','Order blocks, BOS and CHoCH','Structure'],
+ ['Liquidity Module','Liquidity pools and stop runs','Structure'],
+ ['Support & Resistance Module','Key levels and supply-demand zones','Levels'],
+ ['Indicator Module','RSI, MACD, EMA and ATR signals','Technical'],
+ ['Multi-Timeframe Module','Higher/lower timeframe alignment','Validation'],
+ ['News Intelligence Module','Macro headlines and event risk','News'],
+ ['Volatility Module','ATR regime and volatility spikes','Risk'],
+ ['Entry & Exit Planning Module','Entry trigger and target planning','Execution'],
+ ['Risk Management Module','Position sizing and exposure checks','Risk'],
+ ['Signal Validation Module','Confluence and duplicate-signal checks','Validation'],
 ]
 function PageHeading({eyebrow,title,description,tag='DEMO MODE'}) {
  return <div className="workspace-page-heading"><div><span className="eyebrow">{eyebrow}<i className="live-dot"/> {tag}</span><h2>{title}</h2><p>{description}</p></div><span className="page-demo-tag"><ShieldCheck size={14}/>{tag==='DEMO MODE'?'SIMULATION':tag}</span></div>
@@ -205,7 +205,7 @@ function BotsPage() {
   <PageHeading eyebrow="ANALYSIS MODULE REGISTRY" title="AI Analysis Modules" description="Reference list of analysis responsibilities available in the current design. These are not independently running agents." tag="REFERENCE ONLY"/>
   <Metrics items={[[ 'Defined Modules',String(agents.length),'Architecture reference'],['Background Workers','0','No agent workers configured'],['Autonomous Execution','Disabled','No broker orders'],['Module Health','Not measured','No per-agent telemetry']]}/>
   <Panel title="System Orchestration Status" icon={Bot}><div className="master-control-wide"><div><strong>Rule-based analysis pipeline</strong><p>Market analysis runs through the FastAPI request pipeline when a dashboard endpoint is requested. No separate autonomous agent processes are running.</p></div><div className="master-control-actions"><span className="wait">REQUEST-DRIVEN</span></div></div><p className="muted-paragraph">The module registry below documents intended responsibilities only. It does not start, stop or enable software workers.</p></Panel>
-  <section className="panel page-panel"><div className="panel-heading"><b><Bot size={15} className="gold-text"/> Analysis Module Registry</b><span className="muted">Design reference · not runtime telemetry</span></div><div className="bot-category-tabs">{categories.map(c=><button key={c} className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}</button>)}</div><div className="agent-grid">{agents.map(([name,desc,,group],i)=>({name,desc,group,i})).filter(x=>category==='All'||x.group===category).map(x=><article className="agent-card rich-agent" key={x.name}><div className="agent-card-top"><span className="agent-index">{String(x.i+1).padStart(2,'0')}</span><span className="wait">REFERENCE</span></div><strong>{x.name}</strong><p>{x.desc}</p><div className="agent-detail">Role: {x.group}<br/>Runtime state: Not independently deployed<br/>Output: Used as design input for the deterministic analysis pipeline</div></article>)}</div></section>
+  <section className="panel page-panel"><div className="panel-heading"><b><Bot size={15} className="gold-text"/> Analysis Module Registry</b><span className="muted">Design reference · not runtime telemetry</span></div><div className="bot-category-tabs">{categories.map(c=><button key={c} className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}</button>)}</div><div className="agent-grid">{agents.map(([name,desc,group],i)=>({name,desc,group,i})).filter(x=>category==='All'||x.group===category).map(x=><article className="agent-card rich-agent" key={x.name}><div className="agent-card-top"><span className="agent-index">{String(x.i+1).padStart(2,'0')}</span><span className="wait">REFERENCE</span></div><strong>{x.name}</strong><p>{x.desc}</p><div className="agent-detail">Role: {x.group}<br/>Runtime state: Not independently deployed<br/>Output: Used as design input for the deterministic analysis pipeline</div></article>)}</div></section>
   <Disclaimer>These labels are architecture documentation only. They are not evidence of 12 active bots, model health scores, background processing or autonomous trading. Broker execution remains disabled.</Disclaimer>
  </div>
 }
