@@ -59,17 +59,23 @@ def _liquidity_map(
          for item in equal_highs] +
         [{"price": float(item["price"]), "source": "swing_high"}
          for item in swing_highs],
-        key=lambda item: item["price"],
+        key=lambda item: abs(item["price"] - close) if close is not None else item["price"],
     )
     sell_side = sorted(
         [{"price": float(item["level"]), "source": "equal_lows", "touches": item.get("touches", 2)}
          for item in equal_lows] +
         [{"price": float(item["price"]), "source": "swing_low"}
          for item in swing_lows],
-        key=lambda item: item["price"],
+        key=lambda item: abs(item["price"] - close) if close is not None else item["price"],
     )
-    buy_targets = [item for item in buy_side if close is not None and item["price"] > close]
-    sell_targets = [item for item in sell_side if close is not None and item["price"] < close]
+    buy_targets = sorted(
+        [item for item in buy_side if close is not None and item["price"] > close],
+        key=lambda item: item["price"] - close,
+    )
+    sell_targets = sorted(
+        [item for item in sell_side if close is not None and item["price"] < close],
+        key=lambda item: close - item["price"],
+    )
     sweep = liquidity.get("liquidity_sweep")
     inducement = None
     if isinstance(sweep, dict):
@@ -83,14 +89,14 @@ def _liquidity_map(
         "status": liquidity.get("status", "unavailable"),
         "equal_highs": equal_highs,
         "equal_lows": equal_lows,
-        "buy_side_liquidity": buy_side[-10:],
-        "sell_side_liquidity": sell_side[-10:],
+        "buy_side_liquidity": buy_side[:10],
+        "sell_side_liquidity": sell_side[:10],
         "liquidity_sweep": sweep,
         "sweep_validation": liquidity.get("sweep_validation"),
         "inducement_candidate": inducement,
         "liquidity_targets": {
             "above_price": buy_targets[:5],
-            "below_price": list(reversed(sell_targets[-5:])),
+            "below_price": sell_targets[:5],
         },
         "method": "Targets are nearest known confirmed swing/equal-pool levels; they are not guaranteed to be reached.",
     }
