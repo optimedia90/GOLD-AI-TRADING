@@ -6,7 +6,7 @@ from app import infrastructure
 
 def test_json_formatter_emits_structured_record():
     import logging
-    record=logging.LogRecord("qa","INFO",__file__,1,"infrastructure ready",(),None)
+    record=logging.LogRecord("qa",logging.INFO,__file__,1,"infrastructure ready",(),None)
     payload=json.loads(infrastructure.JsonFormatter().format(record))
     assert payload["level"]=="INFO"
     assert payload["message"]=="infrastructure ready"
