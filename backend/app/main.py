@@ -17,6 +17,7 @@ from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.phase7_signal_lifecycle import build_signal_lifecycle
+from app.phase8_smc import build_smc_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, database_health
 from app.strategy_context import analyze_strategy_context
 from app.advanced_strategy import analyze_advanced_strategy
@@ -503,6 +504,11 @@ async def latest_signal(
         signal.get("premium_discount", {}),
     )
     signal["multi_timeframe"] = multi_timeframe
+    signal["smc"] = build_smc_analysis(
+        completed_candles,
+        multi_timeframe=multi_timeframe,
+        session_context=signal.get("strategy_context", {}).get("session", {}),
+    )
     signal["confluence"] = confluence
     signal["strategy_profile"] = evaluate_strategy_profile(
         strategy_profile, confluence, multi_timeframe, signal.get("strategy_context", {})
