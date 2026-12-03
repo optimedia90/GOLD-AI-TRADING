@@ -158,9 +158,10 @@ The Phase 6 implementation is being built on the existing read-only MT5 adapter 
 - `GET /api/v1/market-data/tick` exposes live bid, ask, spread, UTC tick timestamp and freshness. Future-dated ticks beyond the allowed clock-skew tolerance are marked stale.
 - Technical calculations now include EMA 9/20/50/100/200, RSI(14), MACD(12/26/9), ATR(14), ADX(14), Bollinger Bands(20,2) and VWAP only when broker real-volume data is positive. VWAP resets at UTC date boundaries; tick volume is not substituted for real volume.
 - Live Chart controls expose the expanded indicator set, tick-volume display, current/bid/ask quote levels and read-only signal entry/SL/TP overlays. Historical range loading is available from the chart workspace.
-- The dashboard chart uses Lightweight Charts with candlesticks, volume, crosshair, time/price axes, zoom and pan.
+- Smart-money overlays render valid order-block/FVG zones, support/resistance, equal-high/low liquidity pools, liquidity sweeps, and BOS/CHoCH levels from the existing strategy-analysis API.
+- The dashboard chart uses Lightweight Charts with candlesticks, volume, crosshair, time/price axes, zoom and pan. The dedicated Live Chart workspace also includes crosshair, zoom and pan controls.
 
-Smart-money order-block/FVG/liquidity/support-resistance/BOS/CHoCH overlays and the remaining dedicated-chart interaction polish are still under implementation. The Phase 6 checklist is not complete until these overlays, full chart interaction, frontend/backend integration and the final acceptance test pass. No live broker execution is enabled.
+The Phase 6 foundation is implemented, but it is not marked production-complete until the full chart/backend integration, responsive review and final acceptance test pass. No live broker execution is enabled.
 
 ## Production deployment checklist
 
