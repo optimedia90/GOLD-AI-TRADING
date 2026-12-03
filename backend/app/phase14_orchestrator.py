@@ -157,14 +157,17 @@ def _entry_exit(c: dict[str, Any]) -> dict[str, Any]:
 
 
 def _risk(c: dict[str, Any]) -> dict[str, Any]:
-    r = _dict(c.get("risk_context")); status = r.get("status", "unknown")
-    limits = _dict(r.get("limits")); breached = limits.get("status") == "breached" or status == "breached"
-    unknown = status in {"unknown", "unavailable"} or not r
-    warnings = list(r.get("warnings") or [])
-    if unknown: warnings.append("Risk checks incomplete; no risk clearance")
-    if breached: warnings.append("One or more configured risk limits are breached")
-    return _bot_result("risk", "WAIT", 0, [f"Risk assessment={status}"],
-                       warnings, "degraded" if unknown else "blocked" if breached else "ok", r)
+    r = _dict(c.get('risk_context')); sizing = _dict(r.get('position_sizing'))
+    limits = _dict(r.get('limits')); warnings = list(r.get('warnings') or [])
+    guardrail = limits.get('status', 'unknown')
+    sizing_ok = sizing.get('status') == 'ok'
+    breached = guardrail == 'breached' or r.get('status') == 'breached'
+    unknown = r.get('status') != 'ok' or not sizing_ok or guardrail in {'unknown', 'unavailable'}
+    if unknown: warnings.append('Broker-aware position sizing or risk-limit measurements are incomplete; directional approval withheld')
+    if breached: warnings.append('One or more measured broker risk limits are breached')
+    status = 'blocked' if breached or unknown else 'ok'
+    evidence = [f"Risk snapshot={r.get('status', 'unknown')}", f"Position sizing={sizing.get('status', 'unavailable')}", f"Risk limits={guardrail}"]
+    return _bot_result('risk', 'WAIT', 0, evidence, warnings, status, r)
 
 
 def _validation(c: dict[str, Any]) -> dict[str, Any]:
