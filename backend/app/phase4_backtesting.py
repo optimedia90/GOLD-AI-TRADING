@@ -70,7 +70,7 @@ def _simulate(
                     filled = min(fraction, trade["remaining"])
                     trade["realized"] += (target - trade["entry"]) * sign * filled
                     trade["remaining"] -= filled
-                    trade["filled"].add(target_no)
+                    trade["filled"].append(target_no)
                     if target_no == 1 and break_even:
                         trade["stop"] = trade["entry"]
                     elif target_no == 2 and break_even:
@@ -124,7 +124,7 @@ def _simulate(
             "entry": round(entry, 6), "initial_stop": round(raw_stop, 6),
             "stop": raw_stop, "targets": raw_targets, "initial_risk": risk,
             "atr": float((signal.get("indicators") or {}).get("atr_14") or 0.0),
-            "remaining": 1.0, "realized": 0.0, "filled": set(),
+            "remaining": 1.0, "realized": 0.0, "filled": [],
             "outcome": "open", "sign": sign,
         })
 
