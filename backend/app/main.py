@@ -6,7 +6,7 @@ from io import StringIO
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
@@ -58,6 +58,19 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Accept"],
 )
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Return a stable, non-sensitive error shape for unexpected server failures."""
+    return JSONResponse(
+        status_code=500,
+        content={
+            "status": "error",
+            "detail": "Unexpected server error. Check backend logs for diagnostics.",
+            "error": {"code": "internal_server_error", "message": "Request could not be completed."},
+        },
+    )
+
 
 @app.middleware("http")
 async def add_security_headers(request, call_next):
