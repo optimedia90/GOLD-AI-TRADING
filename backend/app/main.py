@@ -1485,6 +1485,12 @@ async def phase14_run_orchestration(
         "positions": positions,
         "gross_lots": round(sum(float(item.get("volume", 0) or 0) for item in positions), 4) if positions is not None else None,
         "warnings": [] if positions is not None else ["MT5 open-position snapshot unavailable"],
+        "performance": {
+            "closed_trades": sum(1 for item in history if item.get("outcome") in {"win", "loss"}),
+            "wins": sum(1 for item in history if item.get("outcome") == "win"),
+            "losses": sum(1 for item in history if item.get("outcome") == "loss"),
+            "source": "local recorded signal outcomes, not verified broker fills",
+        },
     }
     account = get_account_snapshot()
     specification = get_symbol_specification(symbol)
