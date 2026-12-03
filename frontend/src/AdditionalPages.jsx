@@ -674,6 +674,16 @@ function RiskPage() {
   try{
    const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
    const query=new URLSearchParams({risk_percent:String(inputs.risk),daily_limit_percent:String(inputs.dailyLimit),max_concurrent_trades:String(inputs.maxPositions)})
+   if(Number(inputs.stop)>0){
+    const quoteResponse=await fetch(base+'/api/v1/market-data/tick?symbol=XAUUSD',{headers:{Accept:'application/json'}})
+    const quote=await quoteResponse.json()
+    if(quoteResponse.ok&&quote.status==='ok'&&!quote.is_stale){
+     const entry=Number(quote.price)
+     query.set('entry',String(entry))
+     query.set('stop_loss',String(entry-Number(inputs.stop)))
+     query.set('direction','BUY')
+    }
+   }
    const response=await fetch(base+'/api/v1/risk/assessment?'+query.toString(),{headers:{Accept:'application/json'}})
    const data=await response.json()
    if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.message||'Risk assessment unavailable.')
@@ -788,6 +798,9 @@ function RiskPage() {
     <div className="risk-result"><span>Risk limit status</span><strong className={riskAssessment.risk_limits?.status==='blocked'?'red':riskAssessment.risk_limits?.status==='caution'?'gold':'green'}>{String(riskAssessment.risk_limits?.status||'unknown').toUpperCase()}</strong></div>
     <div className="risk-result"><span>Open positions / concurrent limit</span><strong>{riskAssessment.exposure?.open_positions??'—'} / {riskAssessment.exposure?.max_concurrent_trades??'—'}</strong></div>
     <div className="risk-result"><span>Gross open lots</span><strong>{Number(riskAssessment.exposure?.gross_lots||0).toFixed(3)}</strong></div>
+    <div className="risk-result"><span>Broker-aware suggested lot size (BUY, live quote)</span><strong>{riskAssessment.position_sizing?.recommended_lots==null?'Unavailable':Number(riskAssessment.position_sizing.recommended_lots).toFixed(3)+' lots'}</strong></div>
+    <div className="risk-result"><span>Estimated risk at suggested size</span><strong>{riskAssessment.position_sizing?.estimated_risk_account_currency==null?'—':(riskAssessment.account?.currency||'')+' '+Number(riskAssessment.position_sizing.estimated_risk_account_currency).toFixed(2)}</strong></div>
+    {riskAssessment.position_sizing_error&&<p className="muted-paragraph">{riskAssessment.position_sizing_error}</p>}
     <div className="risk-result"><span>Floating P/L + swap across positions</span><strong>{accountSnapshot?.currency||'Account currency'} {Number(riskAssessment.exposure?.floating_pnl_plus_swap||0).toFixed(2)}</strong></div>
     {(riskAssessment.risk_limits?.breaches||[]).map(item=><p className="risk-warning" key={item}>Limit reached: {item.replaceAll('_',' ')}</p>)}
     {(riskAssessment.risk_limits?.warnings||[]).map(item=><p className="muted-paragraph" key={item}>Measurement warning: {item}</p>)}
