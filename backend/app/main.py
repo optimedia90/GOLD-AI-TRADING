@@ -13,7 +13,7 @@ from fastapi import HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, get_open_positions
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.phase7_signal_lifecycle import build_signal_lifecycle
