@@ -9,6 +9,7 @@ export default function PaperTradingPage() {
   const [account, setAccount] = useState(null)
   const [positions, setPositions] = useState([])
   const [ledger, setLedger] = useState([])
+  const [history, setHistory] = useState([])
   const [quote, setQuote] = useState(null)
   const [direction, setDirection] = useState('BUY')
   const [stopLoss, setStopLoss] = useState('')
@@ -29,15 +30,17 @@ export default function PaperTradingPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [a, p, l] = await Promise.all([
+      const [a, p, l, h] = await Promise.all([
         request('/api/v1/paper-trading/account'),
         request('/api/v1/paper-trading/positions'),
         request('/api/v1/paper-trading/ledger?limit=30'),
+        request('/api/v1/paper-trading/history?limit=50'),
       ])
       setAccount(a.account)
       setQuote(a.quote)
       setPositions(p.positions || [])
       setLedger(l.ledger || [])
+      setHistory(h.trades || [])
       setError('')
     } catch (e) {
       setError(e.message || 'Unable to load paper account.')
@@ -134,6 +137,10 @@ export default function PaperTradingPage() {
     <section className="panel page-panel">
       <div className="panel-heading"><b>Paper account ledger</b><button className="signal-export" onClick={reset} disabled={busy || positions.length > 0}>Reset balance</button></div>
       {ledger.length ? <div className="paper-table-wrap"><table className="paper-table"><thead><tr><th>Event</th><th>Amount</th><th>Balance after</th><th>Position</th><th>Time (UTC)</th></tr></thead><tbody>{ledger.map(row => <tr key={row.id}><td>{row.event}</td><td>{money(row.amount)}</td><td>{money(row.balance_after)}</td><td>{row.position_id ?? '—'}</td><td>{new Date(row.created_at).toLocaleString()}</td></tr>)}</tbody></table></div> : <div className="empty-state">No account activity recorded yet.</div>}
+    </section>
+    <section className="panel page-panel">
+      <div className="panel-heading"><b>Closed trade history</b><span className="muted">{history.length} records</span></div>
+      {history.length ? <div className="paper-table-wrap"><table className="paper-table"><thead><tr><th>Side</th><th>Lot</th><th>Entry</th><th>Exit</th><th>Realized P/L</th><th>Close reason</th><th>Closed (UTC)</th></tr></thead><tbody>{history.map(row => <tr key={row.id}><td>{row.direction}</td><td>{row.lot}</td><td>{money(row.entry)}</td><td>{money(row.exit_price)}</td><td className={Number(row.realized_pnl) >= 0 ? 'green' : 'red'}>{money(row.realized_pnl)} USDT</td><td>{row.close_reason}</td><td>{row.closed_at ? new Date(row.closed_at).toLocaleString() : '—'}</td></tr>)}</tbody></table></div> : <div className="empty-state">Closed trades will appear here after a paper position is closed.</div>}
     </section>
     <div className="signal-disclaimer"><AlertTriangle size={15}/> This is an internal simulation, not a funded account. No MetaTrader order functions are called. A fresh MT5 quote is still required for entries and exits; stale or unavailable prices block simulated trading.</div>
   </div>
