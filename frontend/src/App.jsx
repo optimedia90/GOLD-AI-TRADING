@@ -349,6 +349,39 @@ function BotsPanel() {
 }
 
 
+function isForexSessionActive(date, timeZone, startHour, endHour) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date)
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
+  if (values.weekday === 'Sat' || values.weekday === 'Sun') return false
+  const minutes = Number(values.hour) * 60 + Number(values.minute)
+  return minutes >= startHour * 60 && minutes < endHour * 60
+}
+
+function getCurrentMarketSession(date = new Date()) {
+  const tokyo = isForexSessionActive(date, 'Asia/Tokyo', 9, 18)
+  const sydney = isForexSessionActive(date, 'Australia/Sydney', 8, 17)
+  const london = isForexSessionActive(date, 'Europe/London', 8, 17)
+  const newYork = isForexSessionActive(date, 'America/New_York', 8, 17)
+  const asia = tokyo || sydney
+
+  if (london && newYork) return 'London / New York Overlap'
+  if (asia && london) return 'Asia / London Overlap'
+  if (asia && newYork) return 'Asia / New York Overlap'
+  if (london) return 'London'
+  if (newYork) return 'New York'
+  if (asia) return 'Asia'
+
+  const nyParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date)
+  const ny = Object.fromEntries(nyParts.map(part => [part.type, part.value]))
+  if (ny.weekday === 'Sat' || (ny.weekday === 'Fri' && Number(ny.hour) >= 17)
+      || (ny.weekday === 'Sun' && Number(ny.hour) < 17)) return 'Market Closed'
+  return 'Rollover / Session Transition'
+}
+
 const APP_SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
 
 function getSavedAppSettings() {
@@ -369,6 +402,11 @@ function App() {
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
+  const [marketSession, setMarketSession] = useState(() => getCurrentMarketSession())
+  useEffect(() => {
+    const timer = setInterval(() => setMarketSession(getCurrentMarketSession()), 30000)
+    return () => clearInterval(timer)
+  }, [])
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
   useEffect(() => {
     let cancelled = false
@@ -396,7 +434,48 @@ function App() {
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
 
-  const formattedGoldPrice = Number.isFinite(marketFeed.price) ? '$' + marketFeed.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  const formattedGoldPrice = Number.isFinite(Number(marketFeed.price))
+    ? '$' + Number(marketFeed.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : '—'
+  const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, trend: null, rsi: null, message: null, timestamp: null })
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const refreshDashboardAnalysis = async () => {
+      try {
+        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: '200' })
+        const response = await fetch(apiBase + '/api/v1/market-data/indicators?' + params, {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Indicator request failed.')
+        if (cancelled) return
+        const latest = data.latest || data.indicators?.[data.indicators.length - 1] || null
+        const ema9 = Number(latest?.ema_9)
+        const ema21 = Number(latest?.ema_21)
+        const rsi = Number(latest?.rsi_14)
+        const validEma = Number.isFinite(ema9) && Number.isFinite(ema21)
+        const sentiment = validEma && Number.isFinite(rsi)
+          ? (ema9 > ema21 && rsi >= 55 ? 'Bullish' : ema9 < ema21 && rsi <= 45 ? 'Bearish' : 'Neutral')
+          : null
+        const candleTime = data.latest_candle?.time || latest?.time || null
+        setDashboardAnalysis({
+          status: data.status === 'ok' && latest ? 'connected' : 'unavailable',
+          sentiment, trend: validEma ? (ema9 > ema21 ? 'BULLISH' : ema9 < ema21 ? 'BEARISH' : 'NEUTRAL') : null,
+          rsi: Number.isFinite(rsi) ? rsi : null,
+          message: data.message || null, timestamp: candleTime,
+        })
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') setDashboardAnalysis({
+          status: 'offline', sentiment: null, trend: null, rsi: null, message: error.message, timestamp: null,
+        })
+      }
+    }
+    refreshDashboardAnalysis()
+    const timer = setInterval(refreshDashboardAnalysis, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [timeframe])
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
@@ -453,10 +532,10 @@ function App() {
               <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 QUOTE · ' : 'MT5 quote · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : 'Waiting for MT5 quote'}</small>
               {(marketFeed.status === 'connected' || marketFeed.status === 'stale') && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.status === 'stale' || marketFeed.roundTripMs >= 400 ? 'red' : marketFeed.roundTripMs < 150 ? 'green' : 'wait'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}{marketFeed.status === 'stale' ? ' · FEED STALE' : ''}</small>}</div>
             </div>
-            <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend</small><strong className="green">BULLISH</strong></div></div>
-            <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>AI Sentiment</small><strong>82% <span className="green">Bullish</span></strong></div></div>
-            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Market Session</small><strong>Session sample</strong></div></div>
-            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? 'METATRADER 5' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || 'Waiting for market feed'}</span></div>
+            <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend ({timeframe})</small><strong className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || (dashboardAnalysis.status === 'loading' ? 'CALCULATING' : 'NOT AVAILABLE')}</strong></div></div>
+            <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>Rule-Based Sentiment</small><strong>{dashboardAnalysis.sentiment || (dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not calculated')} <span className={dashboardAnalysis.sentiment === 'Bullish' ? 'green' : dashboardAnalysis.sentiment === 'Bearish' ? 'red' : 'wait'}>{dashboardAnalysis.rsi !== null ? 'RSI ' + dashboardAnalysis.rsi.toFixed(1) : ''}</span></strong></div></div>
+            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Current Forex Session</small><strong>{marketSession}</strong></div></div>
+            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' || dashboardAnalysis.status === 'connected' ? 'METATRADER 5' : marketFeed.status === 'stale' ? 'MT5 FEED STALE' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || (dashboardAnalysis.status === 'connected' ? 'MetaTrader 5 terminal' : dashboardAnalysis.message || 'Waiting for market feed')}</span></div>
           </section>
 
           <section className="primary-grid">

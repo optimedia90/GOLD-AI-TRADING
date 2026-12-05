@@ -286,7 +286,7 @@ function HistoryPage() {
   <section className="panel page-panel">
    <div className="history-filters">
     <label><span>PERIOD</span><select className="dark-select" value={period} onChange={e=>setPeriod(e.target.value)}>{['24H','7D','30D','90D','ALL'].map(x=><option key={x}>{x}</option>)}</select></label>
-    <label><span>TIMEFRAME</span><select className="dark-select" value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{['All','M1','M5','M15','H1','H4'].map(x=><option key={x}>{x}</option>)}</select></label>
+    <label><span>TIMEFRAME</span><select className="dark-select" value={timeframe} onChange={e=>{setTimeframe(e.target.value);setLoading(true)}}>{['All','M1','M5','M15','H1','H4'].map(x=><option key={x}>{x}</option>)}</select></label>
     <label><span>ASSET</span><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}>{['All','XAUUSD','XAGUSD','USOIL'].map(x=><option key={x}>{x}</option>)}</select></label>
     <label><span>DIRECTION</span><select className="dark-select" value={side} onChange={e=>setSide(e.target.value)}>{['All','BUY','SELL','WAIT'].map(x=><option key={x}>{x}</option>)}</select></label>
     <label><span>OUTCOME</span><select className="dark-select" value={outcome} onChange={e=>setOutcome(e.target.value)}>{['All','pending','win','loss','no_trade'].map(x=><option key={x} value={x}>{x==='All'?'All':x.replace('_',' ').toUpperCase()}</option>)}</select></label>
@@ -1014,9 +1014,18 @@ function BacktestingPage() {
  </div>
 }
 
+async function requestIntelligenceReport(apiBase, timeframe, profile, signal) {
+ const params=new URLSearchParams({symbol:'XAUUSD',timeframe,strategy_profile:profile,history_limit:'250'})
+ const response=await fetch(apiBase+'/api/v1/intelligence/insights?'+params,{signal})
+ const data=await response.json()
+ if(!response.ok) throw new Error(data.detail||data.message||'Unable to load intelligence report.')
+ if(data.status!=='ok') throw new Error(data.message||'Market assessment is unavailable.')
+ return data
+}
+
 function IntelligencePage() {
  const [report,setReport]=useState(null)
- const [loading,setLoading]=useState(false)
+ const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [timeframe,setTimeframe]=useState('M15')
  const [profile,setProfile]=useState('balanced')
@@ -1024,24 +1033,26 @@ function IntelligencePage() {
  const apiBase=apiBaseRaw.endsWith('/')?apiBaseRaw.slice(0,-1):apiBaseRaw
  const load=async()=>{
   setLoading(true);setError('')
-  try{
-   const params=new URLSearchParams({symbol:'XAUUSD',timeframe,strategy_profile:profile,history_limit:'250'})
-   const response=await fetch(apiBase+'/api/v1/intelligence/insights?'+params)
-   const data=await response.json()
-   if(!response.ok) throw new Error(data.detail||data.message||'Unable to load intelligence report.')
-   if(data.status!=='ok') throw new Error(data.message||'Market assessment is unavailable.')
-   setReport(data)
-  }catch(e){setError(e.message||'Intelligence request failed.')}
+  try{setReport(await requestIntelligenceReport(apiBase,timeframe,profile))}
+  catch(e){setError(e.message||'Intelligence request failed.')}
   finally{setLoading(false)}
  }
- useEffect(()=>{load()},[timeframe,profile])
+ useEffect(()=>{
+  let active=true
+  const controller=new AbortController()
+  requestIntelligenceReport(apiBase,timeframe,profile,controller.signal)
+   .then(data=>{if(active){setReport(data);setError('')}})
+   .catch(e=>{if(active&&e.name!=='AbortError')setError(e.message||'Intelligence request failed.')})
+   .finally(()=>{if(active)setLoading(false)})
+  return ()=>{active=false;controller.abort()}
+ },[apiBase,timeframe,profile])
  const assessment=report?.current_assessment
  const history=report?.historical_outcomes
  return <div className="workspace-page">
   <PageHeading eyebrow="EXPLAINABLE ENGINE" title="AI Intelligence" description="Rule-by-rule market assessment with descriptive diagnostics from your recorded signal history." tag="READ ONLY"/>
   <div className="panel page-panel">
    <div className="panel-heading"><b><Brain size={15} className="gold-text"/>Assessment controls</b><button className="signal-export" onClick={load} disabled={loading}><RefreshCw size={14}/>{loading?'Loading…':'Refresh'}</button></div>
-   <div className="control-row"><label>Timeframe <select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{MT5_SUPPORTED_TIMEFRAMES.map(tf=><option key={tf}>{tf}</option>)}</select></label><label>Strategy profile <select value={profile} onChange={e=>setProfile(e.target.value)}>{['conservative','balanced','aggressive'].map(x=><option key={x}>{x}</option>)}</select></label></div>
+   <div className="control-row"><label>Timeframe <select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{MT5_SUPPORTED_TIMEFRAMES.map(tf=><option key={tf}>{tf}</option>)}</select></label><label>Strategy profile <select value={profile} onChange={e=>{setProfile(e.target.value);setLoading(true)}}>{['conservative','balanced','aggressive'].map(x=><option key={x}>{x}</option>)}</select></label></div>
   </div>
   {error&&<div className="empty-state">{error}</div>}
   {assessment&&<>
