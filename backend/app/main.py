@@ -369,6 +369,34 @@ async def latest_signal(
 
     # BTC uses the live Binance public ticker; MT5 symbols retain the 120-second quote gate.
     is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    tick_data = get_binance_ticker() if is_btc else get_tick(symbol)
+    if tick_data.get("status") != "ok":
+        return {
+            "status": "unavailable",
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "message": tick_data.get(
+                "message", "Fresh MT5 quote unavailable. Signal generation blocked."
+            ),
+            "tick_status": tick_data.get("status"),
+            "tick_age_seconds": tick_data.get("age_seconds"),
+            "signal": {
+                "status": "no_trade",
+                "direction": "WAIT",
+                "reason": "Fresh market quote validation failed. No signal generated.",
+                "entry": None,
+                "stop_loss": None,
+                "take_profits": [],
+                "confidence": 0,
+                "risk_reward": None,
+            },
+            "broker_execution": {
+                "enabled": False,
+                "orders_enabled": False,
+                "mode": "signal_only",
+            },
+        }
+
     global_guard = get_risk_guard_state()
     if global_guard.get("status") != "ok" or global_guard.get("kill_switch_enabled"):
         reason = ("Emergency kill switch is enabled." if global_guard.get("kill_switch_enabled")
@@ -398,34 +426,6 @@ async def latest_signal(
                 "risk_guard": account_risk,
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
             }
-
-    tick_data = get_binance_ticker() if is_btc else get_tick(symbol)
-    if tick_data.get("status") != "ok":
-        return {
-            "status": "unavailable",
-            "symbol": symbol,
-            "timeframe": normalized_timeframe,
-            "message": tick_data.get(
-                "message", "Fresh MT5 quote unavailable. Signal generation blocked."
-            ),
-            "tick_status": tick_data.get("status"),
-            "tick_age_seconds": tick_data.get("age_seconds"),
-            "signal": {
-                "status": "no_trade",
-                "direction": "WAIT",
-                "reason": "Fresh market quote validation failed. No signal generated.",
-                "entry": None,
-                "stop_loss": None,
-                "take_profits": [],
-                "confidence": 0,
-                "risk_reward": None,
-            },
-            "broker_execution": {
-                "enabled": False,
-                "orders_enabled": False,
-                "mode": "signal_only",
-            },
-        }
 
     market_data = (get_binance_candles(normalized_timeframe, 200)
                    if is_btc else get_candles(symbol, normalized_timeframe, 200))
