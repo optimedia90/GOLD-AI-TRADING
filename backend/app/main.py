@@ -20,6 +20,7 @@ from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_prof
 from app.intelligence import build_intelligence_report
 from app.market_sessions import get_market_session
 from app.news_calendar import list_calendar_events
+from app.llm_provider import get_llm_status, generate_llm_answer
 from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -111,8 +112,11 @@ async def system_status() -> dict[str, Any]:
         "api": {"status": "online", "version": "0.1.0"},
         "market_data": connection_status(),
         "database": {"status": "connected", "engine": "SQLite", "purpose": "signal_history"},
-        "ai_inference": {"status": "not_connected", "provider": None},
-        "news": {"status": "not_connected", "provider": None},
+        "ai_inference": get_llm_status(),
+        "news": {
+            "status": "connected" if list_calendar_events(days_ahead=1).get("status") == "ok" else list_calendar_events(days_ahead=1).get("status"),
+            "provider": "operator-supplied local JSON" if os.getenv("ECONOMIC_CALENDAR_JSON") else None,
+        },
         "broker_execution": {
             "status": "disabled",
             "mode": "signal_only",
@@ -413,6 +417,18 @@ async def assistant_ask(payload: dict[str, Any]) -> dict[str, Any]:
                 "broker_execution": {"enabled": False, "orders_enabled": False}}
     stats = history_stats(symbol=symbol, timeframe=timeframe.upper())
     result = answer_market_question(question.strip(), live["signal"], stats)
+    llm_result = await generate_llm_answer(
+        question.strip(),
+        {
+            "symbol": symbol,
+            "timeframe": timeframe.upper(),
+            "signal": live["signal"],
+            "history_stats": stats,
+            "deterministic_explanation": result.get("response"),
+        },
+    )
+    if llm_result:
+        result = llm_result
     return {"status": "ok", "question": question.strip(), "symbol": symbol,
             "timeframe": timeframe.upper(), **result}
 
