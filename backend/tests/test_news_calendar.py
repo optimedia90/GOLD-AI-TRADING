@@ -85,3 +85,21 @@ def test_calendar_listing_unconfigured_is_not_event_free(monkeypatch):
 
     assert result["status"] == "not_configured"
     assert result["events"] == []
+
+
+def test_stale_calendar_is_unknown_risk_not_a_clear_window(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    import os
+
+    path = tmp_path / "calendar.json"
+    path.write_text(json.dumps({"events": []}), encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    old_time = now.timestamp() - 7200
+    os.utime(path, (old_time, old_time))
+    monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
+    monkeypatch.setenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "1")
+
+    result = assess_news_risk(now.isoformat())
+
+    assert result["status"] == "stale"
+    assert result["risk"] == "unknown"
