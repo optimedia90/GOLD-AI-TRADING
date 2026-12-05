@@ -619,3 +619,20 @@ def test_broker_native_position_size_endpoint_is_read_only(monkeypatch):
     assert payload["recommended_volume_lots"] == 0.02
     assert payload["account_currency"] == "USDT"
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_news_calendar_endpoint_returns_provider_state(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "list_calendar_events", lambda days_ahead: {
+        "status": "not_configured",
+        "provider": None,
+        "events": [],
+        "days_ahead": days_ahead,
+    })
+
+    response = client.get("/api/v1/news/calendar?days=14")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "not_configured"
+    assert response.json()["days_ahead"] == 14
