@@ -413,7 +413,7 @@ function App() {
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
   const [terminalStatus, setTerminalStatus] = useState('checking')
-  const [marketSession, setMarketSession] = useState('Loading…')
+  const [marketSession, setMarketSession] = useState({ status: 'loading', session: 'Loading…', active_sessions: [], local_session_times: {} })
   useEffect(() => {
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const controller = new AbortController()
@@ -425,9 +425,9 @@ function App() {
         })
         const data = await response.json()
         if (!response.ok) throw new Error(data.detail || 'Market session request failed.')
-        if (!cancelled) setMarketSession(data.session || 'Not available')
+        if (!cancelled) setMarketSession(data)
       } catch (error) {
-        if (!cancelled && error.name !== 'AbortError') setMarketSession('Unavailable')
+        if (!cancelled && error.name !== 'AbortError') setMarketSession({ status: 'unavailable', session: 'Unavailable', active_sessions: [], local_session_times: {}, message: error.message })
       }
     }
     refreshSession()
@@ -559,7 +559,7 @@ function App() {
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend ({timeframe})</small><strong className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || (dashboardAnalysis.status === 'loading' ? 'CALCULATING' : 'NOT AVAILABLE')}</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>Rule-Based Sentiment</small><strong>{dashboardAnalysis.sentiment || (dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not calculated')} <span className={dashboardAnalysis.sentiment === 'Bullish' ? 'green' : dashboardAnalysis.sentiment === 'Bearish' ? 'red' : 'wait'}>{dashboardAnalysis.rsi !== null ? 'RSI ' + dashboardAnalysis.rsi.toFixed(1) : ''}</span></strong></div></div>
-            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Indicative Forex Session</small><strong>{marketSession}</strong><span>Global FX windows · broker hours may differ</span></div></div>
+            <div className="stat-card session-card" title={Object.entries(marketSession.local_session_times || {}).map(([name, value]) => name + ': ' + new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })).join(' · ')}><Globe2 size={26} /><div><small>Indicative Forex Session · {marketSession.market_status_label || (marketSession.status === 'loading' ? 'Checking…' : 'Status unavailable')}</small><strong>{marketSession.session || 'Not available'}</strong><span>{marketSession.active_sessions?.length ? 'Active: ' + marketSession.active_sessions.join(', ') : marketSession.status === 'closed' ? 'No active session · FX weekend close' : marketSession.session_state === 'transition' ? 'Between major session windows' : 'Global FX windows · broker hours may differ'}</span></div></div>
             <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? 'MT5 LIVE TICK' : marketFeed.status === 'stale' ? 'MT5 TICK STALE' : marketFeed.status === 'candles_only' ? 'MT5 CANDLES ONLY' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || dashboardAnalysis.message || 'Waiting for verified market feed'}</span></div>
           </section>
 
