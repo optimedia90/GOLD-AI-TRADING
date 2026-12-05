@@ -21,6 +21,7 @@ from app.intelligence import build_intelligence_report
 from app.market_sessions import get_market_session
 from app.news_calendar import list_calendar_events
 from app.llm_provider import get_llm_status, generate_llm_answer
+from app.agents import build_agent_report
 from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -246,6 +247,53 @@ async def market_data_multi_timeframe(
 async def strategy_profiles() -> dict[str, Any]:
     """List transparent strategy presets and their thresholds; no execution."""
     return list_strategy_profiles()
+
+
+@app.get("/api/v1/agents/analysis", tags=["agents"])
+async def specialist_agent_analysis(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+) -> dict[str, Any]:
+    """Run the deterministic specialist pipeline without recording a signal or placing orders."""
+    normalized = timeframe.upper()
+    if normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe: {normalized}")
+
+    primary = get_candles(symbol, normalized, count=200)
+    if primary.get("status") != "ok":
+        return {
+            "status": "unavailable", "symbol": symbol, "timeframe": normalized,
+            "message": primary.get("message", "MT5 market data is unavailable."),
+            "agents": [],
+            "master_controller": {"status": "unavailable", "autonomous_workers": False, "broker_execution": False},
+        }
+
+    candles = primary.get("candles", [])
+    signal = generate_signal(candles)
+    signal["symbol"] = symbol
+    signal["timeframe"] = normalized
+    context = analyze_strategy_context(candles[:-1], signal.get("candle_time"))
+
+    timeframes = ("M5", "M15", "H1", "H4")
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    for tf in timeframes:
+        response = primary if tf == normalized else get_candles(symbol, tf, count=200)
+        candles_by_timeframe[tf] = response.get("candles", []) if response.get("status") == "ok" else []
+    if normalized not in candles_by_timeframe:
+        candles_by_timeframe[normalized] = candles
+
+    multi_timeframe = analyze_multi_timeframe(
+        candles_by_timeframe,
+        timeframes=tuple(dict.fromkeys((*timeframes, normalized))),
+    )
+    confluence = build_confluence_analysis(
+        multi_timeframe,
+        signal.get("market_structure") or {},
+        signal.get("support_resistance_liquidity") or {},
+        signal.get("order_blocks_fvg") or {},
+        signal.get("premium_discount") or {},
+    )
+    return build_agent_report(signal, context, multi_timeframe, confluence)
 
 
 @app.get("/api/v1/signals/latest", tags=["signals"])
