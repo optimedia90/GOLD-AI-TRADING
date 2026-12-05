@@ -72,7 +72,7 @@ def get_market_session(now: datetime | None = None) -> dict[str, Any]:
     return {
         "status": "open" if market_open else "closed",
         "market_status_label": "FX market open" if market_open else "FX market closed",
-        "session_state": "active" if active else ("closed" if not market_open else "transition"),
+        "session_state": "closed" if not market_open else ("overlap" if len(active) > 1 else "active"),
         "session": session,
         "active_sessions": active,
         "as_of_utc": current_utc.isoformat(),
