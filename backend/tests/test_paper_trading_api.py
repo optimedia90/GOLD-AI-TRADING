@@ -20,7 +20,7 @@ def test_paper_api_opens_and_closes_only_simulated_positions(tmp_path, monkeypat
     paper_trading.init_paper_account()
     monkeypatch.setattr(main, "get_tick", lambda symbol: _fresh_tick())
     opened = client.post("/api/v1/paper-trading/positions", json={
-        "direction": "BUY", "stop_loss": 1995, "take_profit": 2010,
+        "direction": "BUY", "stop_loss": 1996, "take_profit": 2010,
     })
     assert opened.status_code == 200
     payload = opened.json()
