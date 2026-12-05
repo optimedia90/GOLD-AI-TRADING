@@ -48,9 +48,12 @@ export default function PaperTradingPage() {
   }, [request])
 
   useEffect(() => {
-    refresh()
+    const initial = setTimeout(refresh, 0)
     const timer = setInterval(refresh, 5000)
-    return () => clearInterval(timer)
+    return () => {
+      clearTimeout(initial)
+      clearInterval(timer)
+    }
   }, [refresh])
 
   const open = async () => {
