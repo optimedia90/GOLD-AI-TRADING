@@ -114,7 +114,7 @@ export default function PaperTradingPage() {
         <div><span>Initial balance</span><strong>1,000 USDT</strong></div>
         <div><span>Leverage</span><strong>1:100</strong></div>
         <div><span>Fixed volume</span><strong>0.01 lot</strong></div>
-        <div><span>Risk ceiling</span><strong>0.5% · $5 per trade</strong></div>
+        <div><span>Risk ceiling</span><strong>0.5% of balance · $5 initially</strong></div>
         <div><span>Instrument</span><strong>XAUUSD</strong></div>
         <div><span>Open positions</span><strong>{account?.open_positions ?? '—'} / 1</strong></div>
       </div>
