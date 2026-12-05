@@ -636,3 +636,14 @@ def test_news_calendar_endpoint_returns_provider_state(monkeypatch):
     assert response.status_code == 200
     assert response.json()["status"] == "not_configured"
     assert response.json()["days_ahead"] == 14
+
+
+def test_remote_access_requires_bearer_token_but_loopback_remains_local():
+    from app.main import _remote_access_allowed
+
+    assert _remote_access_allowed("127.0.0.1", "", "") is True
+    assert _remote_access_allowed("::1", "", "") is True
+    assert _remote_access_allowed("testclient", "", "") is True
+    assert _remote_access_allowed("203.0.113.10", "", "") is False
+    assert _remote_access_allowed("203.0.113.10", "Bearer wrong", "secret") is False
+    assert _remote_access_allowed("203.0.113.10", "Bearer secret", "secret") is True
