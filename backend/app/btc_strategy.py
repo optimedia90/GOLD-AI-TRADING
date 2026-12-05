@@ -3,6 +3,12 @@ from __future__ import annotations
 
 from typing import Any
 from math import isfinite
+from app.signals import (
+    detect_market_structure,
+    detect_support_resistance_and_liquidity,
+    detect_order_blocks_and_fvg,
+    detect_premium_discount,
+)
 
 
 def _ema(values: list[float], period: int) -> float | None:
@@ -79,6 +85,13 @@ def generate_btc_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
         elif close < range_low and ema20 < ema50 and 25 <= rsi <= 45:
             direction, reason = "SELL", "Completed BTC candle closed below the prior 20-candle low, EMA20 is below EMA50, and RSI confirms bearish momentum."
 
+    structure = detect_market_structure(completed)
+    liquidity = detect_support_resistance_and_liquidity(
+        completed, tolerance=max(atr or 0.0, 1e-9) * 0.15
+    )
+    zones = detect_order_blocks_and_fvg(completed)
+    premium_discount = detect_premium_discount(completed)
+
     result: dict[str, Any] = {
         "status": "setup" if direction in {"BUY", "SELL"} else "no_trade",
         "direction": direction, "reason": reason, "candle_time": candle.get("time"),
@@ -94,6 +107,10 @@ def generate_btc_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
             "breakout_low_20": round(range_low, 5),
         },
         "method": "BTC-specific EMA(20/50) trend + 20-completed-candle breakout + RSI(14) momentum + ATR(14) volatility",
+        "market_structure": structure,
+        "support_resistance_liquidity": liquidity,
+        "order_blocks_fvg": zones,
+        "premium_discount": premium_discount,
         "is_ai_prediction": False, "is_trade_recommendation": False,
     }
     if direction in {"BUY", "SELL"}:
