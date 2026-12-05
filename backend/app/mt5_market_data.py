@@ -68,9 +68,22 @@ def _ensure_initialized(mt5: Any) -> bool:
         if callable(terminal_info):
             terminal = terminal_info()
             if terminal is None or not bool(getattr(terminal, "connected", False)):
+                # initialize() can succeed while the terminal is still
+                # disconnected. Tear down that half-open session so the next
+                # request can make a genuine fresh initialization attempt.
+                try:
+                    mt5.shutdown()
+                except Exception:
+                    pass
+                _mt5_initialized = False
                 return False
         return True
     except Exception:
+        if _mt5_initialized:
+            try:
+                mt5.shutdown()
+            except Exception:
+                pass
         _mt5_initialized = False
         return False
 
