@@ -9,20 +9,6 @@ import {
 
 const MT5_SUPPORTED_TIMEFRAMES = ['M1','M5','M15','H1','H4','D1']
 
-const agents = [
- ['Trend Analysis Bot','Trend structure and directional bias','Technical'],
- ['Price Action Bot','Candles, patterns and rejection zones','Technical'],
- ['SMC Analysis Bot','Order blocks, BOS and CHoCH','Structure'],
- ['Liquidity Bot','Liquidity pools and stop runs','Structure'],
- ['Support & Resistance Bot','Key levels and supply-demand zones','Levels'],
- ['Indicator Bot','RSI, MACD, EMA and ATR signals','Technical'],
- ['Multi-Timeframe Bot','Higher/lower timeframe alignment','Validation'],
- ['News Intelligence Bot','Macro headlines and event risk','News'],
- ['Volatility Bot','ATR regime and volatility spikes','Risk'],
- ['Entry & Exit Bot','Entry trigger and target planning','Execution'],
- ['Risk Management Bot','Position sizing and exposure checks','Risk'],
- ['Signal Validation Bot','Confluence and duplicate-signal checks','Validation'],
-]
 function PageHeading({eyebrow,title,description,tag='DEMO MODE'}) {
  return <div className="workspace-page-heading"><div><span className="eyebrow">{eyebrow}<i className="live-dot"/> {tag}</span><h2>{title}</h2><p>{description}</p></div><span className="page-demo-tag"><ShieldCheck size={14}/>{tag==='DEMO MODE'?'SIMULATION':tag}</span></div>
 }
@@ -189,24 +175,63 @@ function AnalysisPage() {
 }
 
 function BotsPage() {
- const categories=['All','Technical','Structure','Levels','Validation','News','Risk','Execution']
  const [category,setCategory]=useState('All')
- const visible=agents.filter(agent=>category==='All'||agent[2]===category)
+ const [timeframe,setTimeframe]=useState('M15')
+ const [report,setReport]=useState(null)
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const [refreshKey,setRefreshKey]=useState(0)
+ useEffect(()=>{
+  const controller=new AbortController()
+  let active=true
+  const load=async()=>{
+   try{
+    const query=new URLSearchParams({symbol:'XAUUSD',timeframe})
+    const response=await fetch(API_BASE_URL+'/api/v1/agents/analysis?'+query.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok)throw new Error(data.detail||'Specialist analysis request failed.')
+    if(active){setReport(data);setError('')}
+   }catch(err){if(active&&err.name!=='AbortError'){setReport(null);setError(err.message||'MT5 specialist analysis is unavailable.')}}
+   finally{if(active)setLoading(false)}
+  }
+  load()
+  return ()=>{active=false;controller.abort()}
+ },[timeframe,refreshKey])
+ const agentRows=report?.agents||[]
+ const categories=['All',...new Set(agentRows.map(agent=>agent.category))]
+ const visible=agentRows.filter(agent=>category==='All'||agent.category===category)
+ const evaluated=report?.summary?.evaluated??0
+ const pipelineStatus=loading?'CHECKING':report?.status==='ok'?'PIPELINE COMPLETE':'MT5 UNAVAILABLE'
  return <div className="workspace-page">
-  <PageHeading eyebrow="AGENT ARCHITECTURE" title="AI Bots Control" description="Planned specialist agent registry. Background workers and the Master Controller are not connected." tag="NOT CONNECTED"/>
-  <Metrics items={[[ 'Planned Agents',String(agents.length),'Architecture registry'],['Running Agents','0','No worker service connected'],['Master Controller','OFFLINE','No orchestrator process'],['Broker Execution','DISABLED','Read-only mode']]}/>
-  <section className="panel page-panel">
-   <div className="panel-heading"><b><Bot size={15} className="gold-text"/> Specialist Agent Registry</b><span className="muted">Planned roles · not running</span></div>
+  <PageHeading eyebrow="SPECIALIST ANALYSIS ORCHESTRATOR" title="AI Bots Control" description="Twelve specialist analysis modules run against the same completed MT5 candles. Results are calculated on request, not fabricated health scores." tag={pipelineStatus}/>
+  <div className="backtest-validation-controls">
+   <label className="field-label">Analysis timeframe<select className="dark-select" value={timeframe} onChange={e=>{setTimeframe(e.target.value);setReport(null);setLoading(true)}}>{MT5_SUPPORTED_TIMEFRAMES.map(tf=><option key={tf}>{tf}</option>)}</select></label>
+   <button className="gold-action" onClick={()=>{setLoading(true);setRefreshKey(value=>value+1)}} disabled={loading}><RefreshCw size={14} className={loading?'spin':''}/> Refresh analysis</button>
+  </div>
+  <Metrics items={[
+   ['Specialist Modules',String(report?.summary?.total??12),'Deterministic analysis roles'],
+   ['Evaluated',String(evaluated),'Current request'],
+   ['Signal Direction',report?.direction||'—','Rule-based, not a recommendation'],
+   ['Master Controller',report?.master_controller?.status?.toUpperCase()||'—','Single-request pipeline']
+  ]}/>
+  {loading&&<div className="empty-state">Reading MT5 candles and running specialist analysis…</div>}
+  {error&&<div className="risk-warning">{error}</div>}
+  {report?.message&&<div className="risk-warning">{report.message}</div>}
+  {agentRows.length>0&&<section className="panel page-panel">
+   <div className="panel-heading"><b><Bot size={15} className="gold-text"/> Specialist Analysis Results</b><span className="muted">{report.symbol} · {report.timeframe} · {report.candle_time||'No completed candle'}</span></div>
    <div className="bot-category-tabs">{categories.map(item=><button key={item} className={category===item?'active':''} onClick={()=>setCategory(item)}>{item}</button>)}</div>
-   <div className="agent-grid">{visible.map(([name,desc,group],index)=><article className="agent-card rich-agent" key={name}>
-    <div className="agent-card-top"><span className="agent-index">{String(agents.indexOf(visible[index])+1).padStart(2,'0')}</span><span className="red">NOT CONNECTED</span></div>
-    <strong>{name}</strong><p>{desc}</p><div className="agent-card-bottom"><span className="muted">Role: {group}</span><span className="muted">No worker process</span></div>
+   <div className="agent-grid">{visible.map(agent=><article className="agent-card rich-agent" key={agent.name}>
+    <div className="agent-card-top"><span className="agent-index">{String(agentRows.indexOf(agent)+1).padStart(2,'0')}</span><span className={agent.status==='ok'||agent.status==='planned'||agent.status==='advisory'?'green':agent.status==='unknown'?'wait':'red'}>{agent.status.toUpperCase()}</span></div>
+    <strong>{agent.name}</strong><p>{agent.summary}</p>
+    <div className="agent-card-bottom"><span className="muted">{agent.category}</span><span className="muted">{JSON.stringify(agent.evidence||{})}</span></div>
    </article>)}</div>
-  </section>
-  <Panel title="Master Controller" icon={Bot}>
-   <div className="empty-state"><Bot size={28}/><strong>Orchestrator service is not implemented</strong><p>Agent health, activity, execution toggles and inter-agent messages will remain unavailable until the backend worker service is built and monitored.</p></div>
-  </Panel>
-  <Disclaimer>Registry entries describe planned responsibilities only. No agents are running, no health scores are fabricated, and no UI toggle can start a trading process.</Disclaimer>
+  </section>}
+  {report?.master_controller&&<Panel title="Master Controller" icon={Bot}>
+   <div className="data-row"><span>Pipeline type</span><b>{report.master_controller.type}</b></div>
+   <div className="data-row"><span>Autonomous workers</span><b>No</b></div>
+   <div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div>
+  </Panel>}
+  <Disclaimer>These are deterministic specialist analysis modules in one backend request, not independent autonomous AI workers. Missing market/news data remains unavailable or unknown. The pipeline does not place or manage orders.</Disclaimer>
  </div>
 }
 
