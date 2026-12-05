@@ -7,6 +7,7 @@ from urllib.request import Request, urlopen
 from datetime import datetime, timezone
 from threading import Lock
 from time import monotonic
+from math import isfinite
 
 BASE_URL = "https://data-api.binance.vision/api/v3"
 # The browser polls the read-only quote endpoint four times per second. Reuse
@@ -57,10 +58,27 @@ def get_binance_candles(timeframe: str, count: int = 200) -> dict:
     try:
         rows = _request("/klines", {"symbol":"BTCUSDT","interval":interval,"limit":min(max(int(count),1),500)})
         candles = []
+        previous_timestamp = None
         for row in rows:
+            if not isinstance(row, (list, tuple)) or len(row) < 9:
+                raise ValueError("Binance returned a malformed kline row.")
+            stamp = int(row[0])
+            ohlc = {
+                "open": float(row[1]), "high": float(row[2]),
+                "low": float(row[3]), "close": float(row[4]),
+            }
+            if not all(isfinite(value) and value > 0 for value in ohlc.values()):
+                raise ValueError("Binance returned non-finite or non-positive OHLC values.")
+            if ohlc["high"] < max(ohlc["open"], ohlc["close"], ohlc["low"]):
+                raise ValueError("Binance returned inconsistent candle high.")
+            if ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"]):
+                raise ValueError("Binance returned inconsistent candle low.")
+            if previous_timestamp is not None and stamp <= previous_timestamp:
+                raise ValueError("Binance candles are not strictly chronological.")
+            previous_timestamp = stamp
             candles.append({
-                "time":datetime.fromtimestamp(int(row[0])/1000,tz=timezone.utc).isoformat(),
-                "open":float(row[1]),"high":float(row[2]),"low":float(row[3]),"close":float(row[4]),
+                "time":datetime.fromtimestamp(stamp/1000,tz=timezone.utc).isoformat(),
+                **ohlc,
                 "tick_volume":float(row[5]),"volume":float(row[5]),"spread":0.0,
                 "close_time":datetime.fromtimestamp(int(row[6])/1000,tz=timezone.utc).isoformat(),
                 "trade_count":int(row[8]),
