@@ -1,15 +1,16 @@
 import pytest
+
 from app.strategy_profiles import evaluate_strategy_profile, list_strategy_profiles
 
 
-def _context(news_status="unavailable"):
+def _context(news_status="unavailable", news_risk="unknown"):
     return (
         {"direction": "BUY", "scores": {"BUY": 8, "SELL": 1}},
         {"alignment": "aligned"},
         {
             "trend_strength": {"adx_14": 28},
             "volatility_regime": {"label": "normal"},
-            "news_risk": {"status": news_status, "risk": "unknown"},
+            "news_risk": {"status": news_status, "risk": news_risk},
         },
     )
 
@@ -51,9 +52,8 @@ def test_unknown_profile_is_rejected():
         evaluate_strategy_profile("martingale", *_context())
 
 
-
 def test_profile_returns_directional_confluence_breakdown_and_thresholds():
-    confluence, mtf, context = _context(news_status="ok")
+    confluence, mtf, context = _context(news_status="ok", news_risk="none")
     confluence["contributions"] = {
         "higher_timeframe": {"BUY": 2, "SELL": 0},
         "lower_timeframe": {"BUY": 1, "SELL": 0},
@@ -69,3 +69,45 @@ def test_profile_returns_directional_confluence_breakdown_and_thresholds():
     assert result["confluence_breakdown"]["order_block_fvg"]["opposing_points"] == 1
     assert result["confluence_breakdown"]["profile_gate"]["required_points"] == 6
     assert result["profile_thresholds"]["minimum_adx"] == 20
+    assert result["status"] == "review_candidate"
+
+
+def test_high_impact_news_blocks_strategy_clearance_even_when_technical_checks_pass():
+    result = evaluate_strategy_profile("balanced", *_context("ok", "high"))
+    assert result["status"] == "news_risk_blocked"
+    assert result["news_gate"]["blocks_clearance"] is True
+    assert "High-impact" in result["news_gate"]["reason"]
+
+
+def test_medium_impact_news_requires_manual_review():
+    result = evaluate_strategy_profile("balanced", *_context("ok", "medium"))
+    assert result["status"] == "manual_review_required"
+    assert result["news_gate"]["blocks_clearance"] is True
+
+
+@pytest.mark.parametrize("risk", ["none", "low"])
+def test_no_or_low_impact_news_allows_review_candidate_not_execution(risk):
+    result = evaluate_strategy_profile("balanced", *_context("ok", risk))
+    assert result["status"] == "review_candidate"
+    assert result["news_gate"]["blocks_clearance"] is False
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+@pytest.mark.parametrize("score", [float("nan"), float("inf"), -1, 11, "8", True])
+def test_invalid_confluence_score_fails_closed(score):
+    confluence, mtf, context = _context("ok", "none")
+    confluence["scores"]["BUY"] = score
+    result = evaluate_strategy_profile("balanced", confluence, mtf, context)
+    assert result["checks"][0]["passed"] is False
+    assert result["input_validation"]["confluence_score_valid"] is False
+    assert result["status"] == "criteria_not_met"
+
+
+@pytest.mark.parametrize("adx", [float("nan"), float("inf"), -1, 101, "28", True])
+def test_invalid_adx_fails_closed(adx):
+    confluence, mtf, context = _context("ok", "none")
+    context["trend_strength"]["adx_14"] = adx
+    result = evaluate_strategy_profile("balanced", confluence, mtf, context)
+    assert result["checks"][1]["passed"] is False
+    assert result["input_validation"]["adx_valid"] is False
+    assert result["status"] == "criteria_not_met"
