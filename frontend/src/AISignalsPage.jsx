@@ -95,7 +95,7 @@ export default function AISignalsPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'gold-ai-live-signal.csv'
+    link.download = 'gold-ai-multi-asset-signal.csv'
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -126,7 +126,7 @@ export default function AISignalsPage() {
         <div className="panel-heading"><div className="heading-label"><span className="gold-icon"><Sparkles size={16}/></span> Live MT5 Signal</div><span className="auto-refresh"><i/> {feedState === 'connected' ? 'Refreshing every 30 sec' : feedState.toUpperCase()}</span></div>
         <div className="signal-cards-grid">
           <article className="signal-detail-card">
-            <div className="signal-card-top"><div className="signal-asset-icon">Au</div><div><strong>{asset}</strong><small>Gold / US Dollar · {timeframe}</small></div><span className="signal-age"><i/>{signal?.candle_time ? new Date(signal.candle_time).toLocaleString() : 'No candle time'}</span></div>
+            <div className="signal-card-top"><div className="signal-asset-icon">{asset === 'BTCUSD.' ? '₿' : 'Au'}</div><div><strong>{asset}</strong><small>{asset === 'BTCUSD.' ? 'Bitcoin / US Dollar' : 'Gold / US Dollar'} · {timeframe}</small></div><span className="signal-age"><i/>{signal?.candle_time ? new Date(signal.candle_time).toLocaleString() : 'No candle time'}</span></div>
             <div className={'signal-side ' + direction.toLowerCase()}><DirectionIcon size={21}/><strong>{direction} {asset}</strong><span className="signal-confidence-tag">{isSetup ? 'Rule setup' : 'No trade'}</span></div>
             <div className="signal-price-levels"><div><span>Entry Price</span><b>{formatPrice(signal?.entry)}</b></div><div><span>Stop Loss</span><b className="red">{formatPrice(signal?.stop_loss)}</b></div><div><span>Take Profit 1</span><b className="green">{formatPrice(takeProfits[0]?.price)}</b></div></div>
             <div className="signal-confidence-row"><span>Rule checklist score</span><b>{isSetup ? (signal?.confidence ?? 0) + '%' : '—'}</b></div>
