@@ -75,7 +75,7 @@ Run backend tests:
 
 ```powershell
 cd backend
-python -m pip install pytest
+python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
@@ -108,7 +108,7 @@ For XAUUSD the adapter currently evaluates USD events within 30 minutes of the c
 
 ## Important endpoint groups
 
-- `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
+- `/api/v1/market-data/*`: read-only MT5 candles (M1/M5/M15/H1/H4/D1), tick, indicators, symbol and account information. The `/api/v1/market-data/session` endpoint reports indicative DST-aware global FX sessions; it does not represent broker-specific XAUUSD hours, holidays or maintenance breaks.
 - `/api/v1/signals/*`: deterministic signal assessments, history and journal.
 - `/api/v1/intelligence/insights`: explainable rule checks and descriptive historical diagnostics.
 - `/api/v1/assistant/ask`: deterministic market-context explanations; not an external LLM.
