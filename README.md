@@ -134,6 +134,7 @@ For XAUUSD the adapter currently evaluates USD events within 30 minutes of the c
 - `/api/v1/signals/*`: deterministic signal assessments, history and journal.
 - `/api/v1/intelligence/insights`: explainable rule checks and descriptive historical diagnostics.
 - `/api/v1/assistant/ask`: deterministic market-context explanations, optionally assisted by a configured local Ollama model.
+- `/api/v1/agents/analysis`: runs 12 deterministic specialist analysis modules against completed MT5 candles without recording a signal. These are one-request analysis modules, not independent autonomous worker processes.
 - `/api/v1/backtesting/*`: historical simulations, validation, walk-forward and cost diagnostics.
 - `/api/v1/risk/monitor`: advisory monitoring from recorded signal outcomes.
 - `/api/v1/risk/position-size`: broker-native volume estimate using MT5 `order_calc_profit` and the connected account currency. This is a calculation only; no order is submitted.
