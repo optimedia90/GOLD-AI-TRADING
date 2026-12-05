@@ -346,39 +346,6 @@ function BotsPanel() {
 }
 
 
-function isForexSessionActive(date, timeZone, startHour, endHour) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(date)
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
-  if (values.weekday === 'Sat' || values.weekday === 'Sun') return false
-  const minutes = Number(values.hour) * 60 + Number(values.minute)
-  return minutes >= startHour * 60 && minutes < endHour * 60
-}
-
-function getCurrentMarketSession(date = new Date()) {
-  const tokyo = isForexSessionActive(date, 'Asia/Tokyo', 9, 18)
-  const sydney = isForexSessionActive(date, 'Australia/Sydney', 8, 17)
-  const london = isForexSessionActive(date, 'Europe/London', 8, 17)
-  const newYork = isForexSessionActive(date, 'America/New_York', 8, 17)
-  const asia = tokyo || sydney
-
-  if (london && newYork) return 'London / New York Overlap'
-  if (asia && london) return 'Asia / London Overlap'
-  if (asia && newYork) return 'Asia / New York Overlap'
-  if (london) return 'London'
-  if (newYork) return 'New York'
-  if (asia) return 'Asia'
-
-  const nyParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(date)
-  const ny = Object.fromEntries(nyParts.map(part => [part.type, part.value]))
-  if (ny.weekday === 'Sat' || (ny.weekday === 'Fri' && Number(ny.hour) >= 17)
-      || (ny.weekday === 'Sun' && Number(ny.hour) < 17)) return 'Market Closed'
-  return 'Rollover / Session Transition'
-}
-
 const APP_SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
 
 function getSavedAppSettings() {
@@ -399,10 +366,26 @@ function App() {
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
-  const [marketSession, setMarketSession] = useState(() => getCurrentMarketSession())
+  const [marketSession, setMarketSession] = useState('Loading…')
   useEffect(() => {
-    const timer = setInterval(() => setMarketSession(getCurrentMarketSession()), 30000)
-    return () => clearInterval(timer)
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '')
+    const controller = new AbortController()
+    let cancelled = false
+    const refreshSession = async () => {
+      try {
+        const response = await fetch(apiBase + '/api/v1/market-data/session', {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Market session request failed.')
+        if (!cancelled) setMarketSession(data.session || 'Not available')
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') setMarketSession('Unavailable')
+      }
+    }
+    refreshSession()
+    const timer = setInterval(refreshSession, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
   useEffect(() => {
