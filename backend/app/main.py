@@ -108,14 +108,20 @@ async def health() -> dict[str, str]:
 @app.get("/api/v1/system/status", tags=["system"])
 async def system_status() -> dict[str, Any]:
     """Report actual integration state without pretending unavailable services are online."""
+    calendar = list_calendar_events(days_ahead=1)
+    calendar_state = calendar.get("status")
+    news_state = "connected" if calendar_state == "ok" else (
+        "stale" if calendar_state == "stale" else "not_connected"
+    )
     return {
         "api": {"status": "online", "version": "0.1.0"},
         "market_data": connection_status(),
         "database": {"status": "connected", "engine": "SQLite", "purpose": "signal_history"},
         "ai_inference": get_llm_status(),
         "news": {
-            "status": "connected" if list_calendar_events(days_ahead=1).get("status") == "ok" else list_calendar_events(days_ahead=1).get("status"),
-            "provider": "operator-supplied local JSON" if os.getenv("ECONOMIC_CALENDAR_JSON") else None,
+            "status": news_state,
+            "provider": calendar.get("provider"),
+            "message": calendar.get("message"),
         },
         "broker_execution": {
             "status": "disabled",
