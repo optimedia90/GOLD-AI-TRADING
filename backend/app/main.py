@@ -162,6 +162,30 @@ async def market_data_candles(
     return get_candles(symbol, normalized_timeframe, count)
 
 
+@app.get("/api/v1/market-data/candles/history", tags=["market-data"])
+async def market_data_candle_history(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    start: datetime = Query(...),
+    end: datetime = Query(...),
+) -> dict[str, Any]:
+    """Read an earlier bounded MT5 candle range for chart history pagination; read-only."""
+    normalized_timeframe = timeframe.upper()
+    if normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status_code=422, detail="start and end must include a timezone.")
+    start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    if start_utc >= end_utc:
+        raise HTTPException(status_code=422, detail="start must be earlier than end.")
+    if (end_utc - start_utc) > timedelta(days=730):
+        raise HTTPException(status_code=422, detail="Historical chart range cannot exceed 730 days.")
+    return get_historical_candles(symbol, normalized_timeframe, start_utc, end_utc)
+
+
 @app.get("/api/v1/market-data/tick", tags=["market-data"])
 async def market_data_tick(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
