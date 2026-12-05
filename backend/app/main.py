@@ -154,9 +154,9 @@ def _refresh_paper_stops(tick: dict[str, Any]) -> None:
         market_exit = float(tick["bid"]) if side == "BUY" else float(tick["ask"])
         sl, tp = float(position["stop_loss"]), float(position["take_profit"])
         if (side == "BUY" and market_exit <= sl) or (side == "SELL" and market_exit >= sl):
-            close_paper_position(int(position["id"]), sl, "stop_loss")
+            close_paper_position(int(position["id"]), market_exit, "stop_loss")
         elif (side == "BUY" and market_exit >= tp) or (side == "SELL" and market_exit <= tp):
-            close_paper_position(int(position["id"]), tp, "take_profit")
+            close_paper_position(int(position["id"]), market_exit, "take_profit")
 
 
 @app.get("/api/v1/paper-trading/account", tags=["paper-trading"])
