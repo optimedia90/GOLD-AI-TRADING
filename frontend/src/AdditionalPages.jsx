@@ -642,7 +642,7 @@ function RiskPage() {
   }
   void loadInitial()
   return ()=>{active=false}
- },[])
+ },[apiBase])
  const loadAccountSnapshot=async()=>{
   setAccountLoading(true);setAccountError('')
   try{
