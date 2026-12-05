@@ -656,7 +656,7 @@ function App() {
               </div>
               <div className="chart-caption"><strong>{symbolLabel} · {timeframe} · {hasVerifiedCandlePrice ? dataProviderLabel.toUpperCase() + ' CANDLE DATA' : 'FEED UNAVAILABLE'}</strong><span>{hasVerifiedCandlePrice ? 'Last candle close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || dataProviderLabel) + (marketFeed.status === 'connected' ? ' · Live tick verified' : ' · Live tick not currently verified') : 'Waiting for verified market candle data'}</span></div>
               <GoldChart timeframe={timeframe} symbol={selectedSymbol} onFeedUpdate={handleFeedUpdate} />
-              <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <span>Not shown on dashboard yet</span></div><small>Use Live Chart technical indicators for the calculated {dataProviderLabel} RSI value. No simulated RSI is displayed here.</small></div>
+              <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <span>Not shown on dashboard yet</span></div><small>{'Use Live Chart technical indicators for the calculated ' + dataProviderLabel + ' RSI value. No simulated RSI is displayed here.'}</small></div>
             </div>
             <SignalCard timeframe={timeframe} symbol={selectedSymbol} />
             <BotsPanel timeframe={timeframe} symbol={selectedSymbol} />
