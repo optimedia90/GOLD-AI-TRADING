@@ -571,3 +571,28 @@ def test_account_snapshot_endpoint_reports_unavailable_without_fabricating_value
     assert payload["status"] == "not_connected"
     assert "balance" not in payload
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_market_session_endpoint_returns_backend_session_context(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_market_session", lambda: {
+        "status": "open",
+        "session": "London / New York Overlap",
+        "active_sessions": ["London", "New York"],
+        "timezone_basis": "IANA time zones with daylight-saving transitions",
+        "limitations": ["Indicative sessions only."],
+    })
+
+    response = client.get("/api/v1/market-data/session")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["session"] == "London / New York Overlap"
+    assert payload["active_sessions"] == ["London", "New York"]
+
+
+def test_d1_is_a_supported_live_market_data_timeframe():
+    from app.mt5_market_data import TIMEFRAMES
+
+    assert TIMEFRAMES["D1"] == "TIMEFRAME_D1"
