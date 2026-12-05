@@ -404,10 +404,11 @@ def calculate_position_size(
 
 
 def get_tick(symbol: str) -> dict[str, Any]:
-    """Return the latest broker quote using the persistent read-only MT5 session."""
+    """Return the latest MT5 quote only when it is fresh; read-only."""
     mt5 = _load_mt5()
     if mt5 is None:
         return {"status": "unavailable", "message": "MetaTrader5 package is not installed."}
+
     with _mt5_lock:
         try:
             if not _ensure_initialized(mt5):
@@ -417,26 +418,61 @@ def get_tick(symbol: str) -> dict[str, Any]:
                     "status": "symbol_unavailable",
                     "message": f"Symbol {symbol} is not available in Market Watch.",
                 }
+
             tick = mt5.symbol_info_tick(symbol)
             if tick is None:
                 return {"status": "data_unavailable", "message": str(mt5.last_error())}
+
             bid = float(tick.bid or 0.0)
             ask = float(tick.ask or 0.0)
             last = float(getattr(tick, "last", 0.0) or 0.0)
-            # OTC FX/metal feeds commonly leave last=0; use the bid as the chart price.
+            # OTC FX/metal feeds commonly leave last=0; use bid as chart price.
             price = last if last > 0 else bid
-            if price <= 0:
-                return {"status": "data_unavailable", "message": "MT5 returned an empty bid/ask quote."}
+
+            if bid <= 0 or ask <= 0 or price <= 0 or ask < bid:
+                return {
+                    "status": "data_unavailable",
+                    "message": "MT5 returned an invalid bid/ask quote.",
+                }
+
             time_msc = int(getattr(tick, "time_msc", 0) or 0)
-            timestamp = time_msc / 1000 if time_msc > 0 else int(tick.time)
-            return {
-                "status": "ok", "symbol": symbol, "price": price,
-                "bid": bid, "ask": ask, "spread": round(ask - bid, 10) if bid and ask else None,
-                "time": datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat(),
+            timestamp = time_msc / 1000 if time_msc > 0 else int(getattr(tick, "time", 0) or 0)
+            if timestamp <= 0:
+                return {
+                    "status": "data_unavailable",
+                    "message": "MT5 returned a quote without a valid timestamp.",
+                }
+
+            quote_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+            age_seconds = (datetime.now(timezone.utc) - quote_time).total_seconds()
+            quote_data = {
+                "symbol": symbol,
+                "price": price,
+                "bid": bid,
+                "ask": ask,
+                "spread": round(ask - bid, 10),
+                "time": quote_time.isoformat(),
                 "time_msc": time_msc or None,
+                "age_seconds": round(age_seconds, 2),
+                "max_age_seconds": 120,
                 "source": "MetaTrader 5 terminal",
-                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+                "broker_execution": {
+                    "enabled": False,
+                    "orders_enabled": False,
+                    "mode": "read_only",
+                },
             }
+
+            if age_seconds < 0 or age_seconds > 120:
+                return {
+                    "status": "stale",
+                    "message": "MT5 quote is stale or has a future timestamp. Signal generation is blocked.",
+                    **quote_data,
+                }
+
+            return {"status": "ok", **quote_data}
+        except (OverflowError, OSError, TypeError, ValueError) as exc:
+            return {"status": "data_unavailable", "message": f"Invalid MT5 quote data: {exc}"}
         except Exception as exc:
             return {"status": "error", "message": str(exc)}
 
