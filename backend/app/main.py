@@ -1,5 +1,7 @@
 import os
 import csv
+import ipaddress
+import secrets
 from io import StringIO
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -49,8 +51,39 @@ app.add_middleware(
     allow_origins=_cors_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "Authorization"],
 )
+
+def _remote_access_allowed(host: str | None, authorization: str, access_token: str) -> bool:
+    """Allow loopback development by default; require a bearer token remotely."""
+    if host in {"testclient", "localhost", "127.0.0.1", "::1"}:
+        return True
+    try:
+        if host and ipaddress.ip_address(host).is_loopback:
+            return True
+    except ValueError:
+        pass
+    if not access_token:
+        return False
+    expected = "Bearer " + access_token
+    return secrets.compare_digest(authorization, expected)
+
+
+@app.middleware("http")
+async def require_remote_access_token(request, call_next):
+    if request.url.path != "/health" and request.method != "OPTIONS":
+        host = request.client.host if request.client else None
+        token = os.getenv("API_ACCESS_TOKEN", "").strip()
+        authorization = request.headers.get("authorization", "")
+        if not _remote_access_allowed(host, authorization, token):
+            status_code = 503 if not token else 401
+            message = (
+                "Remote API access is disabled. Configure API_ACCESS_TOKEN before binding the API to a non-loopback interface."
+                if not token else "A valid Bearer token is required for remote API access."
+            )
+            return JSONResponse(status_code=status_code, content={"detail": message})
+    return await call_next(request)
+
 
 @app.middleware("http")
 async def add_security_headers(request, call_next):
