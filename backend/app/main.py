@@ -369,6 +369,18 @@ async def latest_signal(
 
     # BTC uses the live Binance public ticker; MT5 symbols retain the 120-second quote gate.
     is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    global_guard = get_risk_guard_state()
+    if global_guard.get("status") != "ok" or global_guard.get("kill_switch_enabled"):
+        reason = ("Emergency kill switch is enabled." if global_guard.get("kill_switch_enabled")
+                  else "Risk guard state unavailable; fail-closed.")
+        return {
+            "status": "ok", "symbol": symbol, "timeframe": normalized_timeframe,
+            "signal": {"status": "no_trade", "direction": "WAIT", "reason": reason,
+                       "entry": None, "stop_loss": None, "take_profits": [],
+                       "confidence": 0, "risk_reward": None,
+                       "risk_guard": {"allowed": False, "status": "blocked", "reason": reason}},
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+        }
     # Gold/MT5 signal approvals require verified account risk and an inactive kill switch.
     if not is_btc:
         account_risk = evaluate_signal_risk(get_account_snapshot())
