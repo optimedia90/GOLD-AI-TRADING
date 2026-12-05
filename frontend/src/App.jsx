@@ -303,7 +303,7 @@ function SignalCard({ timeframe }) {
   const isSetup = feedState === 'connected' && (direction === 'BUY' || direction === 'SELL')
   const marketData = payload?.market_data || {}
   const formatPrice = value => value !== null && value !== undefined && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
-  const formatAge = value => Number.isFinite(Number(value)) ? Number(value) < 60 ? Math.round(Number(value)) + 's' : (Number(value) / 60).toFixed(1) + 'm' : '—'
+  const formatAge = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) < 60 ? Math.round(Number(value)) + 's' : (Number(value) / 60).toFixed(1) + 'm' : '—'
   const takeProfits = signal?.take_profits || []
   const DirectionIcon = direction === 'SELL' ? ArrowDownRight : direction === 'BUY' ? TrendingUp : Clock3
   const feedLabel = {
