@@ -46,6 +46,8 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let ema9Series
     let ema21Series
     let latestBar = null
+    let loadedCandleRows = []
+    let loadedVolumeRows = []
     let lastTickTimeMsc = 0
     let lastIndicatorRefresh = 0
     const controller = new AbortController()
@@ -88,7 +90,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     let historyScrollHandler = null
     const loadOlderHistory = async () => {
       if (!initialized || historyRequestInFlight || cancelled || !hasMoreHistory || !latestBar) return
-      const currentRows = candleSeries.data()
+      const currentRows = loadedCandleRows
       if (!currentRows.length) return
       historyRequestInFlight = true
       try {
@@ -108,11 +110,13 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           return
         }
         const previousRange = chart.timeScale().getVisibleLogicalRange()
-        candleSeries.setData([...olderRows, ...currentRows])
-        const mergedVolumes = [...volumeRows(data.candles || []), ...volumeSeries.data()]
+        loadedCandleRows = [...olderRows, ...currentRows]
+        candleSeries.setData(loadedCandleRows)
+        const mergedVolumes = [...volumeRows(data.candles || []), ...loadedVolumeRows]
           .sort((a, b) => a.time - b.time)
           .filter((row, index, rows) => index === 0 || row.time !== rows[index - 1].time)
-        volumeSeries.setData(mergedVolumes)
+        loadedVolumeRows = mergedVolumes
+        volumeSeries.setData(loadedVolumeRows)
         if (previousRange) {
           chart.timeScale().setVisibleLogicalRange({
             from: previousRange.from + olderRows.length,
@@ -160,11 +164,13 @@ function GoldChart({ timeframe, onFeedUpdate }) {
             upColor: '#19c889', downColor: '#f05e68', borderUpColor: '#19c889',
             borderDownColor: '#f05e68', wickUpColor: '#19c889', wickDownColor: '#f05e68',
           })
-          candleSeries.setData(rows)
+          loadedCandleRows = rows
+          candleSeries.setData(loadedCandleRows)
           volumeSeries = chart.addSeries(HistogramSeries, {
             priceFormat: { type: 'volume' }, priceScaleId: '', color: 'rgba(25,200,137,.45)',
           })
-          volumeSeries.setData(volumeRows(candleData.candles))
+          loadedVolumeRows = volumeRows(candleData.candles)
+          volumeSeries.setData(loadedVolumeRows)
           ema9Series = chart.addSeries(LineSeries, { color: '#26a7ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
           ema21Series = chart.addSeries(LineSeries, { color: '#e6b84f', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
           latestBar = { ...latestRow }
@@ -182,11 +188,18 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         } else {
           // Refresh candle/volume history less often; the tick endpoint updates price between snapshots.
           candleSeries.update(latestRow)
+          if (loadedCandleRows.length && loadedCandleRows[loadedCandleRows.length - 1].time === latestRow.time) loadedCandleRows[loadedCandleRows.length - 1] = latestRow
+          else loadedCandleRows.push(latestRow)
           volumeSeries.update({
             time: latestRow.time,
             value: Number(latestCandle.tick_volume) || 0,
             color: Number(latestCandle.close) >= Number(latestCandle.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
           })
+          const volumeUpdate = volumeRows([latestCandle])[0]
+          if (volumeUpdate) {
+            if (loadedVolumeRows.length && loadedVolumeRows[loadedVolumeRows.length - 1].time === volumeUpdate.time) loadedVolumeRows[loadedVolumeRows.length - 1] = volumeUpdate
+            else loadedVolumeRows.push(volumeUpdate)
+          }
           latestBar = { ...latestRow }
         }
         onFeedUpdate({ status: 'candles_only', price: Number(latestCandle.close), time: latestCandle.time, source: candleData.source || 'MetaTrader 5 terminal' })
@@ -244,6 +257,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           close: price,
         }
         candleSeries.update(latestBar)
+        if (loadedCandleRows.length && loadedCandleRows[loadedCandleRows.length - 1].time === latestBar.time) loadedCandleRows[loadedCandleRows.length - 1] = { ...latestBar }
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
           onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: error.message || 'MT5 tick request failed.' })
