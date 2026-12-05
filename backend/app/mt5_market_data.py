@@ -8,6 +8,7 @@ This module never submits, modifies, or closes orders.
 from __future__ import annotations
 
 import atexit
+import math
 from datetime import datetime, timezone
 from threading import RLock
 from typing import Any
@@ -279,6 +280,128 @@ def get_symbol_specification(symbol: str) -> dict[str, Any]:
             }
         except Exception as exc:
             return {"status": "error", "message": str(exc)}
+
+
+def calculate_position_size(
+    symbol: str,
+    direction: str,
+    entry: float,
+    stop_loss: float,
+    risk_percent: float,
+) -> dict[str, Any]:
+    """Calculate volume with MT5's account-currency P/L calculator; never sends orders."""
+    direction = direction.upper()
+    if direction not in {"BUY", "SELL"}:
+        return {"status": "invalid_direction", "message": "direction must be BUY or SELL."}
+    if not all(math.isfinite(value) and value > 0 for value in (entry, stop_loss, risk_percent)):
+        return {"status": "invalid_input", "message": "Entry, stop loss and risk percent must be positive finite numbers."}
+    if risk_percent > 10:
+        return {"status": "invalid_input", "message": "risk_percent must not exceed 10%."}
+    if direction == "BUY" and stop_loss >= entry:
+        return {"status": "invalid_stop", "message": "For BUY, stop_loss must be below entry."}
+    if direction == "SELL" and stop_loss <= entry:
+        return {"status": "invalid_stop", "message": "For SELL, stop_loss must be above entry."}
+
+    mt5 = _load_mt5()
+    if mt5 is None:
+        return {"status": "unavailable", "message": "MetaTrader5 package is not installed."}
+
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error())}
+            if not mt5.symbol_select(symbol, True):
+                return {"status": "symbol_unavailable", "message": f"Symbol {symbol} is not available in Market Watch."}
+            account = mt5.account_info()
+            info = mt5.symbol_info(symbol)
+            if account is None or info is None:
+                return {"status": "account_or_symbol_unavailable", "message": str(mt5.last_error())}
+
+            equity = float(getattr(account, "equity", 0.0) or 0.0)
+            currency = getattr(account, "currency", None)
+            volume_min = float(getattr(info, "volume_min", 0.0) or 0.0)
+            volume_max = float(getattr(info, "volume_max", 0.0) or 0.0)
+            volume_step = float(getattr(info, "volume_step", 0.0) or 0.0)
+            if equity <= 0 or volume_min <= 0 or volume_max < volume_min or volume_step <= 0:
+                return {
+                    "status": "incomplete_specification",
+                    "message": "MT5 account equity or broker volume limits are unavailable.",
+                    "account_currency": currency,
+                }
+
+            order_type_name = "ORDER_TYPE_BUY" if direction == "BUY" else "ORDER_TYPE_SELL"
+            order_type = getattr(mt5, order_type_name, None)
+            calculator = getattr(mt5, "order_calc_profit", None)
+            if order_type is None or not callable(calculator):
+                return {
+                    "status": "calculation_unavailable",
+                    "message": "This MT5 adapter does not expose broker-native order_calc_profit.",
+                }
+
+            one_lot_pnl = calculator(order_type, symbol, 1.0, float(entry), float(stop_loss))
+            if one_lot_pnl is None:
+                return {"status": "calculation_unavailable", "message": str(mt5.last_error())}
+            loss_per_lot = abs(float(one_lot_pnl))
+            if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
+                return {"status": "invalid_broker_calculation", "message": "Broker returned no positive stop-loss risk for one lot."}
+
+            risk_amount = equity * risk_percent / 100.0
+            raw_lots = risk_amount / loss_per_lot
+            rounded_lots = math.floor((raw_lots + 1e-12) / volume_step) * volume_step
+            decimals = min(8, max(0, len(str(volume_step).split(".")[-1])))
+            rounded_lots = round(rounded_lots, decimals)
+
+            result = {
+                "symbol": symbol,
+                "direction": direction,
+                "entry": float(entry),
+                "stop_loss": float(stop_loss),
+                "risk_percent": float(risk_percent),
+                "account_equity": equity,
+                "account_currency": currency,
+                "risk_budget": round(risk_amount, 2),
+                "loss_per_lot_at_stop": round(loss_per_lot, 8),
+                "raw_volume_lots": round(raw_lots, 8),
+                "volume_min": volume_min,
+                "volume_max": volume_max,
+                "volume_step": volume_step,
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_calculation"},
+                "calculation_source": "MetaTrader 5 order_calc_profit; broker account currency",
+            }
+            if rounded_lots < volume_min:
+                min_lot_pnl = calculator(order_type, symbol, volume_min, float(entry), float(stop_loss))
+                result.update({
+                    "status": "below_minimum",
+                    "message": "Risk budget is smaller than the broker minimum volume can support.",
+                    "recommended_volume_lots": None,
+                    "minimum_volume_risk": round(abs(float(min_lot_pnl)), 2) if min_lot_pnl is not None else None,
+                    "estimated_risk_amount": None,
+                })
+                return result
+            if rounded_lots > volume_max:
+                result.update({
+                    "status": "above_maximum",
+                    "message": "Calculated volume exceeds broker maximum; no volume is recommended.",
+                    "recommended_volume_lots": None,
+                    "estimated_risk_amount": None,
+                })
+                return result
+
+            actual_pnl = calculator(order_type, symbol, rounded_lots, float(entry), float(stop_loss))
+            if actual_pnl is None:
+                return {"status": "calculation_unavailable", "message": str(mt5.last_error())}
+            estimated_risk = abs(float(actual_pnl))
+            result.update({
+                "status": "ok",
+                "recommended_volume_lots": rounded_lots,
+                "estimated_risk_amount": round(estimated_risk, 2),
+                "estimated_risk_percent": round(estimated_risk / equity * 100.0, 4),
+            })
+            return result
+        except Exception as exc:
+            return {"status": "error", "message": str(exc)}
+
+
 
 def get_tick(symbol: str) -> dict[str, Any]:
     """Return the latest broker quote using the persistent read-only MT5 session."""
