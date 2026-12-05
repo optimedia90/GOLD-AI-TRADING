@@ -143,3 +143,82 @@ def test_account_snapshot_includes_utc_daily_realized_and_floating_pnl(monkeypat
     assert result["daily_pnl_timezone"] == "UTC"
     assert result["broker_execution"]["orders_enabled"] is False
     mt5_market_data._shutdown_mt5()
+
+
+def test_mt5_reinitializes_after_terminal_disconnect(monkeypatch):
+    state = {"connected": True, "initialize": 0, "shutdown": 0}
+    def initialize():
+        state["initialize"] += 1
+        if state["initialize"] >= 2:
+            state["connected"] = True
+        return True
+    fake = SimpleNamespace(
+        initialize=initialize,
+        terminal_info=lambda: SimpleNamespace(connected=state["connected"]),
+        shutdown=lambda: state.__setitem__("shutdown", state["shutdown"] + 1),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    assert mt5_market_data._ensure_initialized(fake) is True
+    state["connected"] = False
+    assert mt5_market_data._ensure_initialized(fake) is True
+    assert state["initialize"] == 2
+    assert state["shutdown"] == 1
+    mt5_market_data._shutdown_mt5()
+
+
+def test_connection_status_never_reports_connected_when_terminal_flag_is_false(monkeypatch):
+    fake = SimpleNamespace(
+        initialize=lambda: True,
+        terminal_info=lambda: SimpleNamespace(connected=False),
+        account_info=lambda: SimpleNamespace(server="Demo"),
+        last_error=lambda: (10004, "No connection"),
+        shutdown=lambda: None,
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.connection_status()
+
+    assert result["status"] == "not_connected"
+    assert result["connected"] is False
+    mt5_market_data._shutdown_mt5()
+
+
+def test_broker_native_position_size_uses_account_currency_and_rounds_down(monkeypatch):
+    account = SimpleNamespace(equity=1000.0, currency="USDT")
+    info = SimpleNamespace(volume_min=0.01, volume_max=10.0, volume_step=0.01)
+    fake = SimpleNamespace(
+        ORDER_TYPE_BUY=0,
+        initialize=lambda: True,
+        symbol_select=lambda symbol, enabled: True,
+        account_info=lambda: account,
+        symbol_info=lambda symbol: info,
+        order_calc_profit=lambda order_type, symbol, volume, entry, stop: -10.0 * volume,
+        last_error=lambda: (0, "ok"),
+        shutdown=lambda: None,
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.calculate_position_size("XAUUSD", "BUY", 4000.0, 3990.0, 1.0)
+
+    assert result["status"] == "ok"
+    assert result["account_currency"] == "USDT"
+    assert result["risk_budget"] == 10.0
+    assert result["recommended_volume_lots"] == 1.0
+    assert result["estimated_risk_amount"] == 10.0
+    assert result["broker_execution"]["orders_enabled"] is False
+    mt5_market_data._shutdown_mt5()
+
+
+def test_broker_native_position_size_rejects_wrong_side_stop_without_mt5(monkeypatch):
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: None)
+
+    result = mt5_market_data.calculate_position_size("XAUUSD", "BUY", 4000.0, 4001.0, 1.0)
+
+    assert result["status"] == "invalid_stop"

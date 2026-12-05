@@ -9,13 +9,6 @@ const AISignalsPage = lazy(() => import('./AISignalsPage'))
 const AdditionalPages = lazy(() => import('./AdditionalPages'))
 import './App.css'
 
-const botRows = [
-  ['Trend Analysis Bot', 88], ['Price Action Bot', 84], ['SMC Analysis Bot', 81],
-  ['Liquidity Bot', 83], ['Support & Resistance Bot', 85], ['Indicator Bot', 86],
-  ['Multi-Timeframe Bot', 87], ['News Intelligence Bot', 80], ['Volatility Bot', 82],
-  ['Entry & Exit Bot', 90], ['Risk Management Bot', 94], ['Signal Validation Bot', 92],
-]
-
 const navItems = [
   { label: 'Dashboard', icon: Home },
   { label: 'AI Signals', icon: Crosshair },
@@ -323,64 +316,35 @@ function SignalCard({ timeframe }) {
 }
 
 function BotsPanel() {
+  const agentNames = [
+    'Trend Analysis', 'Price Action', 'SMC Analysis', 'Liquidity',
+    'Support & Resistance', 'Indicator', 'Multi-Timeframe', 'News Intelligence',
+    'Volatility', 'Entry & Exit Planning', 'Risk Management', 'Signal Validation',
+  ]
   return (
     <section className="panel bots-panel">
       <div className="panel-heading">
-        <div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> AI Bots Control Room</div>
-        <span className="muted">12 Bots</span>
+        <div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> AI Agents</div>
+        <span className="muted">12 planned</span>
       </div>
       <div className="bot-list">
-        {botRows.map(([name, score], index) => (
+        {agentNames.map((name, index) => (
           <div className="bot-row" key={name}>
             <span className="bot-number">{index + 1}</span>
             <span className="bot-name">{name}</span>
-            <span className="bot-state"><i /> Configured</span>
-            <span className="bot-score"><i><b style={{ width: score + '%' }} /></i>{score}%</span>
+            <span className="bot-state"><i /> Not connected</span>
           </div>
         ))}
       </div>
       <div className="master-controller">
         <div className="master-icon"><Bot size={25} /></div>
-        <div><strong>Master AI Controller</strong><small>Orchestrates analysis and validates decisions</small></div>
-        <span className="running"><i /> UI DEMO</span>
+        <div><strong>Master AI Controller</strong><small>Agent orchestration service is not configured</small></div>
+        <span className="running"><i /> OFFLINE</span>
       </div>
     </section>
   )
 }
 
-
-function isForexSessionActive(date, timeZone, startHour, endHour) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(date)
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
-  if (values.weekday === 'Sat' || values.weekday === 'Sun') return false
-  const minutes = Number(values.hour) * 60 + Number(values.minute)
-  return minutes >= startHour * 60 && minutes < endHour * 60
-}
-
-function getCurrentMarketSession(date = new Date()) {
-  const tokyo = isForexSessionActive(date, 'Asia/Tokyo', 9, 18)
-  const sydney = isForexSessionActive(date, 'Australia/Sydney', 8, 17)
-  const london = isForexSessionActive(date, 'Europe/London', 8, 17)
-  const newYork = isForexSessionActive(date, 'America/New_York', 8, 17)
-  const asia = tokyo || sydney
-
-  if (london && newYork) return 'London / New York Overlap'
-  if (asia && london) return 'Asia / London Overlap'
-  if (asia && newYork) return 'Asia / New York Overlap'
-  if (london) return 'London'
-  if (newYork) return 'New York'
-  if (asia) return 'Asia'
-
-  const nyParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(date)
-  const ny = Object.fromEntries(nyParts.map(part => [part.type, part.value]))
-  if (ny.weekday === 'Sat' || (ny.weekday === 'Fri' && Number(ny.hour) >= 17)
-      || (ny.weekday === 'Sun' && Number(ny.hour) < 17)) return 'Market Closed'
-  return 'Rollover / Session Transition'
-}
 
 const APP_SETTINGS_STORAGE_KEY = 'gold-ai-trading-settings-v1'
 
@@ -402,10 +366,26 @@ function App() {
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
-  const [marketSession, setMarketSession] = useState(() => getCurrentMarketSession())
+  const [marketSession, setMarketSession] = useState('Loading…')
   useEffect(() => {
-    const timer = setInterval(() => setMarketSession(getCurrentMarketSession()), 30000)
-    return () => clearInterval(timer)
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const controller = new AbortController()
+    let cancelled = false
+    const refreshSession = async () => {
+      try {
+        const response = await fetch(apiBase + '/api/v1/market-data/session', {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Market session request failed.')
+        if (!cancelled) setMarketSession(data.session || 'Not available')
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') setMarketSession('Unavailable')
+      }
+    }
+    refreshSession()
+    const timer = setInterval(refreshSession, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
   useEffect(() => {
@@ -437,7 +417,7 @@ function App() {
   const formattedGoldPrice = Number.isFinite(Number(marketFeed.price))
     ? '$' + Number(marketFeed.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : '—'
-  const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, trend: null, rsi: null, message: null, timestamp: null })
+  const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, trend: null, rsi: null, atr: null, message: null, timestamp: null })
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
@@ -464,11 +444,12 @@ function App() {
           status: data.status === 'ok' && latest ? 'connected' : 'unavailable',
           sentiment, trend: validEma ? (ema9 > ema21 ? 'BULLISH' : ema9 < ema21 ? 'BEARISH' : 'NEUTRAL') : null,
           rsi: Number.isFinite(rsi) ? rsi : null,
+          atr: Number.isFinite(Number(latest?.atr_14)) ? Number(latest.atr_14) : null,
           message: data.message || null, timestamp: candleTime,
         })
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') setDashboardAnalysis({
-          status: 'offline', sentiment: null, trend: null, rsi: null, message: error.message, timestamp: null,
+          status: 'offline', sentiment: null, trend: null, rsi: null, atr: null, message: error.message, timestamp: null,
         })
       }
     }
@@ -534,7 +515,7 @@ function App() {
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend ({timeframe})</small><strong className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || (dashboardAnalysis.status === 'loading' ? 'CALCULATING' : 'NOT AVAILABLE')}</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>Rule-Based Sentiment</small><strong>{dashboardAnalysis.sentiment || (dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not calculated')} <span className={dashboardAnalysis.sentiment === 'Bullish' ? 'green' : dashboardAnalysis.sentiment === 'Bearish' ? 'red' : 'wait'}>{dashboardAnalysis.rsi !== null ? 'RSI ' + dashboardAnalysis.rsi.toFixed(1) : ''}</span></strong></div></div>
-            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Current Forex Session</small><strong>{marketSession}</strong></div></div>
+            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Indicative Forex Session</small><strong>{marketSession}</strong><span>Global FX windows · broker hours may differ</span></div></div>
             <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' || dashboardAnalysis.status === 'connected' ? 'METATRADER 5' : marketFeed.status === 'stale' ? 'MT5 FEED STALE' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || (dashboardAnalysis.status === 'connected' ? 'MetaTrader 5 terminal' : dashboardAnalysis.message || 'Waiting for market feed')}</span></div>
           </section>
 
@@ -555,28 +536,27 @@ function App() {
 
           <section className="lower-grid">
             <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Brain size={17} className="gold-text" /> Market Analysis (AI)</div><span className="muted">Preview</span></div>
-              <div className="data-row"><span>Market Structure</span><b className="green">Bullish (HH, HL)</b></div>
-              <div className="data-row"><span>Key Support</span><b>2,640.00</b></div>
-              <div className="data-row"><span>Key Resistance</span><b>2,655.50</b></div>
-              <div className="data-row"><span>Volatility (ATR)</span><b>8.42 <small>(Medium)</small></b></div>
-              <div className="data-row"><span>Overall Bias</span><b className="green"><TrendingUp size={14} /> BULLISH</b></div>
+              <div className="panel-heading"><div className="heading-label"><Brain size={17} className="gold-text" /> Technical Snapshot</div><span className="muted">MT5-derived</span></div>
+              <div className="data-row"><span>EMA trend</span><b className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || 'Not available'}</b></div>
+              <div className="data-row"><span>RSI (14)</span><b>{dashboardAnalysis.rsi !== null ? dashboardAnalysis.rsi.toFixed(2) : 'Not available'}</b></div>
+              <div className="data-row"><span>ATR (14)</span><b>{dashboardAnalysis.atr !== null ? dashboardAnalysis.atr.toFixed(2) : 'Not available'}</b></div>
+              <div className="data-row"><span>Market structure</span><b>Not calculated</b></div>
+              <div className="data-row"><span>Support / Resistance</span><b>Not calculated</b></div>
             </div>
             <div className="panel lower-panel">
               <div className="panel-heading"><div className="heading-label"><Layers3 size={17} className="gold-text" /> Multi-Timeframe Outlook</div></div>
-              {['H4','H1','M15','M5','M1'].map((tf, i) => <div className="tf-row" key={tf}><b>{tf}</b><span className={i === 4 ? 'wait' : 'green'}>{i === 4 ? 'Ⅱ WAIT' : '↗ BULLISH'}</span></div>)}
+              {['H4','H1','M15','M5','M1'].map(tf => <div className="tf-row" key={tf}><b>{tf}</b><span className="wait">Not loaded</span></div>)}
             </div>
             <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">Sample</span></div>
-              <div className="data-row"><span>Total Signals</span><b>8</b></div>
-              <div className="data-row"><span>Win Trades</span><b className="green">6</b></div>
-              <div className="data-row"><span>Loss Trades</span><b className="red">2</b></div>
-              <div className="data-row"><span>Win Rate</span><b>75.0%</b></div>
-              <div className="data-row"><span>Net P/L</span><b className="green">+$182.40</b></div>
+              <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">SQLite history</span></div>
+              <div className="empty-state">Performance metrics are not loaded yet. Open Performance to view persisted signal outcomes. No sample P/L is displayed.</div>
             </div>
             <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Target size={17} className="gold-text" /> AI Sentiment & Factors</div></div>
-              {[['Technical Analysis',85],['Market Structure',86],['Liquidity',82],['News Impact',78],['Overall Sentiment',82]].map(([name, value]) => <div className="factor-row" key={name}><span>{name}</span><i><b style={{ width: value + '%' }} /></i><strong>{value}%</strong></div>)}
+              <div className="panel-heading"><div className="heading-label"><Target size={17} className="gold-text" /> Rule-Based Sentiment</div></div>
+              <div className="data-row"><span>EMA 9 / EMA 21 + RSI 14</span><b>{dashboardAnalysis.sentiment || 'Not calculated'}</b></div>
+              <div className="data-row"><span>News sentiment</span><b>Not connected</b></div>
+              <div className="data-row"><span>Liquidity score</span><b>Not calculated</b></div>
+              <div className="data-row"><span>Predictive AI probability</span><b>Not available</b></div>
             </div>
           </section>
           </>
@@ -585,10 +565,8 @@ function App() {
         </main>
       </div>
       <footer className="news-ticker">
-        <div className="ticker-label"><Activity size={16} /> Demo Market Watch</div>
-        <span className="impact high">HIGH</span><span>USD · FOMC member speech <b>Sample event</b></span>
-        <span className="impact medium">MEDIUM</span><span>USD · Existing home sales <b>Demo event</b></span>
-        <span className="impact low">LOW</span><span>USD · Bond auction <b>Demo event</b></span>
+        <div className="ticker-label"><Activity size={16} /> Economic Calendar</div>
+        <span className="muted">Live calendar provider not connected — event times and impact are unavailable.</span>
         <button onClick={() => setActiveNav("News & Calendar")}><CalendarDays size={15} /> Economic Calendar</button>
       </footer>
     </div>

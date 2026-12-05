@@ -69,13 +69,22 @@ python -c "import sqlite3; src=sqlite3.connect('data/signals.db'); dst=sqlite3.c
 
 Store backups outside the repository for production use. Test restoration on a separate copy before relying on a backup.
 
+For a verified timestamped backup with retention (default 30 files), run:
+
+```powershell
+cd backend
+python scripts/backup_database.py --keep 30
+```
+
+By default, backups are written to `%USERPROFILE%\\.gold-ai-trading\\backups` on Windows. Override the location with `SIGNAL_DB_BACKUP_DIR`. To automate it, create a Windows Task Scheduler task that runs your backend virtual environment's `python.exe` with argument `scripts\\backup_database.py --keep 30` and working directory set to `backend`.
+
 ## Verification
 
 Run backend tests:
 
 ```powershell
 cd backend
-python -m pip install pytest
+python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
@@ -87,9 +96,21 @@ npm ci
 npm run build
 ```
 
+## Optional local AI inference (Ollama)
+
+The assistant remains deterministic and rule-based unless a local Ollama model is explicitly configured. To enable the optional local model, start Ollama and set these backend environment variables:
+
+```powershell
+$env:LLM_PROVIDER = "ollama"
+$env:OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+$env:OLLAMA_MODEL = "<exact model name from ollama list>"
+```
+
+The adapter accepts loopback HTTP only, checks that the configured model is installed, and falls back to the deterministic assistant if Ollama is unavailable. Model output is explanatory only; it does not change the signal engine, represent calibrated probabilities or place orders. Do not expose Ollama directly to the public internet.
+
 ## Optional economic calendar feed
 
-The strategy context can read an operator-supplied local JSON calendar file. This is an adapter, not an automatic provider subscription. Set `ECONOMIC_CALENDAR_JSON` in the backend environment to a trusted, regularly refreshed file:
+The strategy context can read an operator-supplied local JSON calendar file. This is an adapter, not an automatic provider subscription. Set `ECONOMIC_CALENDAR_JSON` in the backend environment to a trusted, regularly refreshed file. The default maximum file age is 24 hours; override it with `ECONOMIC_CALENDAR_MAX_AGE_HOURS`. The calendar endpoint flags older files as stale:
 
 ```json
 {
@@ -108,17 +129,24 @@ For XAUUSD the adapter currently evaluates USD events within 30 minutes of the c
 
 ## Important endpoint groups
 
-- `/api/v1/market-data/*`: read-only MT5 candles, tick, indicators, symbol and account information.
+- `/api/v1/market-data/*`: read-only MT5 candles (M1/M5/M15/H1/H4/D1), tick, indicators, symbol and account information. The `/api/v1/market-data/session` endpoint reports indicative DST-aware global FX sessions; it does not represent broker-specific XAUUSD hours, holidays or maintenance breaks.
+- `/api/v1/news/calendar`: lists events from the operator-supplied local calendar file, reports file freshness and never invents sample events.
 - `/api/v1/signals/*`: deterministic signal assessments, history and journal.
 - `/api/v1/intelligence/insights`: explainable rule checks and descriptive historical diagnostics.
-- `/api/v1/assistant/ask`: deterministic market-context explanations; not an external LLM.
+- `/api/v1/assistant/ask`: deterministic market-context explanations, optionally assisted by a configured local Ollama model.
+- `/api/v1/agents/analysis`: runs 12 deterministic specialist analysis modules against completed MT5 candles without recording a signal. These are one-request analysis modules, not independent autonomous worker processes.
 - `/api/v1/backtesting/*`: historical simulations, validation, walk-forward and cost diagnostics.
-- `/api/v1/risk/*`: advisory risk monitoring and position-size support.
+- `/api/v1/risk/monitor`: advisory monitoring from recorded signal outcomes.
+- `/api/v1/risk/position-size`: broker-native volume estimate using MT5 `order_calc_profit` and the connected account currency. This is a calculation only; no order is submitted.
+
+## Remote API access guard
+
+The API allows loopback development clients by default. Requests from non-loopback client addresses are rejected unless `API_ACCESS_TOKEN` is configured and sent as an HTTP Bearer token. Keep this token private and inject it through the backend environment; never commit it or put it in a public frontend bundle. This is a basic remote-access guard, not a replacement for full user authentication, roles, TLS or a hardened reverse proxy.
 
 ## Production deployment checklist
 
 Before exposing the API beyond localhost:
-1. Add authentication and authorization for every non-public endpoint.
+1. Add full user authentication and authorization / roles for every non-public endpoint.
 2. Terminate TLS at a trusted reverse proxy; restrict CORS to exact production frontend origins.
 3. Add rate limiting, request-size limits, structured logs, alerting and secret management.
 4. Configure durable storage, automated encrypted backups and tested restore procedures.

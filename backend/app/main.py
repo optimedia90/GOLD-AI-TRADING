@@ -1,5 +1,7 @@
 import os
 import csv
+import ipaddress
+import secrets
 from io import StringIO
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -9,13 +11,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
+from app.market_sessions import get_market_session
+from app.news_calendar import list_calendar_events
+from app.llm_provider import get_llm_status, generate_llm_answer
+from app.agents import build_agent_report
 from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -47,8 +53,39 @@ app.add_middleware(
     allow_origins=_cors_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "Authorization"],
 )
+
+def _remote_access_allowed(host: str | None, authorization: str, access_token: str) -> bool:
+    """Allow loopback development by default; require a bearer token remotely."""
+    if host in {"testclient", "localhost", "127.0.0.1", "::1"}:
+        return True
+    try:
+        if host and ipaddress.ip_address(host).is_loopback:
+            return True
+    except ValueError:
+        pass
+    if not access_token:
+        return False
+    expected = "Bearer " + access_token
+    return secrets.compare_digest(authorization, expected)
+
+
+@app.middleware("http")
+async def require_remote_access_token(request, call_next):
+    if request.url.path != "/health" and request.method != "OPTIONS":
+        host = request.client.host if request.client else None
+        token = os.getenv("API_ACCESS_TOKEN", "").strip()
+        authorization = request.headers.get("authorization", "")
+        if not _remote_access_allowed(host, authorization, token):
+            status_code = 503 if not token else 401
+            message = (
+                "Remote API access is disabled. Configure API_ACCESS_TOKEN before binding the API to a non-loopback interface."
+                if not token else "A valid Bearer token is required for remote API access."
+            )
+            return JSONResponse(status_code=status_code, content={"detail": message})
+    return await call_next(request)
+
 
 @app.middleware("http")
 async def add_security_headers(request, call_next):
@@ -72,18 +109,41 @@ async def health() -> dict[str, str]:
 @app.get("/api/v1/system/status", tags=["system"])
 async def system_status() -> dict[str, Any]:
     """Report actual integration state without pretending unavailable services are online."""
+    calendar = list_calendar_events(days_ahead=1)
+    calendar_state = calendar.get("status")
+    news_state = "connected" if calendar_state == "ok" else (
+        "stale" if calendar_state == "stale" else "not_connected"
+    )
     return {
         "api": {"status": "online", "version": "0.1.0"},
         "market_data": connection_status(),
         "database": {"status": "connected", "engine": "SQLite", "purpose": "signal_history"},
-        "ai_inference": {"status": "not_connected", "provider": None},
-        "news": {"status": "not_connected", "provider": None},
+        "ai_inference": get_llm_status(),
+        "news": {
+            "status": news_state,
+            "provider": calendar.get("provider"),
+            "message": calendar.get("message"),
+        },
         "broker_execution": {
             "status": "disabled",
             "mode": "signal_only",
             "orders_enabled": False,
         },
     }
+
+
+@app.get("/api/v1/market-data/session", tags=["market-data"])
+async def market_data_session() -> dict[str, Any]:
+    """Return indicative DST-aware FX sessions; not broker-specific gold hours."""
+    return get_market_session()
+
+
+@app.get("/api/v1/news/calendar", tags=["news"])
+async def news_calendar(
+    days: int = Query(default=7, ge=1, le=30),
+) -> dict[str, Any]:
+    """Return validated events from the operator-supplied local calendar file."""
+    return list_calendar_events(days_ahead=days)
 
 
 @app.get("/api/v1/market-data/candles", tags=["market-data"])
@@ -187,6 +247,53 @@ async def market_data_multi_timeframe(
 async def strategy_profiles() -> dict[str, Any]:
     """List transparent strategy presets and their thresholds; no execution."""
     return list_strategy_profiles()
+
+
+@app.get("/api/v1/agents/analysis", tags=["agents"])
+async def specialist_agent_analysis(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+) -> dict[str, Any]:
+    """Run the deterministic specialist pipeline without recording a signal or placing orders."""
+    normalized = timeframe.upper()
+    if normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe: {normalized}")
+
+    primary = get_candles(symbol, normalized, count=200)
+    if primary.get("status") != "ok":
+        return {
+            "status": "unavailable", "symbol": symbol, "timeframe": normalized,
+            "message": primary.get("message", "MT5 market data is unavailable."),
+            "agents": [],
+            "master_controller": {"status": "unavailable", "autonomous_workers": False, "broker_execution": False},
+        }
+
+    candles = primary.get("candles", [])
+    signal = generate_signal(candles)
+    signal["symbol"] = symbol
+    signal["timeframe"] = normalized
+    context = analyze_strategy_context(candles[:-1], signal.get("candle_time"))
+
+    timeframes = ("M5", "M15", "H1", "H4")
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    for tf in timeframes:
+        response = primary if tf == normalized else get_candles(symbol, tf, count=200)
+        candles_by_timeframe[tf] = response.get("candles", []) if response.get("status") == "ok" else []
+    if normalized not in candles_by_timeframe:
+        candles_by_timeframe[normalized] = candles
+
+    multi_timeframe = analyze_multi_timeframe(
+        candles_by_timeframe,
+        timeframes=tuple(dict.fromkeys((*timeframes, normalized))),
+    )
+    confluence = build_confluence_analysis(
+        multi_timeframe,
+        signal.get("market_structure") or {},
+        signal.get("support_resistance_liquidity") or {},
+        signal.get("order_blocks_fvg") or {},
+        signal.get("premium_discount") or {},
+    )
+    return build_agent_report(signal, context, multi_timeframe, confluence)
 
 
 @app.get("/api/v1/signals/latest", tags=["signals"])
@@ -314,6 +421,18 @@ async def signals_shadow_history(
 
 
 
+@app.get("/api/v1/risk/position-size", tags=["risk"])
+async def risk_position_size(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    direction: str = Query(default="BUY", pattern=r"^(BUY|SELL)$"),
+    entry: float = Query(gt=0),
+    stop_loss: float = Query(gt=0),
+    risk_percent: float = Query(default=1.0, gt=0, le=10),
+) -> dict[str, Any]:
+    """Calculate volume with MT5 broker P/L conversion; this endpoint never sends orders."""
+    return calculate_position_size(symbol, direction, entry, stop_loss, risk_percent)
+
+
 @app.get("/api/v1/risk/monitor", tags=["risk"])
 async def risk_monitor(
     risk_per_trade_percent: float = Query(default=1.0, gt=0, le=10),
@@ -352,6 +471,18 @@ async def assistant_ask(payload: dict[str, Any]) -> dict[str, Any]:
                 "broker_execution": {"enabled": False, "orders_enabled": False}}
     stats = history_stats(symbol=symbol, timeframe=timeframe.upper())
     result = answer_market_question(question.strip(), live["signal"], stats)
+    llm_result = await generate_llm_answer(
+        question.strip(),
+        {
+            "symbol": symbol,
+            "timeframe": timeframe.upper(),
+            "signal": live["signal"],
+            "history_stats": stats,
+            "deterministic_explanation": result.get("response"),
+        },
+    )
+    if llm_result:
+        result = llm_result
     return {"status": "ok", "question": question.strip(), "symbol": symbol,
             "timeframe": timeframe.upper(), **result}
 

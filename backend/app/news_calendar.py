@@ -7,7 +7,7 @@ No network calls or assumed calendar data are used.
 from __future__ import annotations
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,20 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
         if stamp.tzinfo is None:
             raise ValueError("as_of timestamp must include timezone")
         stamp = stamp.astimezone(timezone.utc)
-        payload = json.loads(Path(path_value).expanduser().read_text(encoding="utf-8"))
+        calendar_path = Path(path_value).expanduser()
+        file_stat = calendar_path.stat()
+        max_age_hours = float(os.getenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "24"))
+        if max_age_hours <= 0:
+            raise ValueError("ECONOMIC_CALENDAR_MAX_AGE_HOURS must be positive")
+        file_age_seconds = max(0.0, datetime.now(timezone.utc).timestamp() - file_stat.st_mtime)
+        if file_age_seconds > max_age_hours * 3600:
+            return {
+                "status": "stale", "risk": "unknown",
+                "reason": "Economic calendar file is stale; event risk cannot be cleared.",
+                "file_age_seconds": round(file_age_seconds, 1),
+                "max_age_hours": max_age_hours,
+            }
+        payload = json.loads(calendar_path.read_text(encoding="utf-8"))
         events = payload.get("events", []) if isinstance(payload, dict) else None
         if not isinstance(events, list):
             raise ValueError("calendar JSON must contain an events array")
@@ -59,4 +72,85 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
         "status": "ok", "risk": highest, "window_minutes": window_minutes,
         "events": relevant[:20], "source": "configured local JSON calendar file",
         "note": "Only USD events are included for XAUUSD; feed completeness and timestamps must be verified by the operator.",
+    }
+
+
+def list_calendar_events(days_ahead: int = 7, now: datetime | None = None) -> dict[str, Any]:
+    """List operator-supplied calendar events without inventing or fetching data."""
+    if not isinstance(days_ahead, int) or days_ahead < 1 or days_ahead > 30:
+        return {"status": "invalid_request", "message": "days_ahead must be between 1 and 30.", "events": []}
+    path_value = os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()
+    if not path_value:
+        return {
+            "status": "not_configured", "provider": None, "events": [],
+            "message": "ECONOMIC_CALENDAR_JSON is not configured; no verified calendar is available.",
+        }
+
+    try:
+        path = Path(path_value).expanduser()
+        stat = path.stat()
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        events = payload.get("events", []) if isinstance(payload, dict) else None
+        if not isinstance(events, list):
+            raise ValueError("calendar JSON must contain an events array")
+        max_age_hours = float(os.getenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "24"))
+        if max_age_hours <= 0:
+            raise ValueError("ECONOMIC_CALENDAR_MAX_AGE_HOURS must be positive")
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return {
+            "status": "error", "provider": "local JSON file", "events": [],
+            "message": f"Calendar feed unavailable or invalid: {exc}",
+        }
+
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        return {"status": "invalid_request", "provider": "local JSON file", "events": [],
+                "message": "now must be timezone-aware."}
+    current = current.astimezone(timezone.utc)
+    start = current.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = current + timedelta(days=days_ahead)
+    valid: list[dict[str, Any]] = []
+    invalid_count = 0
+    for event in events:
+        if not isinstance(event, dict):
+            invalid_count += 1
+            continue
+        try:
+            event_time = datetime.fromisoformat(str(event.get("time", "")).replace("Z", "+00:00"))
+            if event_time.tzinfo is None:
+                raise ValueError("timezone required")
+            event_time = event_time.astimezone(timezone.utc)
+            currency = str(event.get("currency", "")).upper()
+            impact = str(event.get("impact", "")).lower()
+            title = str(event.get("title", "")).strip()
+            if len(currency) != 3 or impact not in {"high", "medium", "low"} or not title:
+                raise ValueError("currency, impact or title is invalid")
+        except (TypeError, ValueError):
+            invalid_count += 1
+            continue
+        if start <= event_time <= end:
+            valid.append({
+                "time": event_time.isoformat(), "currency": currency, "impact": impact,
+                "title": title[:160], "actual": event.get("actual"),
+                "forecast": event.get("forecast"), "previous": event.get("previous"),
+            })
+
+    valid.sort(key=lambda item: item["time"])
+    age_seconds = max(0.0, current.timestamp() - stat.st_mtime)
+    stale = age_seconds > max_age_hours * 3600
+    return {
+        "status": "stale" if stale else "ok",
+        "provider": "operator-supplied local JSON file",
+        "file_modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+        "file_age_seconds": round(age_seconds, 1),
+        "max_age_hours": max_age_hours,
+        "days_ahead": days_ahead,
+        "count": len(valid),
+        "invalid_event_count": invalid_count,
+        "events": valid,
+        "message": "Calendar file is stale; verify its update before using event-risk information." if stale else "Calendar file loaded; operator must verify source accuracy and completeness.",
+        "limitations": [
+            "This is not an automatic provider subscription.",
+            "Only events in the configured file are shown; missing events must not be interpreted as event-free.",
+        ],
     }

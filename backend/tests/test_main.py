@@ -26,7 +26,7 @@ def test_system_status_does_not_claim_unconnected_services_are_online():
     assert payload["market_data"]["status"] in {"not_connected", "not_installed", "connected", "terminal_ready"}
     assert payload["database"]["status"] == "connected"
     assert payload["database"]["engine"] == "SQLite"
-    assert payload["ai_inference"]["status"] == "not_connected"
+    assert payload["ai_inference"]["status"] in {"not_connected", "not_configured"}
     assert payload["news"]["status"] == "not_connected"
     assert payload["broker_execution"]["status"] == "disabled"
     assert payload["broker_execution"]["orders_enabled"] is False
@@ -571,3 +571,95 @@ def test_account_snapshot_endpoint_reports_unavailable_without_fabricating_value
     assert payload["status"] == "not_connected"
     assert "balance" not in payload
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_market_session_endpoint_returns_backend_session_context(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_market_session", lambda: {
+        "status": "open",
+        "session": "London / New York Overlap",
+        "active_sessions": ["London", "New York"],
+        "timezone_basis": "IANA time zones with daylight-saving transitions",
+        "limitations": ["Indicative sessions only."],
+    })
+
+    response = client.get("/api/v1/market-data/session")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["session"] == "London / New York Overlap"
+    assert payload["active_sessions"] == ["London", "New York"]
+
+
+def test_d1_is_a_supported_live_market_data_timeframe():
+    from app.mt5_market_data import TIMEFRAMES
+
+    assert TIMEFRAMES["D1"] == "TIMEFRAME_D1"
+
+
+def test_broker_native_position_size_endpoint_is_read_only(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "calculate_position_size", lambda symbol, direction, entry, stop_loss, risk_percent: {
+        "status": "ok",
+        "symbol": symbol,
+        "direction": direction,
+        "recommended_volume_lots": 0.02,
+        "account_currency": "USDT",
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    })
+
+    response = client.get(
+        "/api/v1/risk/position-size?symbol=XAUUSD&direction=BUY&entry=4000&stop_loss=3990&risk_percent=1"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["recommended_volume_lots"] == 0.02
+    assert payload["account_currency"] == "USDT"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_news_calendar_endpoint_returns_provider_state(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "list_calendar_events", lambda days_ahead: {
+        "status": "not_configured",
+        "provider": None,
+        "events": [],
+        "days_ahead": days_ahead,
+    })
+
+    response = client.get("/api/v1/news/calendar?days=14")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "not_configured"
+    assert response.json()["days_ahead"] == 14
+
+
+def test_remote_access_requires_bearer_token_but_loopback_remains_local():
+    from app.main import _remote_access_allowed
+
+    assert _remote_access_allowed("127.0.0.1", "", "") is True
+    assert _remote_access_allowed("::1", "", "") is True
+    assert _remote_access_allowed("testclient", "", "") is True
+    assert _remote_access_allowed("203.0.113.10", "", "") is False
+    assert _remote_access_allowed("203.0.113.10", "Bearer wrong", "secret") is False
+    assert _remote_access_allowed("203.0.113.10", "Bearer secret", "secret") is True
+
+
+def test_specialist_analysis_endpoint_reports_unavailable_without_mt5(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "not_connected", "message": "MT5 terminal is not connected."
+    })
+
+    response = client.get("/api/v1/agents/analysis?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "unavailable"
+    assert payload["agents"] == []
+    assert payload["master_controller"]["broker_execution"] is False

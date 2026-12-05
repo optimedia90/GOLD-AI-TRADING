@@ -1,5 +1,8 @@
 import json
-from app.news_calendar import assess_news_risk
+import os
+from datetime import datetime, timezone
+
+from app.news_calendar import assess_news_risk, list_calendar_events
 
 
 def test_calendar_unconfigured_is_explicitly_unavailable(monkeypatch):
@@ -35,4 +38,68 @@ def test_calendar_invalid_feed_returns_error_not_clearance(tmp_path, monkeypatch
     monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
     result = assess_news_risk("2026-12-02T12:00:00+00:00")
     assert result["status"] == "error"
+    assert result["risk"] == "unknown"
+
+
+def test_calendar_listing_returns_only_valid_events_and_reports_freshness(tmp_path, monkeypatch):
+    path = tmp_path / "calendar.json"
+    path.write_text(json.dumps({"events": [
+        {"time": "2026-12-03T12:30:00+00:00", "currency": "USD",
+         "impact": "high", "title": "CPI", "forecast": "0.2%"},
+        {"time": "2026-12-20T12:30:00+00:00", "currency": "USD",
+         "impact": "high", "title": "Outside horizon"},
+        {"time": "invalid", "currency": "USD", "impact": "high", "title": "Bad time"},
+    ]}), encoding="utf-8")
+    monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
+    monkeypatch.setenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "100000")
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+
+    result = list_calendar_events(days_ahead=7, now=now)
+
+    assert result["status"] == "ok"
+    assert result["count"] == 1
+    assert result["invalid_event_count"] == 1
+    assert result["events"][0]["title"] == "CPI"
+    assert result["events"][0]["forecast"] == "0.2%"
+
+
+def test_calendar_listing_marks_old_file_stale(tmp_path, monkeypatch):
+    path = tmp_path / "calendar.json"
+    path.write_text(json.dumps({"events": []}), encoding="utf-8")
+    monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
+    monkeypatch.setenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "1")
+    now = datetime.now(timezone.utc)
+    old_time = now.timestamp() - 7200
+    os.utime(path, (old_time, old_time))
+
+    result = list_calendar_events(days_ahead=7, now=now)
+
+    assert result["status"] == "stale"
+    assert result["count"] == 0
+
+
+def test_calendar_listing_unconfigured_is_not_event_free(monkeypatch):
+    monkeypatch.delenv("ECONOMIC_CALENDAR_JSON", raising=False)
+
+    result = list_calendar_events()
+
+    assert result["status"] == "not_configured"
+    assert result["events"] == []
+
+
+def test_stale_calendar_is_unknown_risk_not_a_clear_window(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    import os
+
+    path = tmp_path / "calendar.json"
+    path.write_text(json.dumps({"events": []}), encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    old_time = now.timestamp() - 7200
+    os.utime(path, (old_time, old_time))
+    monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
+    monkeypatch.setenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "1")
+
+    result = assess_news_risk(now.isoformat())
+
+    assert result["status"] == "stale"
     assert result["risk"] == "unknown"
