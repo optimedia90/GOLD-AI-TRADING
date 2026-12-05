@@ -115,7 +115,7 @@ export default function AISignalsPage() {
     </div>
 
     <section className="panel signal-filterbar">
-      <div className="signal-assets"><span>ASSET</span><button className={asset === 'XAUUSD' ? 'active' : ''} onClick={() => setAsset('XAUUSD')}>XAUUSD</button></div>
+      <div className="signal-assets"><span>ASSET</span><button className={asset === 'XAUUSD' ? 'active' : ''} onClick={() => setAsset('XAUUSD')}>XAUUSD</button><button className={asset === 'BTCUSD.' ? 'active' : ''} onClick={() => setAsset('BTCUSD.')}>BTCUSD.</button></div>
       <label>TIMEFRAME<select value={timeframe} onChange={event => setTimeframe(event.target.value)}>{TIMEFRAMES.map(value => <option key={value}>{value}</option>)}</select></label>
       <label>STRATEGY PROFILE<select value={strategyProfile} onChange={event => setStrategyProfile(event.target.value)}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select></label>
       <button className="signal-filter-reset" onClick={() => { setAsset('XAUUSD'); setTimeframe('M15'); setStrategyProfile('balanced') }}><Filter size={14}/> Reset</button>
