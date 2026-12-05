@@ -2,9 +2,12 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 import app.main as main
 import app.mt5_market_data as market_data
+
+client = TestClient(main.app)
 
 
 class FrozenDateTime(datetime):
@@ -91,7 +94,7 @@ def test_latest_signal_returns_wait_without_processing_stale_quote(monkeypatch):
         ),
     )
 
-    response = main.client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
+    response = client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
 
     assert response.status_code == 200
     payload = response.json()
