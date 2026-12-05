@@ -89,7 +89,7 @@ npm run build
 
 ## Optional economic calendar feed
 
-The strategy context can read an operator-supplied local JSON calendar file. This is an adapter, not an automatic provider subscription. Set `ECONOMIC_CALENDAR_JSON` in the backend environment to a trusted, regularly refreshed file:
+The strategy context can read an operator-supplied local JSON calendar file. This is an adapter, not an automatic provider subscription. Set `ECONOMIC_CALENDAR_JSON` in the backend environment to a trusted, regularly refreshed file. The default maximum file age is 24 hours; override it with `ECONOMIC_CALENDAR_MAX_AGE_HOURS`. The calendar endpoint flags older files as stale:
 
 ```json
 {
@@ -109,6 +109,7 @@ For XAUUSD the adapter currently evaluates USD events within 30 minutes of the c
 ## Important endpoint groups
 
 - `/api/v1/market-data/*`: read-only MT5 candles (M1/M5/M15/H1/H4/D1), tick, indicators, symbol and account information. The `/api/v1/market-data/session` endpoint reports indicative DST-aware global FX sessions; it does not represent broker-specific XAUUSD hours, holidays or maintenance breaks.
+- `/api/v1/news/calendar`: lists events from the operator-supplied local calendar file, reports file freshness and never invents sample events.
 - `/api/v1/signals/*`: deterministic signal assessments, history and journal.
 - `/api/v1/intelligence/insights`: explainable rule checks and descriptive historical diagnostics.
 - `/api/v1/assistant/ask`: deterministic market-context explanations; not an external LLM.
