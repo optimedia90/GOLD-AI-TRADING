@@ -254,3 +254,75 @@ def test_mt5_retries_after_initialize_succeeds_but_terminal_is_disconnected(monk
 
     mt5_market_data._shutdown_mt5()
 
+
+def test_live_candles_are_sorted_and_duplicate_timestamps_use_latest_rate(monkeypatch):
+    rates = [
+        {"time": 1735689660, "open": 2, "high": 4, "low": 1, "close": 3, "tick_volume": 20, "spread": 10, "real_volume": 0},
+        {"time": 1735689600, "open": 1, "high": 3, "low": 0, "close": 2, "tick_volume": 10, "spread": 8, "real_volume": 0},
+        {"time": 1735689600, "open": 1, "high": 3, "low": 0, "close": 2.5, "tick_volume": 11, "spread": 8, "real_volume": 0},
+    ]
+    fake = SimpleNamespace(
+        TIMEFRAME_M1=1, initialize=lambda: True, shutdown=lambda: None,
+        terminal_info=lambda: SimpleNamespace(connected=True),
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_from_pos=lambda *args: rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_candles("XAUUSD", "M1", 10)
+
+    assert result["status"] == "ok"
+    assert result["count"] == 2
+    assert result["candles"][0]["close"] == 2.5
+    assert result["candles"][0]["time"] < result["candles"][1]["time"]
+    mt5_market_data._shutdown_mt5()
+
+
+def test_live_candles_reject_inconsistent_ohlc(monkeypatch):
+    rates = [{
+        "time": 1735689600, "open": 1, "high": 1.5, "low": 0.5,
+        "close": 2, "tick_volume": 10, "spread": 8, "real_volume": 0,
+    }]
+    fake = SimpleNamespace(
+        TIMEFRAME_M1=1, initialize=lambda: True, shutdown=lambda: None,
+        terminal_info=lambda: SimpleNamespace(connected=True),
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_from_pos=lambda *args: rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_candles("XAUUSD", "M1", 10)
+
+    assert result["status"] == "invalid_data"
+    assert result["candles"] == []
+    mt5_market_data._shutdown_mt5()
+
+
+def test_live_candles_reject_non_finite_ohlc(monkeypatch):
+    rates = [{
+        "time": 1735689600, "open": 1, "high": float("nan"), "low": 0.5,
+        "close": 1.2, "tick_volume": 10, "spread": 8, "real_volume": 0,
+    }]
+    fake = SimpleNamespace(
+        TIMEFRAME_M1=1, initialize=lambda: True, shutdown=lambda: None,
+        terminal_info=lambda: SimpleNamespace(connected=True),
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_from_pos=lambda *args: rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_candles("XAUUSD", "M1", 10)
+
+    assert result["status"] == "invalid_data"
+    assert result["candles"] == []
+    mt5_market_data._shutdown_mt5()
+
