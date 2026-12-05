@@ -293,13 +293,14 @@ async def specialist_agent_analysis(
     if normalized not in TIMEFRAMES:
         raise HTTPException(status_code=422, detail=f"Unsupported timeframe: {normalized}")
 
-    tick_data = get_tick(symbol)
+    is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    tick_data = get_binance_ticker() if is_btc else get_tick(symbol)
     if tick_data.get("status") != "ok":
         return {
             "status": "unavailable",
             "symbol": symbol,
             "timeframe": normalized,
-            "message": "Fresh MT5 quote unavailable. Agent analysis blocked.",
+            "message": "Fresh market quote unavailable. Agent analysis blocked.",
             "tick_status": tick_data.get("status"),
             "tick_age_seconds": tick_data.get("age_seconds"),
             "agents": [],
@@ -310,17 +311,17 @@ async def specialist_agent_analysis(
             },
         }
 
-    primary = get_candles(symbol, normalized, count=200)
+    primary = (get_binance_candles(normalized, 200) if is_btc else get_candles(symbol, normalized, count=200))
     if primary.get("status") != "ok":
         return {
             "status": "unavailable", "symbol": symbol, "timeframe": normalized,
-            "message": primary.get("message", "MT5 market data is unavailable."),
+            "message": primary.get("message", "Market data is unavailable."),
             "agents": [],
             "master_controller": {"status": "unavailable", "autonomous_workers": False, "broker_execution": False},
         }
 
     candles = primary.get("candles", [])
-    signal = generate_signal(candles)
+    signal = generate_btc_signal(candles) if is_btc else generate_signal(candles)
     signal["symbol"] = symbol
     signal["timeframe"] = normalized
     context = analyze_strategy_context(candles[:-1], signal.get("candle_time"))
@@ -328,7 +329,7 @@ async def specialist_agent_analysis(
     timeframes = ("M5", "M15", "H1", "H4")
     candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
     for tf in timeframes:
-        response = primary if tf == normalized else get_candles(symbol, tf, count=200)
+        response = primary if tf == normalized else (get_binance_candles(tf, 200) if is_btc else get_candles(symbol, tf, count=200))
         candles_by_timeframe[tf] = response.get("candles", []) if response.get("status") == "ok" else []
     if normalized not in candles_by_timeframe:
         candles_by_timeframe[normalized] = candles
