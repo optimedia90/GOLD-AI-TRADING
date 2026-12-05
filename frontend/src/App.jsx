@@ -89,6 +89,7 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
     let hasMoreHistory = true
     let historyScrollHandler = null
     const loadOlderHistory = async () => {
+      if (symbol === 'BTCUSDT') { hasMoreHistory = false; return }
       if (!initialized || historyRequestInFlight || cancelled || !hasMoreHistory || !latestBar) return
       const currentRows = loadedCandleRows
       if (!currentRows.length) return
@@ -229,11 +230,17 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
       tickRequestInFlight = true
       try {
         const requestStartedAt = performance.now()
-        const tick = await fetchJson(apiBase + '/api/v1/market-data/tick?symbol=XAUUSD')
+        const tick = await fetchJson(apiBase + '/api/v1/market-data/tick?symbol=' + encodeURIComponent(symbol))
         const requestRttMs = Math.round(performance.now() - requestStartedAt)
         if (cancelled) return
         if (tick.status !== 'ok') {
           onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: tick.message || 'MT5 live tick is unavailable.', roundTripMs: requestRttMs })
+          return
+        }
+        if (symbol === 'BTCUSDT') {
+          const price = Number(tick.price)
+          if (!Number.isFinite(price) || price <= 0) throw new Error('Binance returned an invalid BTC price.')
+          onFeedUpdate({ status: 'connected', price, time: null, source: tick.source || 'Binance Spot public API', roundTripMs: requestRttMs, tickAgeMs: null })
           return
         }
         const tickTime = tick.time_msc ? Math.floor(Number(tick.time_msc) / 1000) : toChartTime(tick.time)
@@ -308,7 +315,7 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
       if (historyScrollHandler && chart) chart.timeScale().unsubscribeVisibleLogicalRangeChange(historyScrollHandler)
       chart?.remove()
     }
-  }, [timeframe, apiBase, onFeedUpdate])
+  }, [timeframe, symbol, apiBase, onFeedUpdate])
 
   return <div className="chart-canvas" ref={chartRef} />
 }
@@ -356,7 +363,7 @@ function SignalCard({ timeframe, symbol }) {
       controller.abort()
       clearInterval(timer)
     }
-  }, [timeframe, apiBase])
+  }, [timeframe, symbol, apiBase])
 
   const signal = payload?.signal
   const direction = signal?.direction || 'WAIT'
@@ -409,7 +416,7 @@ function BotsPanel({ timeframe, symbol }) {
     load()
     const timer = setInterval(load, 30000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
-  }, [timeframe])
+  }, [timeframe, symbol])
   const activeReport = report?.timeframe === timeframe ? report : null
   const loading = !activeReport && !error
   const agents = Array.isArray(activeReport?.agents) ? activeReport.agents : []
@@ -444,7 +451,7 @@ function MultiTimeframePanel({ symbol }) {
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const load = async () => {
       try {
-        const response = await fetch(apiBase + '/api/v1/market-data/multi-timeframe?symbol=XAUUSD', { signal: controller.signal, headers: { Accept: 'application/json' } })
+        const response = await fetch(apiBase + '/api/v1/market-data/multi-timeframe?symbol=' + encodeURIComponent(symbol), { signal: controller.signal, headers: { Accept: 'application/json' } })
         const data = await response.json()
         if (!response.ok) throw new Error(data.detail || 'Multi-timeframe request failed.')
         if (!cancelled) { setReport(data); setLoading(false) }
@@ -455,7 +462,7 @@ function MultiTimeframePanel({ symbol }) {
     load()
     const timer = setInterval(load, 30000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
-  }, [])
+  }, [symbol])
   const timeframes = ['H4', 'H1', 'M15', 'M5']
   const values = report?.timeframes || {}
   const label = trend => trend && trend !== 'unknown' ? trend.toUpperCase() : 'INSUFFICIENT DATA'
@@ -622,7 +629,7 @@ function App() {
           {activeNav === 'Dashboard' ? (
           <>
           <div className="page-title-row">
-            <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> {marketFeed.status === 'connected' ? 'MT5 LIVE MARKET DATA' : 'DEMO / FEED UNAVAILABLE'}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
+            <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> {marketFeed.status === 'connected' ? dataProviderLabel.toUpperCase() + ' LIVE MARKET DATA' : 'DEMO / FEED UNAVAILABLE'}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
             <div className="date-chip"><CalendarDays size={15} /> Demo workspace</div>
           </div>
 
@@ -630,13 +637,13 @@ function App() {
             <div className="market-price-card">
               <div className="gold-stack">▰<br/>▰</div>
               <div><strong>{symbolLabel} <span>({instrumentName})</span></strong><small>{selectedSymbol === 'BTCUSDT' ? 'Bitcoin / US Dollar · Binance Spot' : 'Spot Gold vs US Dollar'}</small></div>
-              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 TICK · ' : 'LIVE MT5 TICK · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : marketFeed.status === 'candles_only' ? 'LAST MT5 CANDLE CLOSE · NOT A LIVE QUOTE' : 'Waiting for verified MT5 data'}</small>
+              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 TICK · ' : (selectedSymbol === 'BTCUSDT' ? 'LIVE BINANCE PRICE · ' : 'LIVE MT5 TICK · ')) + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : marketFeed.status === 'candles_only' ? selectedSymbol === 'BTCUSDT' ? 'LAST BINANCE CANDLE CLOSE' : 'LAST MT5 CANDLE CLOSE · NOT A LIVE QUOTE' : 'Waiting for verified ' + dataProviderLabel + ' data'}</small>
               {(marketFeed.status === 'connected' || marketFeed.status === 'stale') && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.status === 'stale' || marketFeed.roundTripMs >= 400 ? 'red' : marketFeed.roundTripMs < 150 ? 'green' : 'wait'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}{marketFeed.status === 'stale' ? ' · FEED STALE' : ''}</small>}</div>
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend ({timeframe})</small><strong className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || (dashboardAnalysis.status === 'loading' ? 'CALCULATING' : 'NOT AVAILABLE')}</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>Rule-Based Sentiment</small><strong>{dashboardAnalysis.sentiment || (dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not calculated')} <span className={dashboardAnalysis.sentiment === 'Bullish' ? 'green' : dashboardAnalysis.sentiment === 'Bearish' ? 'red' : 'wait'}>{dashboardAnalysis.rsi !== null ? 'RSI ' + dashboardAnalysis.rsi.toFixed(1) : ''}</span></strong></div></div>
             <div className="stat-card session-card" title={Object.entries(marketSession.local_session_times || {}).map(([name, value]) => name + ': ' + new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })).join(' · ')}><Globe2 size={26} /><div><small>Indicative Forex Session · {marketSession.market_status_label || (marketSession.status === 'loading' ? 'Checking…' : 'Status unavailable')}</small><strong>{marketSession.session || 'Not available'}</strong><span>{marketSession.active_sessions?.length ? 'Active: ' + marketSession.active_sessions.join(', ') : marketSession.status === 'closed' ? 'No active session · FX weekend close' : marketSession.session_state === 'transition' ? 'Between major session windows' : 'Global FX windows · broker hours may differ'}</span></div></div>
-            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? 'MT5 LIVE TICK' : marketFeed.status === 'stale' ? 'MT5 TICK STALE' : marketFeed.status === 'candles_only' ? 'MT5 CANDLES ONLY' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || dashboardAnalysis.message || 'Waiting for verified market feed'}</span></div>
+            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? (selectedSymbol === 'BTCUSDT' ? 'BINANCE SPOT PRICE' : 'MT5 LIVE TICK') : marketFeed.status === 'stale' ? 'MT5 TICK STALE' : marketFeed.status === 'candles_only' ? 'MT5 CANDLES ONLY' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || dashboardAnalysis.message || 'Waiting for verified market feed'}</span></div>
           </section>
 
           <section className="primary-grid">
