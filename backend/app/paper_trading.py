@@ -104,3 +104,9 @@ def list_ledger(limit=50):
     with _lock,_db() as c:
         rows=c.execute("SELECT * FROM paper_ledger ORDER BY id DESC LIMIT ?",(limit,)).fetchall()
         return {"status":"ok","ledger":[dict(r) for r in rows]}
+
+
+def list_closed_positions(limit=50):
+    with _lock,_db() as conn:
+        rows=conn.execute("SELECT * FROM paper_positions WHERE status='closed' ORDER BY id DESC LIMIT ?",(limit,)).fetchall()
+        return {"status":"ok","trades":[dict(row) for row in rows],"execution_mode":"simulated_only"}
