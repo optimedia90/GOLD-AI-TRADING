@@ -175,6 +175,8 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
     monkeypatch.setattr(main, "resolve_outcomes", lambda *args: None)
     monkeypatch.setattr(main, "record_signal", lambda *args: 123)
 
+    monkeypatch.setattr(main, "get_account_snapshot", lambda: {"status": "ok", "daily_loss_percent_estimate": 0.0})
+
     response = client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
 
     assert response.status_code == 200
