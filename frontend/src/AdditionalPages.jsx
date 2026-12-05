@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
  Activity, AlertTriangle, ArrowUpRight, BarChart3, BellRing,
  Bot, Brain, CalendarDays, CheckCircle2, Clock3, Download,
- Gauge, LineChart, Newspaper, Pause, Play, RefreshCw, Search, Settings2,
+ Gauge, LineChart, Newspaper, Play, RefreshCw, Search, Settings2,
  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target,
  TrendingUp, Zap
 } from 'lucide-react'
@@ -40,9 +40,6 @@ function ExportButton({rows,filename='gold-ai-export.csv'}) {
 }
 function DataTable({headers,rows}) {
  return <div className="table-scroll"><table className="workspace-table"><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>
-}
-function Progress({label,value,color='green'}) {
- return <div className="factor-row"><span>{label}</span><i><b style={{width:value+'%',background:color==='gold'?'linear-gradient(90deg,#b98b35,#f0d27b)':undefined}}/></i><strong>{value}%</strong></div>
 }
 function Switch({value,onChange,label}) { return <button type="button" role="switch" aria-checked={value} aria-label={label} className={'switch '+(value?'on':'')} onClick={()=>onChange(!value)}><i/></button> }
 
@@ -149,7 +146,6 @@ function AnalysisPage() {
  useEffect(()=>{
   const controller=new AbortController()
   let active=true
-  setLoading(true)
   requestIntelligenceReport(apiBase,tf,profile,controller.signal)
    .then(data=>{if(active){setReport(data);setError('')}})
    .catch(err=>{if(active&&err.name!=='AbortError'){setReport(null);setError(err.message||'Market analysis is unavailable.')}})
@@ -162,7 +158,7 @@ function AnalysisPage() {
   <section className="panel page-panel">
    <div className="analysis-toolbar">
     <div className="timeframes">{MT5_SUPPORTED_TIMEFRAMES.map(x=><button key={x} className={tf===x?'selected':''} onClick={()=>setTf(x)}>{x}</button>)}</div>
-    <select className="dark-select" value={profile} onChange={e=>setProfile(e.target.value)}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select>
+    <select className="dark-select" value={profile} onChange={e=>{setProfile(e.target.value);setReport(null);setLoading(true)}}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select>
     <span className="muted">XAUUSD · {tf}</span>
    </div>
   </section>
@@ -195,7 +191,7 @@ function AnalysisPage() {
 function BotsPage() {
  const categories=['All','Technical','Structure','Levels','Validation','News','Risk','Execution']
  const [category,setCategory]=useState('All')
- const visible=agents.filter(([name,desc,group])=>category==='All'||group===category)
+ const visible=agents.filter(agent=>category==='All'||agent[2]===category)
  return <div className="workspace-page">
   <PageHeading eyebrow="AGENT ARCHITECTURE" title="AI Bots Control" description="Planned specialist agent registry. Background workers and the Master Controller are not connected." tag="NOT CONNECTED"/>
   <Metrics items={[[ 'Planned Agents',String(agents.length),'Architecture registry'],['Running Agents','0','No worker service connected'],['Master Controller','OFFLINE','No orchestrator process'],['Broker Execution','DISABLED','Read-only mode']]}/>
