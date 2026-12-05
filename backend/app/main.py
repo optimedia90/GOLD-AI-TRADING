@@ -259,6 +259,23 @@ async def specialist_agent_analysis(
     if normalized not in TIMEFRAMES:
         raise HTTPException(status_code=422, detail=f"Unsupported timeframe: {normalized}")
 
+    tick_data = get_tick(symbol)
+    if tick_data.get("status") != "ok":
+        return {
+            "status": "unavailable",
+            "symbol": symbol,
+            "timeframe": normalized,
+            "message": "Fresh MT5 quote unavailable. Agent analysis blocked.",
+            "tick_status": tick_data.get("status"),
+            "tick_age_seconds": tick_data.get("age_seconds"),
+            "agents": [],
+            "master_controller": {
+                "status": "unavailable",
+                "autonomous_workers": False,
+                "broker_execution": False,
+            },
+        }
+
     primary = get_candles(symbol, normalized, count=200)
     if primary.get("status") != "ok":
         return {
@@ -309,6 +326,35 @@ async def latest_signal(
             status_code=422,
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
+
+    # Require a fresh quote before any signal analysis or history recording.
+    tick_data = get_tick(symbol)
+    if tick_data.get("status") != "ok":
+        return {
+            "status": "unavailable",
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "message": tick_data.get(
+                "message", "Fresh MT5 quote unavailable. Signal generation blocked."
+            ),
+            "tick_status": tick_data.get("status"),
+            "tick_age_seconds": tick_data.get("age_seconds"),
+            "signal": {
+                "status": "no_trade",
+                "direction": "WAIT",
+                "reason": "Fresh market quote validation failed. No signal generated.",
+                "entry": None,
+                "stop_loss": None,
+                "take_profits": [],
+                "confidence": 0,
+                "risk_reward": None,
+            },
+            "broker_execution": {
+                "enabled": False,
+                "orders_enabled": False,
+                "mode": "signal_only",
+            },
+        }
 
     market_data = get_candles(symbol, normalized_timeframe, 200)
     if market_data.get("status") != "ok":
