@@ -346,6 +346,44 @@ async def latest_signal(
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
 
+
+    # A connected terminal can still expose a cached quote while the market is closed.
+    # Require an actually fresh broker tick before generating or recording a signal.
+    tick_data = get_tick(symbol)
+    tick_freshness = tick_data.get("freshness") or {}
+    if tick_data.get("status") != "ok" or tick_freshness.get("is_fresh") is not True:
+        freshness_status = tick_freshness.get("status", "unavailable")
+        reason = (
+            tick_freshness.get("reason")
+            or tick_data.get("message")
+            or "A fresh MT5 quote is required before signal generation."
+        )
+        return {
+            "status": "blocked",
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "message": reason,
+            "market_data": {
+                "status": freshness_status,
+                "tick_time": tick_data.get("time"),
+                "age_seconds": tick_freshness.get("age_seconds"),
+                "max_age_seconds": tick_freshness.get("max_age_seconds", 120),
+                "source": tick_data.get("source", "MetaTrader 5 terminal"),
+            },
+            "signal": {
+                "status": "no_trade",
+                "direction": "WAIT",
+                "reason": "Signal generation is blocked until a fresh broker quote is available.",
+                "entry": None,
+                "stop_loss": None,
+                "take_profits": [],
+                "confidence": 0,
+                "risk_reward": None,
+            },
+            "history_recorded": False,
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+        }
+
     market_data = get_candles(symbol, normalized_timeframe, 200)
     if market_data.get("status") != "ok":
         return {

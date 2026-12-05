@@ -112,6 +112,11 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
             "status": "ok", "candles": candles, "source": "test"
         },
     )
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "symbol": symbol, "time": "2026-12-01T00:00:00+00:00",
+        "source": "test", "freshness": {"status": "fresh", "is_fresh": True,
+        "age_seconds": 1, "max_age_seconds": 120},
+    })
     monkeypatch.setattr(
         main, "generate_signal",
         lambda data: {
@@ -136,6 +141,55 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
     assert signal["multi_timeframe"]["status"] == "ok"
     assert signal["confluence"]["direction"] == "WAIT"
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_latest_signal_blocks_stale_tick_without_generating_or_recording(monkeypatch):
+    import app.main as main
+
+    def unexpected_call(*args, **kwargs):
+        raise AssertionError("Signal generation/history must not run for stale quotes.")
+
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "symbol": symbol, "time": "2026-12-04T22:59:59+00:00",
+        "source": "test", "freshness": {
+            "status": "stale", "is_fresh": False,
+            "age_seconds": 40000, "max_age_seconds": 120,
+            "reason": "Latest broker quote is older than the freshness threshold.",
+        },
+    })
+    monkeypatch.setattr(main, "get_candles", unexpected_call)
+    monkeypatch.setattr(main, "generate_signal", unexpected_call)
+    monkeypatch.setattr(main, "record_signal", unexpected_call)
+    monkeypatch.setattr(main, "record_shadow_assessment", unexpected_call)
+
+    response = client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "blocked"
+    assert payload["market_data"]["status"] == "stale"
+    assert payload["market_data"]["age_seconds"] == 40000
+    assert payload["signal"]["direction"] == "WAIT"
+    assert payload["signal"]["entry"] is None
+    assert payload["history_recorded"] is False
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_latest_signal_blocks_when_tick_service_is_unavailable(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "not_connected", "message": "MT5 terminal disconnected.",
+    })
+
+    response = client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "blocked"
+    assert payload["market_data"]["status"] == "unavailable"
+    assert payload["signal"]["direction"] == "WAIT"
+    assert payload["history_recorded"] is False
 
 
 def test_backtest_endpoint_rejects_unsupported_timeframe():
