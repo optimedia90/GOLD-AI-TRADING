@@ -42,12 +42,11 @@ def get_market_session(now: datetime | None = None) -> dict[str, Any]:
 
     active: list[str] = []
     local_times: dict[str, str] = {}
-    if market_open:
-        for name, zone_name, start, end in _SESSION_WINDOWS:
-            local = current_utc.astimezone(ZoneInfo(zone_name))
-            local_times[name] = local.isoformat()
-            if _active_on_weekday(local, start, end):
-                active.append(name)
+    for name, zone_name, start, end in _SESSION_WINDOWS:
+        local = current_utc.astimezone(ZoneInfo(zone_name))
+        local_times[name] = local.isoformat()
+        if market_open and _active_on_weekday(local, start, end):
+            active.append(name)
 
     asia_active = any(name in active for name in ("Sydney", "Tokyo"))
     london_active = "London" in active
@@ -72,6 +71,8 @@ def get_market_session(now: datetime | None = None) -> dict[str, Any]:
 
     return {
         "status": "open" if market_open else "closed",
+        "market_status_label": "FX market open" if market_open else "FX market closed",
+        "session_state": "closed" if not market_open else ("overlap" if len(active) > 1 else "active"),
         "session": session,
         "active_sessions": active,
         "as_of_utc": current_utc.isoformat(),

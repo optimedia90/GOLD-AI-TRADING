@@ -140,7 +140,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           })
           latestBar = { ...latestRow }
         }
-        onFeedUpdate({ status: 'connected', price: Number(latestCandle.close), time: latestCandle.time, source: candleData.source || 'MetaTrader 5 terminal' })
+        onFeedUpdate({ status: 'candles_only', price: Number(latestCandle.close), time: latestCandle.time, source: candleData.source || 'MetaTrader 5 terminal' })
         chartRef.current?.setAttribute('data-feed-status', 'connected')
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
@@ -163,14 +163,14 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         const requestRttMs = Math.round(performance.now() - requestStartedAt)
         if (cancelled) return
         if (tick.status !== 'ok') {
-          onFeedUpdate({ status: 'offline', error: tick.message || 'MT5 tick feed is unavailable.', roundTripMs: requestRttMs })
+          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: tick.message || 'MT5 live tick is unavailable.', roundTripMs: requestRttMs })
           return
         }
         const tickTime = tick.time_msc ? Math.floor(Number(tick.time_msc) / 1000) : toChartTime(tick.time)
         const tickTimeMsc = Number(tick.time_msc) || tickTime * 1000
         const price = Number(tick.price)
         if (!Number.isFinite(tickTime) || !Number.isFinite(price) || price <= 0) {
-          onFeedUpdate({ status: 'offline', error: 'MT5 returned an invalid tick.', roundTripMs: requestRttMs })
+          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: 'MT5 returned an invalid tick.', roundTripMs: requestRttMs })
           return
         }
         const tickAgeMs = Math.max(0, Date.now() - tickTimeMsc)
@@ -197,7 +197,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         candleSeries.update(latestBar)
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
-          onFeedUpdate({ status: 'offline', error: error.message || 'MT5 tick request failed.' })
+          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: error.message || 'MT5 tick request failed.' })
           console.warn('MT5 tick refresh failed:', error)
         }
       } finally {
@@ -315,34 +315,80 @@ function SignalCard({ timeframe }) {
   )
 }
 
-function BotsPanel() {
-  const agentNames = [
-    'Trend Analysis', 'Price Action', 'SMC Analysis', 'Liquidity',
-    'Support & Resistance', 'Indicator', 'Multi-Timeframe', 'News Intelligence',
-    'Volatility', 'Entry & Exit Planning', 'Risk Management', 'Signal Validation',
-  ]
+function BotsPanel({ timeframe }) {
+  const agentNames = ['Trend Analysis', 'Price Action', 'SMC Analysis', 'Liquidity', 'Support & Resistance', 'Indicator Analysis', 'Multi-Timeframe', 'News Intelligence', 'Volatility', 'Entry & Exit Planning', 'Risk Management', 'Signal Validation']
+  const [report, setReport] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const load = async () => {
+      try {
+        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe })
+        const response = await fetch(apiBase + '/api/v1/agents/analysis?' + params, { signal: controller.signal, headers: { Accept: 'application/json' } })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Agent analysis request failed.')
+        if (!cancelled) { setReport(data); setError('') }
+      } catch (err) {
+        if (!cancelled && err.name !== 'AbortError') { setReport(null); setError(err.message) }
+      }
+    }
+    load()
+    const timer = setInterval(load, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [timeframe])
+  const activeReport = report?.timeframe === timeframe ? report : null
+  const loading = !activeReport && !error
+  const agents = Array.isArray(activeReport?.agents) ? activeReport.agents : []
+  const statusLabel = status => ({ ok: 'Evaluated', planned: 'Plan ready', no_setup: 'No setup', advisory: 'Advisory', unknown: 'Unknown', unavailable: 'Unavailable' }[status] || 'Not evaluated')
+  const statusClass = status => status === 'ok' ? 'is-ok' : ['planned', 'no_setup', 'advisory'].includes(status) ? 'is-neutral' : 'is-wait'
+  const summary = activeReport?.summary
+  const master = activeReport?.master_controller
+  const masterLabel = master?.status === 'completed' ? 'PIPELINE READY' : loading ? 'CHECKING' : 'WAITING FOR DATA'
   return (
     <section className="panel bots-panel">
-      <div className="panel-heading">
-        <div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> AI Agents</div>
-        <span className="muted">12 planned</span>
-      </div>
+      <div className="panel-heading"><div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> Specialist Analysis</div><span className="muted">{summary ? summary.evaluated + '/' + summary.total + ' evaluated' : '12 modules'}</span></div>
       <div className="bot-list">
-        {agentNames.map((name, index) => (
-          <div className="bot-row" key={name}>
-            <span className="bot-number">{index + 1}</span>
-            <span className="bot-name">{name}</span>
-            <span className="bot-state"><i /> Not connected</span>
-          </div>
-        ))}
+        {agentNames.map((name, index) => {
+          const agent = agents.find(item => item.name === name)
+          const status = agent?.status || (loading ? 'checking' : 'unavailable')
+          const label = agent ? statusLabel(status) : loading ? 'Checking' : 'Waiting for MT5'
+          return <div className="bot-row" key={name} title={agent?.summary || error || ''}><span className="bot-number">{index + 1}</span><span className="bot-name">{name}</span><span className={'bot-state ' + statusClass(status)}><i /> {label}</span></div>
+        })}
       </div>
-      <div className="master-controller">
-        <div className="master-icon"><Bot size={25} /></div>
-        <div><strong>Master AI Controller</strong><small>Agent orchestration service is not configured</small></div>
-        <span className="running"><i /> OFFLINE</span>
-      </div>
+      <div className="master-controller"><div className="master-icon"><Bot size={25} /></div><div><strong>Deterministic Analysis Pipeline</strong><small>{master?.type || error || 'Runs on verified MT5 candles; not autonomous AI workers.'}</small></div><span className="running"><i /> {masterLabel}</span></div>
+      {activeReport?.limitations?.[0] && <p className="demo-note">{activeReport.limitations[0]}</p>}
     </section>
   )
+}
+
+function MultiTimeframePanel() {
+  const [report, setReport] = useState(null)
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const load = async () => {
+      try {
+        const response = await fetch(apiBase + '/api/v1/market-data/multi-timeframe?symbol=XAUUSD', { signal: controller.signal, headers: { Accept: 'application/json' } })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Multi-timeframe request failed.')
+        if (!cancelled) { setReport(data); setLoading(false) }
+      } catch (err) {
+        if (!cancelled && err.name !== 'AbortError') { setReport(null); setLoading(false) }
+      }
+    }
+    load()
+    const timer = setInterval(load, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [])
+  const timeframes = ['H4', 'H1', 'M15', 'M5']
+  const values = report?.timeframes || {}
+  const label = trend => trend && trend !== 'unknown' ? trend.toUpperCase() : 'INSUFFICIENT DATA'
+  const tone = trend => trend === 'bullish' ? 'green' : trend === 'bearish' ? 'red' : 'wait'
+  return <div className="panel lower-panel"><div className="panel-heading"><div className="heading-label"><Layers3 size={17} className="gold-text" /> Multi-Timeframe Outlook</div><span className="muted">{report?.status === 'ok' ? report.alignment : loading ? 'Checking' : 'No data'}</span></div>{timeframes.map(tf => { const item = values[tf]; return <div className="tf-row" key={tf}><b>{tf}</b><span className={tone(item?.trend)}>{item?.status === 'ok' ? label(item.trend) : loading ? 'Loading…' : 'Not loaded'}</span></div> })}<p className="demo-note">{report?.status === 'ok' ? 'Higher: ' + label(report.higher_timeframe_bias) + ' · Lower: ' + label(report.lower_timeframe_bias) + ' · Agreement count, not probability.' : 'Live MT5 candles are required. No sample timeframe bias is displayed.'}</p></div>
 }
 
 
@@ -366,7 +412,8 @@ function App() {
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
-  const [marketSession, setMarketSession] = useState('Loading…')
+  const [terminalStatus, setTerminalStatus] = useState('checking')
+  const [marketSession, setMarketSession] = useState({ status: 'loading', session: 'Loading…', active_sessions: [], local_session_times: {} })
   useEffect(() => {
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const controller = new AbortController()
@@ -378,9 +425,9 @@ function App() {
         })
         const data = await response.json()
         if (!response.ok) throw new Error(data.detail || 'Market session request failed.')
-        if (!cancelled) setMarketSession(data.session || 'Not available')
+        if (!cancelled) setMarketSession(data)
       } catch (error) {
-        if (!cancelled && error.name !== 'AbortError') setMarketSession('Unavailable')
+        if (!cancelled && error.name !== 'AbortError') setMarketSession({ status: 'unavailable', session: 'Unavailable', active_sessions: [], local_session_times: {}, message: error.message })
       }
     }
     refreshSession()
@@ -400,13 +447,9 @@ function App() {
         const status = await response.json()
         if (cancelled) return
         const market = status.market_data || {}
-        setMarketFeed(previous => ({
-          ...previous,
-          status: market.status === 'connected' ? 'connected' : 'offline',
-          source: market.provider || market.server || previous.source,
-        }))
+        setTerminalStatus(market.status || 'offline')
       } catch (error) {
-        if (!cancelled && error.name !== 'AbortError') setMarketFeed(previous => ({ ...previous, status: 'offline' }))
+        if (!cancelled && error.name !== 'AbortError') setTerminalStatus('offline')
       }
     }
     refreshConnection()
@@ -414,9 +457,10 @@ function App() {
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
 
-  const formattedGoldPrice = Number.isFinite(Number(marketFeed.price))
-    ? '$' + Number(marketFeed.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : '—'
+  const hasVerifiedCandlePrice = ['connected', 'stale', 'candles_only'].includes(marketFeed.status)
+  const formattedGoldPrice = hasVerifiedCandlePrice && Number.isFinite(Number(marketFeed.price))
+    ? "$" + Number(marketFeed.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : "—"
   const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, trend: null, rsi: null, atr: null, message: null, timestamp: null })
   useEffect(() => {
     let cancelled = false
@@ -472,8 +516,8 @@ function App() {
         <div className="system-tag"><CpuIcon /> TRADING INTELLIGENCE WORKSPACE</div>
         <div className="topbar-spacer" />
         <div className="system-online"><i /> UI Preview</div>
-        <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'MT5 Live Feed' : 'Feed unavailable'}</div>
-        <div className="top-chip broker-chip"><Wallet size={15} /> {marketFeed.status === 'connected' ? 'MT5 Connected' : marketFeed.status === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {marketFeed.status !== 'connected' && <AlertTriangle size={14} className="red" />}</div>
+        <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'Live quote' : marketFeed.status === 'stale' ? 'Quote stale' : marketFeed.status === 'candles_only' ? 'Candles only · no live tick' : marketFeed.status === 'checking' ? 'Checking quote' : 'Quote unavailable'}</div>
+        <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' || terminalStatus === 'terminal_ready' ? 'MT5 Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {terminalStatus !== 'connected' && terminalStatus !== 'terminal_ready' && <AlertTriangle size={14} className="red" />}</div>
         <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
         <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
         {showProfile && <div className="notification-popover profile-popover"><strong>Demo Operator</strong><p>Gold AI workspace</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
@@ -510,13 +554,13 @@ function App() {
             <div className="market-price-card">
               <div className="gold-stack">▰<br/>▰</div>
               <div><strong>XAUUSD <span>(Gold)</span></strong><small>Spot Gold vs US Dollar</small></div>
-              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 QUOTE · ' : 'MT5 quote · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : 'Waiting for MT5 quote'}</small>
+              <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 TICK · ' : 'LIVE MT5 TICK · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : marketFeed.status === 'candles_only' ? 'LAST MT5 CANDLE CLOSE · NOT A LIVE QUOTE' : 'Waiting for verified MT5 data'}</small>
               {(marketFeed.status === 'connected' || marketFeed.status === 'stale') && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.status === 'stale' || marketFeed.roundTripMs >= 400 ? 'red' : marketFeed.roundTripMs < 150 ? 'green' : 'wait'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}{marketFeed.status === 'stale' ? ' · FEED STALE' : ''}</small>}</div>
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend ({timeframe})</small><strong className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || (dashboardAnalysis.status === 'loading' ? 'CALCULATING' : 'NOT AVAILABLE')}</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>Rule-Based Sentiment</small><strong>{dashboardAnalysis.sentiment || (dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not calculated')} <span className={dashboardAnalysis.sentiment === 'Bullish' ? 'green' : dashboardAnalysis.sentiment === 'Bearish' ? 'red' : 'wait'}>{dashboardAnalysis.rsi !== null ? 'RSI ' + dashboardAnalysis.rsi.toFixed(1) : ''}</span></strong></div></div>
-            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Indicative Forex Session</small><strong>{marketSession}</strong><span>Global FX windows · broker hours may differ</span></div></div>
-            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' || dashboardAnalysis.status === 'connected' ? 'METATRADER 5' : marketFeed.status === 'stale' ? 'MT5 FEED STALE' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || (dashboardAnalysis.status === 'connected' ? 'MetaTrader 5 terminal' : dashboardAnalysis.message || 'Waiting for market feed')}</span></div>
+            <div className="stat-card session-card" title={Object.entries(marketSession.local_session_times || {}).map(([name, value]) => name + ': ' + new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })).join(' · ')}><Globe2 size={26} /><div><small>Indicative Forex Session · {marketSession.market_status_label || (marketSession.status === 'loading' ? 'Checking…' : 'Status unavailable')}</small><strong>{marketSession.session || 'Not available'}</strong><span>{marketSession.active_sessions?.length ? 'Active: ' + marketSession.active_sessions.join(', ') : marketSession.status === 'closed' ? 'No active session · FX weekend close' : marketSession.session_state === 'transition' ? 'Between major session windows' : 'Global FX windows · broker hours may differ'}</span></div></div>
+            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? 'MT5 LIVE TICK' : marketFeed.status === 'stale' ? 'MT5 TICK STALE' : marketFeed.status === 'candles_only' ? 'MT5 CANDLES ONLY' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || dashboardAnalysis.message || 'Waiting for verified market feed'}</span></div>
           </section>
 
           <section className="primary-grid">
@@ -526,12 +570,12 @@ function App() {
                 <button className="chart-tool" onClick={() => setActiveNav("Live Chart")}><SlidersHorizontal size={15} /> Indicators</button>
                 <button className="square-tool" aria-label="Open full chart" title="Open full chart" onClick={() => setActiveNav("Live Chart")}><LineChart size={16} /></button>
               </div>
-              <div className="chart-caption"><strong>XAUUSD · {timeframe} · {marketFeed.status === 'connected' ? 'MT5 FEED' : 'FEED UNAVAILABLE'}</strong><span>{marketFeed.status === 'connected' ? 'Latest close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || 'MT5') : 'Waiting for verified MT5 candle data'}</span></div>
+              <div className="chart-caption"><strong>XAUUSD · {timeframe} · {hasVerifiedCandlePrice ? 'MT5 CANDLE DATA' : 'FEED UNAVAILABLE'}</strong><span>{hasVerifiedCandlePrice ? 'Last candle close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || 'MT5') + (marketFeed.status === 'connected' ? ' · Live tick verified' : ' · Live tick not currently verified') : 'Waiting for verified MT5 candle data'}</span></div>
               <GoldChart timeframe={timeframe} onFeedUpdate={handleFeedUpdate} />
               <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <span>Not shown on dashboard yet</span></div><small>Use Live Chart technical indicators for the calculated MT5 RSI value. No simulated RSI is displayed here.</small></div>
             </div>
             <SignalCard timeframe={timeframe} />
-            <BotsPanel />
+            <BotsPanel timeframe={timeframe} />
           </section>
 
           <section className="lower-grid">
@@ -543,10 +587,7 @@ function App() {
               <div className="data-row"><span>Market structure</span><b>Not calculated</b></div>
               <div className="data-row"><span>Support / Resistance</span><b>Not calculated</b></div>
             </div>
-            <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Layers3 size={17} className="gold-text" /> Multi-Timeframe Outlook</div></div>
-              {['H4','H1','M15','M5','M1'].map(tf => <div className="tf-row" key={tf}><b>{tf}</b><span className="wait">Not loaded</span></div>)}
-            </div>
+            <MultiTimeframePanel />
             <div className="panel lower-panel">
               <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">SQLite history</span></div>
               <div className="empty-state">Performance metrics are not loaded yet. Open Performance to view persisted signal outcomes. No sample P/L is displayed.</div>
