@@ -508,7 +508,12 @@ function App() {
   const [activeNav, setActiveNav] = useState('Dashboard')
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
-  const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
+  const [storedMarketFeed, setStoredMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null, symbol: 'XAUUSD' })
+  const marketFeed = storedMarketFeed.symbol === selectedSymbol ? storedMarketFeed : {
+    status: 'checking', price: null, time: null,
+    source: selectedSymbol === 'BTCUSDT' ? 'Binance Spot public API' : 'MetaTrader 5 terminal',
+    roundTripMs: null, tickAgeMs: null, symbol: selectedSymbol,
+  }
   const [terminalStatus, setTerminalStatus] = useState('checking')
   const [marketSession, setMarketSession] = useState({ status: 'loading', session: 'Loading…', active_sessions: [], local_session_times: {} })
   useEffect(() => {
@@ -541,14 +546,7 @@ function App() {
     if (now - lastFeedUiUpdateRef.current < 500 && update.status === lastFeedStatusRef.current) return
     lastFeedUiUpdateRef.current = now
     lastFeedStatusRef.current = update.status
-    setMarketFeed(update)
-  }, [])
-  useEffect(() => {
-    lastFeedUiUpdateRef.current = 0
-    setMarketFeed({
-      status: 'checking', price: null, time: null, source: selectedSymbol === 'BTCUSDT' ? 'Binance Spot public API' : 'MetaTrader 5 terminal',
-      roundTripMs: null, tickAgeMs: null,
-    })
+    setStoredMarketFeed({ ...update, symbol: selectedSymbol })
   }, [selectedSymbol])
   useEffect(() => {
     let cancelled = false
