@@ -15,6 +15,7 @@ from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.btc_strategy import generate_btc_signal
+from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
@@ -160,6 +161,8 @@ async def market_data_candles(
             status_code=422,
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
+    if symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}:
+        return get_binance_candles(normalized_timeframe, count)
     return get_candles(symbol, normalized_timeframe, count)
 
 
@@ -224,7 +227,9 @@ async def market_data_indicators(
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
 
-    market_data = get_candles(symbol, normalized_timeframe, count)
+    market_data = (get_binance_candles(normalized_timeframe, count)
+                   if symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+                   else get_candles(symbol, normalized_timeframe, count))
     if market_data.get("status") != "ok":
         return {
             "status": market_data.get("status", "unavailable"),
@@ -256,7 +261,9 @@ async def market_data_multi_timeframe(
     candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
     sources: dict[str, str | None] = {}
     for timeframe in timeframes:
-        market_data = get_candles(symbol, timeframe, 200)
+        market_data = (get_binance_candles(timeframe, 200)
+                       if symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+                       else get_candles(symbol, timeframe, 200))
         sources[timeframe] = market_data.get("source")
         candles_by_timeframe[timeframe] = (
             market_data.get("candles", []) if market_data.get("status") == "ok" else []
@@ -352,8 +359,9 @@ async def latest_signal(
             detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
         )
 
-    # Require a fresh quote before any signal analysis or history recording.
-    tick_data = get_tick(symbol)
+    # BTC uses the live Binance public ticker; MT5 symbols retain the 120-second quote gate.
+    is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    tick_data = get_binance_ticker() if is_btc else get_tick(symbol)
     if tick_data.get("status") != "ok":
         return {
             "status": "unavailable",
@@ -381,7 +389,8 @@ async def latest_signal(
             },
         }
 
-    market_data = get_candles(symbol, normalized_timeframe, 200)
+    market_data = (get_binance_candles(normalized_timeframe, 200)
+                   if is_btc else get_candles(symbol, normalized_timeframe, 200))
     if market_data.get("status") != "ok":
         return {
             "status": "unavailable",
@@ -404,7 +413,7 @@ async def latest_signal(
     resolve_shadow_outcomes(symbol, normalized_timeframe, completed_candles)
     signal = (
         generate_btc_signal(market_data["candles"])
-        if symbol.upper() == "BTCUSD."
+        if is_btc
         else generate_signal(market_data["candles"])
     )
     signal["strategy_context"] = analyze_strategy_context(
@@ -420,7 +429,7 @@ async def latest_signal(
         if tf == normalized_timeframe:
             tf_data = market_data
         else:
-            tf_data = get_candles(symbol, tf, 200)
+            tf_data = (get_binance_candles(tf, 200) if is_btc else get_candles(symbol, tf, 200))
         sources[tf] = tf_data.get("source")
         candles_by_timeframe[tf] = (
             tf_data.get("candles", []) if tf_data.get("status") == "ok" else []
