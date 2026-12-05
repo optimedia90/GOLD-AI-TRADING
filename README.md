@@ -113,7 +113,8 @@ For XAUUSD the adapter currently evaluates USD events within 30 minutes of the c
 - `/api/v1/intelligence/insights`: explainable rule checks and descriptive historical diagnostics.
 - `/api/v1/assistant/ask`: deterministic market-context explanations; not an external LLM.
 - `/api/v1/backtesting/*`: historical simulations, validation, walk-forward and cost diagnostics.
-- `/api/v1/risk/*`: advisory risk monitoring and position-size support.
+- `/api/v1/risk/monitor`: advisory monitoring from recorded signal outcomes.
+- `/api/v1/risk/position-size`: broker-native volume estimate using MT5 `order_calc_profit` and the connected account currency. This is a calculation only; no order is submitted.
 
 ## Production deployment checklist
 
