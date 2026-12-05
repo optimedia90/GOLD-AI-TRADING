@@ -163,14 +163,14 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         const requestRttMs = Math.round(performance.now() - requestStartedAt)
         if (cancelled) return
         if (tick.status !== 'ok') {
-          onFeedUpdate({ status: 'offline', error: tick.message || 'MT5 tick feed is unavailable.', roundTripMs: requestRttMs })
+          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: tick.message || 'MT5 live tick is unavailable.', roundTripMs: requestRttMs })
           return
         }
         const tickTime = tick.time_msc ? Math.floor(Number(tick.time_msc) / 1000) : toChartTime(tick.time)
         const tickTimeMsc = Number(tick.time_msc) || tickTime * 1000
         const price = Number(tick.price)
         if (!Number.isFinite(tickTime) || !Number.isFinite(price) || price <= 0) {
-          onFeedUpdate({ status: 'offline', error: 'MT5 returned an invalid tick.', roundTripMs: requestRttMs })
+          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: 'MT5 returned an invalid tick.', roundTripMs: requestRttMs })
           return
         }
         const tickAgeMs = Math.max(0, Date.now() - tickTimeMsc)
@@ -197,7 +197,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         candleSeries.update(latestBar)
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
-          onFeedUpdate({ status: 'offline', error: error.message || 'MT5 tick request failed.' })
+          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: error.message || 'MT5 tick request failed.' })
           console.warn('MT5 tick refresh failed:', error)
         }
       } finally {
@@ -322,7 +322,6 @@ function BotsPanel({ timeframe }) {
     'Volatility', 'Entry & Exit Planning', 'Risk Management', 'Signal Validation',
   ]
   const [report, setReport] = useState(null)
-  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   useEffect(() => {
     let cancelled = false
@@ -336,17 +335,17 @@ function BotsPanel({ timeframe }) {
         })
         const data = await response.json()
         if (!response.ok) throw new Error(data.detail || 'Agent analysis request failed.')
-        if (!cancelled) { setReport(data); setError(''); setLoading(false) }
+        if (!cancelled) { setReport(data); setError('') }
       } catch (err) {
-        if (!cancelled && err.name !== 'AbortError') { setReport(null); setError(err.message); setLoading(false) }
+        if (!cancelled && err.name !== 'AbortError') { setReport(null); setError(err.message) }
       }
     }
-    setLoading(true)
     load()
     const timer = setInterval(load, 30000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [timeframe])
 
+  const loading = (!report || report.timeframe !== timeframe) && !error
   const agents = Array.isArray(report?.agents) ? report.agents : []
   const statusLabel = status => ({
     ok: 'Evaluated', planned: 'Plan ready', no_setup: 'No setup',
