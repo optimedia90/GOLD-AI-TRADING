@@ -25,3 +25,12 @@ def test_btc_strategy_requires_minimum_history():
     assert result["status"] == "insufficient_data"
     assert result["direction"] == "WAIT"
     assert result["entry"] is None
+
+
+
+def test_btc_strategy_includes_structure_and_smc_evidence_for_specialists():
+    result = generate_btc_signal(_candles())
+    assert "market_structure" in result
+    assert "support_resistance_liquidity" in result
+    assert "order_blocks_fvg" in result
+    assert "premium_discount" in result
