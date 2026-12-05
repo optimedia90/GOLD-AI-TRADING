@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size, get_open_positions_snapshot
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.btc_strategy import generate_btc_signal
@@ -494,6 +494,30 @@ async def latest_signal(
     signal["confluence_filter_mode"] = "enforced"
     signal["confluence_filter_applied"] = True
 
+    # Gold position sizing is a broker-native 1% equity-risk calculation only.
+    # It is advisory metadata: no order is submitted and BTC Spot is not treated as an MT5 CFD.
+    if not is_btc and signal.get("direction") in {"BUY", "SELL"} and signal.get("entry") is not None and signal.get("stop_loss") is not None:
+        try:
+            risk_percent = float(os.getenv("RISK_PER_TRADE_PERCENT", "1.0"))
+            if not (0 < risk_percent <= 1.0):
+                raise ValueError("RISK_PER_TRADE_PERCENT must be greater than 0 and no more than 1.0.")
+            signal["position_sizing"] = calculate_position_size(
+                symbol, signal["direction"], float(signal["entry"]),
+                float(signal["stop_loss"]), risk_percent
+            )
+        except (TypeError, ValueError) as exc:
+            signal["position_sizing"] = {
+                "status": "configuration_error", "message": str(exc),
+                "recommended_volume_lots": None,
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_calculation"},
+            }
+    elif is_btc:
+        signal["position_sizing"] = {
+            "status": "not_applicable",
+            "message": "BTC signal uses Binance Spot data; no Vantage BTC CFD contract specification is assumed.",
+            "recommended_volume_lots": None,
+        }
+
     history_id = record_signal(symbol, normalized_timeframe, signal)
     shadow_history_id = record_shadow_assessment(symbol, normalized_timeframe, signal)
     signal["shadow_candidate"] = {
@@ -556,6 +580,13 @@ async def risk_position_size(
     """Calculate volume with MT5 broker P/L conversion; this endpoint never sends orders."""
     return calculate_position_size(symbol, direction, entry, stop_loss, risk_percent)
 
+
+
+
+@app.get("/api/v1/risk/open-positions", tags=["risk"])
+async def risk_open_positions() -> dict[str, Any]:
+    """Read current open MT5 positions and broker-calculated stop-loss exposure; no orders."""
+    return get_open_positions_snapshot()
 
 @app.get("/api/v1/risk/guard", tags=["risk"])
 async def risk_guard_status() -> dict[str, Any]:
