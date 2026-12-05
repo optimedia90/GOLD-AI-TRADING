@@ -49,3 +49,16 @@ def test_master_keeps_wait_as_wait():
     mtf, confluence = _evidence()
     signal = _signal("WAIT")
     assert apply_master_decision(signal, mtf, confluence)["master_decision"]["status"] == "no_setup"
+
+
+def test_master_fails_closed_when_news_calendar_is_unavailable():
+    mtf, confluence = _evidence()
+    signal = _signal()
+    signal["strategy_context"]["news_risk"] = {
+        "status": "unavailable", "risk": "unknown",
+        "reason": "No verified calendar feed is configured.",
+    }
+    result = apply_master_decision(signal, mtf, confluence)
+    assert result["direction"] == "WAIT"
+    assert result["master_decision"]["checks"]["news_feed_verified"] is False
+    assert result["entry"] is None
