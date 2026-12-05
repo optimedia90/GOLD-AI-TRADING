@@ -551,7 +551,7 @@ function App() {
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const refreshDashboardAnalysis = async () => {
       try {
-        const params = new URLSearchParams({ symbol, timeframe, count: '200' })
+        const params = new URLSearchParams({ symbol: selectedSymbol, timeframe, count: '200' })
         const response = await fetch(apiBase + '/api/v1/market-data/indicators?' + params, {
           signal: controller.signal, headers: { Accept: 'application/json' },
         })
