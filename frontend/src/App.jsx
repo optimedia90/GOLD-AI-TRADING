@@ -538,14 +538,16 @@ function App() {
   }, [])
   const lastFeedUiUpdateRef = useRef(0)
   const lastFeedStatusRef = useRef('checking')
+  const lastFeedSymbolRef = useRef(selectedSymbol)
   const handleFeedUpdate = useCallback((update) => {
     const now = performance.now()
     // Keep this callback identity stable so quote status changes never remount
     // the chart. Chart ticks continue independently; dashboard metrics refresh
     // at most twice/second, with status transitions applied immediately.
-    if (now - lastFeedUiUpdateRef.current < 500 && update.status === lastFeedStatusRef.current) return
+    if (now - lastFeedUiUpdateRef.current < 500 && update.status === lastFeedStatusRef.current && selectedSymbol === lastFeedSymbolRef.current) return
     lastFeedUiUpdateRef.current = now
     lastFeedStatusRef.current = update.status
+    lastFeedSymbolRef.current = selectedSymbol
     setStoredMarketFeed({ ...update, symbol: selectedSymbol })
   }, [selectedSymbol])
   useEffect(() => {
