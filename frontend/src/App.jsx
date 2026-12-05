@@ -532,14 +532,17 @@ function App() {
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
   const lastFeedUiUpdateRef = useRef(0)
+  const lastFeedStatusRef = useRef('checking')
   const handleFeedUpdate = useCallback((update) => {
     const now = performance.now()
-    // Keep chart ticks flowing at provider speed, but avoid re-rendering the entire
-    // dashboard on every 250ms quote poll. UI metrics refresh at most twice/second.
-    if (now - lastFeedUiUpdateRef.current < 500 && update.status === marketFeed.status) return
+    // Keep this callback identity stable so quote status changes never remount
+    // the chart. Chart ticks continue independently; dashboard metrics refresh
+    // at most twice/second, with status transitions applied immediately.
+    if (now - lastFeedUiUpdateRef.current < 500 && update.status === lastFeedStatusRef.current) return
     lastFeedUiUpdateRef.current = now
+    lastFeedStatusRef.current = update.status
     setMarketFeed(update)
-  }, [marketFeed.status])
+  }, [])
   useEffect(() => {
     lastFeedUiUpdateRef.current = 0
     setMarketFeed({
