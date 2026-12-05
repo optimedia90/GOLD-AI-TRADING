@@ -112,6 +112,22 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
             "status": "ok", "candles": candles, "source": "test"
         },
     )
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok",
+        "symbol": symbol,
+        "price": 2064.0,
+        "bid": 2063.9,
+        "ask": 2064.1,
+        "spread": 0.2,
+        "time": "2026-12-05T10:00:00+00:00",
+        "age_seconds": 1.0,
+        "max_age_seconds": 120,
+        "broker_execution": {
+            "enabled": False,
+            "orders_enabled": False,
+            "mode": "read_only",
+        },
+    })
     monkeypatch.setattr(
         main, "generate_signal",
         lambda data: {
