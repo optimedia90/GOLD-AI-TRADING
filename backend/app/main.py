@@ -426,8 +426,8 @@ async def latest_signal(
         completed_candles, signal.get("candle_time")
     )
 
-    # Shadow-mode integration: calculate confluence alongside the existing signal.
-    # It is exposed for review but does not yet override BUY/SELL direction.
+    # Enforced master-controller integration: confluence and timeframe checks
+    # determine whether a baseline BUY/SELL is approved or converted to WAIT.
     timeframes = ("M5", "M15", "H1", "H4")
     candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
     sources: dict[str, str | None] = {}
@@ -459,8 +459,8 @@ async def latest_signal(
     signal["strategy_profile_comparison"] = compare_strategy_profiles(
         confluence, multi_timeframe, signal.get("strategy_context", {})
     )
-    signal["confluence_filter_mode"] = "shadow"
-    signal["confluence_filter_applied"] = False
+    signal["confluence_filter_mode"] = "enforced"
+    signal["confluence_filter_applied"] = True
 
     history_id = record_signal(symbol, normalized_timeframe, signal)
     shadow_history_id = record_shadow_assessment(symbol, normalized_timeframe, signal)
