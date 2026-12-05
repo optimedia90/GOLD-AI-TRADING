@@ -10,24 +10,18 @@ import {
 const MT5_SUPPORTED_TIMEFRAMES = ['M1','M5','M15','H1','H4','D1']
 
 const agents = [
- ['Trend Analysis Bot','Trend structure and directional bias',88,'Technical'],
- ['Price Action Bot','Candles, patterns and rejection zones',84,'Technical'],
- ['SMC Analysis Bot','Order blocks, BOS and CHoCH',81,'Structure'],
- ['Liquidity Bot','Liquidity pools and stop runs',83,'Structure'],
- ['Support & Resistance Bot','Key levels and supply-demand zones',85,'Levels'],
- ['Indicator Bot','RSI, MACD, EMA and ATR signals',86,'Technical'],
- ['Multi-Timeframe Bot','Higher/lower timeframe alignment',87,'Validation'],
- ['News Intelligence Bot','Macro headlines and event risk',80,'News'],
- ['Volatility Bot','ATR regime and volatility spikes',82,'Risk'],
- ['Entry & Exit Bot','Entry trigger and target planning',90,'Execution'],
- ['Risk Management Bot','Position sizing and exposure checks',94,'Risk'],
- ['Signal Validation Bot','Confluence and duplicate-signal checks',92,'Validation'],
-]
-const events = [
- {time:'09:30',currency:'USD',event:'ADP Employment Change',impact:'High',actual:'—',forecast:'+0.1%',previous:'+0.2%'},
- {time:'11:00',currency:'USD',event:'Existing Home Sales',impact:'Medium',actual:'—',forecast:'4.10M',previous:'4.06M'},
- {time:'14:00',currency:'USD',event:'FOMC Meeting Minutes',impact:'High',actual:'—',forecast:'—',previous:'—'},
- {time:'16:30',currency:'USD',event:'Crude Oil Inventories',impact:'Medium',actual:'—',forecast:'-1.2M',previous:'+0.8M'},
+ ['Trend Analysis Bot','Trend structure and directional bias','Technical'],
+ ['Price Action Bot','Candles, patterns and rejection zones','Technical'],
+ ['SMC Analysis Bot','Order blocks, BOS and CHoCH','Structure'],
+ ['Liquidity Bot','Liquidity pools and stop runs','Structure'],
+ ['Support & Resistance Bot','Key levels and supply-demand zones','Levels'],
+ ['Indicator Bot','RSI, MACD, EMA and ATR signals','Technical'],
+ ['Multi-Timeframe Bot','Higher/lower timeframe alignment','Validation'],
+ ['News Intelligence Bot','Macro headlines and event risk','News'],
+ ['Volatility Bot','ATR regime and volatility spikes','Risk'],
+ ['Entry & Exit Bot','Entry trigger and target planning','Execution'],
+ ['Risk Management Bot','Position sizing and exposure checks','Risk'],
+ ['Signal Validation Bot','Confluence and duplicate-signal checks','Validation'],
 ]
 function PageHeading({eyebrow,title,description,tag='DEMO MODE'}) {
  return <div className="workspace-page-heading"><div><span className="eyebrow">{eyebrow}<i className="live-dot"/> {tag}</span><h2>{title}</h2><p>{description}</p></div><span className="page-demo-tag"><ShieldCheck size={14}/>{tag==='DEMO MODE'?'SIMULATION':tag}</span></div>
@@ -147,34 +141,76 @@ function LiveChartPage({timeframe,setTimeframe}) {
 
 function AnalysisPage() {
  const [tf,setTf]=useState('M15')
- const [factor,setFactor]=useState('All Factors')
- const scores=[['Trend & Structure',86,'gold'],['Momentum',79],['Liquidity',82],['Volatility',68],['Volume Profile',74],['News Context',55,'gold'],['Multi-timeframe',88]]
+ const [profile,setProfile]=useState('balanced')
+ const [report,setReport]=useState(null)
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const apiBase=API_BASE_URL
+ useEffect(()=>{
+  const controller=new AbortController()
+  let active=true
+  setLoading(true)
+  requestIntelligenceReport(apiBase,tf,profile,controller.signal)
+   .then(data=>{if(active){setReport(data);setError('')}})
+   .catch(err=>{if(active&&err.name!=='AbortError'){setReport(null);setError(err.message||'Market analysis is unavailable.')}})
+   .finally(()=>{if(active)setLoading(false)})
+  return ()=>{active=false;controller.abort()}
+ },[apiBase,tf,profile])
+ const assessment=report?.current_assessment
  return <div className="workspace-page">
-  <PageHeading eyebrow="MARKET INTELLIGENCE ENGINE" title="AI Analysis" description="Explainable technical, structure, liquidity and macro context in one analysis workspace"/>
-  <Metrics items={[[ 'Market Bias','BULLISH','Sample composite view','green'],['Trend Strength','82 / 100','Illustrative score'],['Volatility','MODERATE','ATR sample'],['Confluence','5 / 7','Demo factor checks']]}/>
-  <section className="panel page-panel"><div className="analysis-toolbar"><div className="timeframes">{['M1','M5','M15','H1','H4','D1'].map(x=><button key={x} className={tf===x?'selected':''} onClick={()=>setTf(x)}>{x}</button>)}</div><select className="dark-select" value={factor} onChange={e=>setFactor(e.target.value)}><option>All Factors</option><option>Technical</option><option>Structure</option><option>Risk</option></select><span className="muted">Analysis timeframe: {tf}</span></div></section>
-  <div className="page-two-col"><Panel title="Technical Breakdown" icon={Activity}><div className="data-row"><span>Trend direction</span><b className="green">Bullish</b></div><div className="data-row"><span>Market structure</span><b>Higher High · Higher Low</b></div><div className="data-row"><span>RSI (14)</span><b>62.35 · Bullish momentum</b></div><div className="data-row"><span>MACD</span><b className="green">Positive crossover</b></div><div className="data-row"><span>EMA 9 / 21</span><b className="green">Bullish alignment</b></div><div className="data-row"><span>ATR</span><b>8.42 · Moderate</b></div></Panel><Panel title="AI Factor Scores" icon={Brain}>{scores.filter(x=>factor==='All Factors'||(factor==='Technical'&&['Trend & Structure','Momentum','Volume Profile','Multi-timeframe'].includes(x[0]))||(factor==='Structure'&&['Trend & Structure','Liquidity','Multi-timeframe'].includes(x[0]))||(factor==='Risk'&&['Volatility','News Context'].includes(x[0]))).map(x=><Progress key={x[0]} label={x[0]} value={x[1]} color={x[2]}/>)}</Panel></div>
-  <div className="page-two-col"><Panel title="Key Price Zones" icon={Target}><div className="zone-row support"><span>Major Support</span><b>2,640.00</b><small>Sample demand zone</small></div><div className="zone-row support"><span>Intraday Support</span><b>2,644.20</b><small>Illustrative level</small></div><div className="zone-row resistance"><span>Intraday Resistance</span><b>2,655.50</b><small>Illustrative level</small></div><div className="zone-row resistance"><span>Major Resistance</span><b>2,662.00</b><small>Sample supply zone</small></div></Panel><Panel title="Multi-Timeframe Confirmation" icon={BarChart3}><DataTable headers={['Timeframe','Trend','Momentum','Bias']} rows={[['H4','Bullish','Strong','BUY'],['H1','Bullish','Positive','BUY'],['M15','Bullish','Positive','BUY'],['M5','Neutral','Mixed','WAIT'],['M1','Neutral','Weak','WAIT']]}/></Panel></div>
-  <Panel title="AI Reasoning & Validation" icon={Sparkles}><div className="reasoning-list"><div><CheckCircle2/><span><b>Trend confluence</b><small>Higher timeframes show a bullish structure in this sample.</small></span></div><div><CheckCircle2/><span><b>Momentum support</b><small>Illustrative RSI and EMA states agree with the directional bias.</small></span></div><div><AlertTriangle/><span><b>Event risk needs review</b><small>Macro calendar and live feed are not connected.</small></span></div></div></Panel>
-  <Disclaimer>All analysis values are illustrative UI data. The AI inference and live market-data services are not connected.</Disclaimer>
+  <PageHeading eyebrow="LIVE RULE-BASED MARKET ANALYSIS" title="Market Analysis" description="Current completed-candle assessment and transparent rule checks from the backend." tag="RULE BASED"/>
+  <section className="panel page-panel">
+   <div className="analysis-toolbar">
+    <div className="timeframes">{MT5_SUPPORTED_TIMEFRAMES.map(x=><button key={x} className={tf===x?'selected':''} onClick={()=>setTf(x)}>{x}</button>)}</div>
+    <select className="dark-select" value={profile} onChange={e=>setProfile(e.target.value)}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select>
+    <span className="muted">XAUUSD · {tf}</span>
+   </div>
+  </section>
+  {loading&&<div className="empty-state">Loading completed-candle market assessment from MT5…</div>}
+  {error&&<div className="risk-warning">{error}</div>}
+  {assessment&&<>
+   <Metrics items={[
+    ['Current direction',assessment.direction||'WAIT','Rule-based assessment'],
+    ['Rule checklist',assessment.rule_score==null?'—':assessment.rule_score+'%','Not a probability'],
+    ['Checks passed',String(assessment.checks_passed??0)+'/'+String(assessment.checks_total??0),'Deterministic checks'],
+    ['Historical closed',String(report?.historical_outcomes?.closed_trades??0),'Recorded outcomes only']
+   ]}/>
+   <Panel title="Technical and strategy validation" icon={Activity}>
+    <DataTable headers={['Rule check','Status','Evidence']} rows={(assessment.checks||[]).map(item=>[item.name,<span className={'table-pill '+(item.status==='pass'||item.status==='observed'?'buy':'wait')}>{item.status}</span>,item.detail])}/>
+    <p className="muted-paragraph">{assessment.reason||'No explanation returned.'}</p>
+   </Panel>
+   <Panel title="Historical outcomes" icon={BarChart3}>
+    <Metrics items={[
+     ['BUY win rate',report?.historical_outcomes?.BUY?.win_rate_percent==null?'—':report.historical_outcomes.BUY.win_rate_percent+'%',String(report?.historical_outcomes?.BUY?.closed_trades??0)+' closed BUY signals'],
+     ['SELL win rate',report?.historical_outcomes?.SELL?.win_rate_percent==null?'—':report.historical_outcomes.SELL.win_rate_percent+'%',String(report?.historical_outcomes?.SELL?.closed_trades??0)+' closed SELL signals'],
+     ['Pending',String(report?.historical_outcomes?.pending??0),'Awaiting outcome'],
+     ['Historical losses',String(report?.false_signal_diagnostics?.historical_losses??0),'Retrospective only']
+    ]}/>
+   </Panel>
+  </>}
+  <Disclaimer>This page displays backend rule checks, not predictive AI. Missing market data or history is shown as unavailable. No broker orders are placed.</Disclaimer>
  </div>
 }
 
 function BotsPage() {
- const [enabled,setEnabled]=useState(agents.map(()=>true))
- const [master,setMaster]=useState(false)
- const [category,setCategory]=useState('All')
- const [mode,setMode]=useState('Signal Only')
- const [selected,setSelected]=useState(-1)
  const categories=['All','Technical','Structure','Levels','Validation','News','Risk','Execution']
- const active=enabled.filter(Boolean).length
+ const [category,setCategory]=useState('All')
+ const visible=agents.filter(([name,desc,group])=>category==='All'||group===category)
  return <div className="workspace-page">
-  <PageHeading eyebrow="AUTONOMOUS AGENT CONTROL" title="AI Bots Control" description="Manage specialist analysis agents, review health and inspect their responsibilities" tag="LOCAL DEMO CONTROLS"/>
-  <Metrics items={[[ 'Configured Agents','12','Specialist modules'],['Enabled',active+'/12','Local UI toggles'],['Master Controller',master?'PAUSED':'STANDBY','Not connected'],['Operating Mode',mode,'No broker orders']]}/>
-  <Panel title="Master Controller" icon={Bot}><div className="master-control-wide"><div><strong>Gold AI Orchestrator</strong><p>Coordinates analysis modules and validates signal confluence. This interface does not start background agents.</p></div><div className="master-control-actions"><span className={master?'red':'green'}>{master?'PAUSED':'STANDBY'}</span><button className="gold-action" onClick={()=>setMaster(v=>!v)}>{master?<Play size={14}/>:<Pause size={14}/>} {master?'Resume UI':'Pause UI'}</button></div></div><div className="bot-mode-row"><label>Operating mode<select className="dark-select" value={mode} onChange={e=>setMode(e.target.value)}><option>Signal Only</option><option>Analysis Only</option><option>Backtest</option></select></label><button className="signal-filter-reset" onClick={()=>setEnabled(agents.map(()=>true))}><RefreshCw size={14}/> Enable all (UI)</button><button className="signal-filter-reset" onClick={()=>setEnabled(agents.map(()=>false))}><Pause size={14}/> Disable all (UI)</button></div></Panel>
-  <section className="panel page-panel"><div className="panel-heading"><b><Bot size={15} className="gold-text"/> Specialist Agent Registry</b><span className="muted">{active} enabled · UI state only</span></div><div className="bot-category-tabs">{categories.map(c=><button key={c} className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}</button>)}</div><div className="agent-grid">{agents.map(([name,desc,score,group],i)=>({name,desc,score,group,i})).filter(x=>category==='All'||x.group===category).map(x=><article className="agent-card rich-agent" key={x.name}><div className="agent-card-top"><span className="agent-index">{String(x.i+1).padStart(2,'0')}</span><span className={enabled[x.i]?'green':'red'}>{enabled[x.i]?'ENABLED':'DISABLED'}</span></div><strong>{x.name}</strong><p>{x.desc}</p><Progress label="Demo health score" value={x.score}/><div className="agent-card-bottom"><button className="text-action" onClick={()=>setSelected(selected===x.i?-1:x.i)}> {selected===x.i?'Hide details':'Agent details'} </button><Switch label={'Toggle '+x.name} value={enabled[x.i]} onChange={v=>setEnabled(old=>old.map((a,j)=>j===x.i?v:a))}/></div>{selected===x.i&&<div className="agent-detail">Role: {x.group}<br/>Input: Market candles and derived features<br/>Output: Structured analysis contribution</div>}</article>)}</div></section>
-  <Panel title="Agent Activity Log" icon={Clock3}><DataTable headers={['Time','Agent','Activity','State']} rows={agents.slice(0,5).map((a,i)=>[['11:2'+i,'10:5'+i,'10:3'+i,'09:4'+i,'09:1'+i][i],a[0],'Last sample evaluation','Demo / idle'])}/></Panel>
-  <Disclaimer>Agent switches change frontend state only. No Python worker, autonomous process or MT5 execution is started by these controls.</Disclaimer>
+  <PageHeading eyebrow="AGENT ARCHITECTURE" title="AI Bots Control" description="Planned specialist agent registry. Background workers and the Master Controller are not connected." tag="NOT CONNECTED"/>
+  <Metrics items={[[ 'Planned Agents',String(agents.length),'Architecture registry'],['Running Agents','0','No worker service connected'],['Master Controller','OFFLINE','No orchestrator process'],['Broker Execution','DISABLED','Read-only mode']]}/>
+  <section className="panel page-panel">
+   <div className="panel-heading"><b><Bot size={15} className="gold-text"/> Specialist Agent Registry</b><span className="muted">Planned roles · not running</span></div>
+   <div className="bot-category-tabs">{categories.map(item=><button key={item} className={category===item?'active':''} onClick={()=>setCategory(item)}>{item}</button>)}</div>
+   <div className="agent-grid">{visible.map(([name,desc,group],index)=><article className="agent-card rich-agent" key={name}>
+    <div className="agent-card-top"><span className="agent-index">{String(agents.indexOf(visible[index])+1).padStart(2,'0')}</span><span className="red">NOT CONNECTED</span></div>
+    <strong>{name}</strong><p>{desc}</p><div className="agent-card-bottom"><span className="muted">Role: {group}</span><span className="muted">No worker process</span></div>
+   </article>)}</div>
+  </section>
+  <Panel title="Master Controller" icon={Bot}>
+   <div className="empty-state"><Bot size={28}/><strong>Orchestrator service is not implemented</strong><p>Agent health, activity, execution toggles and inter-agent messages will remain unavailable until the backend worker service is built and monitored.</p></div>
+  </Panel>
+  <Disclaimer>Registry entries describe planned responsibilities only. No agents are running, no health scores are fabricated, and no UI toggle can start a trading process.</Disclaimer>
  </div>
 }
 
@@ -426,18 +462,14 @@ function PerformancePage() {
 }
 function NewsPage() {
  const [tab,setTab]=useState('Economic Calendar')
- const [impact,setImpact]=useState('All Impact')
- const [currency,setCurrency]=useState('All')
- const [query,setQuery]=useState('')
- const filtered=events.filter(e=>(impact==='All Impact'||e.impact===impact)&&(currency==='All'||e.currency===currency)&&(!query||e.event.toLowerCase().includes(query.toLowerCase())))
  return <div className="workspace-page">
-  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Monitor scheduled macro releases and review market context before signal decisions"/>
-  <Metrics items={[[ 'Events Listed','04','Sample calendar'],['High Impact','02','Illustrative'],['Medium Impact','02','Illustrative'],['News Provider','OFFLINE','Connect a source']]}/>
+  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Verified calendar and headline data are unavailable until a trusted provider or refreshed local calendar file is configured." tag="PROVIDER OFFLINE"/>
+  <Metrics items={[[ 'Verified Events','0','No calendar feed connected'],['High Impact','—','Not available'],['Medium Impact','—','Not available'],['News Provider','OFFLINE','No provider configured']]}/>
   <div className="news-page-tabs">{['Economic Calendar','Market News','Event Risk Settings'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}</button>)}</div>
-  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays}><div className="history-filters"><label><span>IMPACT</span><select className="dark-select" value={impact} onChange={e=>setImpact(e.target.value)}>{['All Impact','High','Medium','Low'].map(x=><option key={x}>{x}</option>)}</select></label><label><span>CURRENCY</span><select className="dark-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['All','USD','EUR','GBP','JPY'].map(x=><option key={x}>{x}</option>)}</select></label><label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label></div><DataTable headers={['Time','Currency','Event','Impact','Actual','Forecast','Previous']} rows={filtered.map(e=>[e.time,e.currency,e.event,<span className={'impact-tag '+e.impact.toLowerCase()}>{e.impact}</span>,e.actual,e.forecast,e.previous])}/>{filtered.length===0&&<div className="empty-state">No events match these filters.</div>}</Panel>}
-  {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>News provider not connected</strong><p>Connect a trusted news API to show verified headlines, source links and publication times.</p></div></Panel>}
-  {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="Mark affected signal windows for manual review" initial/><SettingLine title="Pause new signals before major releases" detail="Requires signal-engine integration" initial={false}/><SettingLine title="Show post-event volatility warning" detail="Display ATR expansion warning after releases" initial/><SettingLine title="Require manual confirmation after news" detail="UI preference only until backend integration" initial/></Panel>}
-  <Disclaimer>Calendar entries are illustrative examples, not today's verified economic schedule. Live news and calendar provider are not connected.</Disclaimer>
+  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays}><div className="empty-state"><CalendarDays size={28}/><strong>No verified calendar feed</strong><p>Configure a trusted provider or the operator-supplied ECONOMIC_CALENDAR_JSON file. Until then, event timing and impact are unknown and must not be treated as event-free.</p></div></Panel>}
+  {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>News provider not connected</strong><p>No headlines or sentiment scores are generated from sample data.</p></div></Panel>}
+  {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="Preference only; no verified calendar feed is connected" initial={false}/><SettingLine title="Pause new signals before major releases" detail="Not enforced by the signal engine" initial={false}/><SettingLine title="Show post-event volatility warning" detail="Requires verified event times and live ATR monitoring" initial={false}/><SettingLine title="Require manual confirmation after news" detail="Preference only; no execution path exists" initial={false}/></Panel>}
+  <Disclaimer>Calendar/news inputs are unknown while the provider is offline. The signal engine must treat missing event data as unknown risk, not as an event-free window.</Disclaimer>
  </div>
 }
 
