@@ -20,7 +20,7 @@ def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any
         "multi_timeframe_direction": candidate in {"BUY", "SELL"} and multi_timeframe.get("higher_timeframe_bias") == expected_bias,
         "confluence_direction": candidate in {"BUY", "SELL"} and confluence.get("direction") == candidate,
         "confluence_score": candidate in {"BUY", "SELL"} and int(scores.get(candidate, 0)) >= 5 and int(scores.get(candidate, 0)) - int(scores.get(opposing, 0)) >= 2,
-        "news_not_high_risk": not (news.get("status") == "ok" and str(news.get("risk", "")).lower() in {"high", "critical"}),
+        "news_feed_verified": news.get("status") == "ok" and str(news.get("risk", "")).lower() not in {"unknown", "high", "critical"},
         "volatility_not_extreme": not (volatility.get("status") == "ok" and str(volatility.get("label", "")).lower() == "extreme"),
     }
     approved = candidate in {"BUY", "SELL"} and all(checks.values())
