@@ -346,6 +346,8 @@ async def specialist_agent_analysis(
         signal.get("order_blocks_fvg") or {},
         signal.get("premium_discount") or {},
     )
+    signal["strategy_context"] = context
+    signal = apply_master_decision(signal, multi_timeframe, confluence)
     return build_agent_report(signal, context, multi_timeframe, confluence)
 
 
