@@ -810,3 +810,38 @@ def test_btc_backtest_endpoint_uses_binance_spot_and_never_enables_orders(monkey
     assert payload["symbol"] == "BTCUSDT"
     assert payload["data_source"]["provider"] == "Binance Spot public API"
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+
+def test_risk_guard_api_exposes_and_toggles_persistent_kill_switch(tmp_path, monkeypatch):
+    monkeypatch.setenv("RISK_GUARD_DB_PATH", str(tmp_path / "api-guard.sqlite3"))
+    status = client.get("/api/v1/risk/guard")
+    assert status.status_code == 200
+    assert status.json()["kill_switch_enabled"] is False
+
+    enabled = client.post("/api/v1/risk/guard/kill-switch", json={"enabled": True})
+    assert enabled.status_code == 200
+    assert enabled.json()["kill_switch_enabled"] is True
+
+    disabled = client.post("/api/v1/risk/guard/kill-switch", json={"enabled": False})
+    assert disabled.status_code == 200
+    assert disabled.json()["kill_switch_enabled"] is False
+
+
+def test_risk_guard_api_rejects_non_boolean_kill_switch_value():
+    response = client.post("/api/v1/risk/guard/kill-switch", json={"enabled": "yes"})
+    assert response.status_code == 422
+
+
+def test_latest_gold_signal_fails_closed_when_account_risk_is_unavailable(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_account_snapshot", lambda: {
+        "status": "not_connected", "message": "MT5 offline"
+    })
+    response = client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["signal"]["direction"] == "WAIT"
+    assert payload["signal"]["entry"] is None
+    assert "account snapshot unavailable" in payload["signal"]["reason"].lower()
