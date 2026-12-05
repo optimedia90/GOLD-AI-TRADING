@@ -118,7 +118,7 @@ def test_agent_analysis_is_blocked_for_stale_quote(monkeypatch):
         ),
     )
 
-    response = main.client.get("/api/v1/agents/analysis?symbol=XAUUSD&timeframe=M15")
+    response = client.get("/api/v1/agents/analysis?symbol=XAUUSD&timeframe=M15")
 
     assert response.status_code == 200
     payload = response.json()
