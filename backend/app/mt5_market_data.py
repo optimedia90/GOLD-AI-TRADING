@@ -176,15 +176,29 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
             rates = mt5.copy_rates_from_pos(symbol, timeframe_constant, 0, count)
             if rates is None:
                 return {"status": "data_unavailable", "message": str(mt5.last_error()), "candles": []}
-            candles = [{
-                "time": datetime.fromtimestamp(int(row["time"]), tz=timezone.utc).isoformat(),
-                "open": float(row["open"]), "high": float(row["high"]),
-                "low": float(row["low"]), "close": float(row["close"]),
-                "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
-                "real_volume": int(row["real_volume"]),
-            } for row in rates]
+            by_time: dict[int, dict[str, Any]] = {}
+            for row in rates:
+                stamp = int(row["time"])
+                ohlc = {
+                    "open": float(row["open"]), "high": float(row["high"]),
+                    "low": float(row["low"]), "close": float(row["close"]),
+                }
+                if not all(math.isfinite(value) for value in ohlc.values()):
+                    return {"status": "invalid_data", "message": "MT5 returned non-finite OHLC values.", "candles": []}
+                if (
+                    ohlc["high"] < max(ohlc["open"], ohlc["close"], ohlc["low"])
+                    or ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"])
+                ):
+                    return {"status": "invalid_data", "message": "MT5 returned inconsistent OHLC values.", "candles": []}
+                by_time[stamp] = {
+                    "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
+                    **ohlc,
+                    "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
+                    "real_volume": int(row["real_volume"]),
+                }
+            candles = [by_time[key] for key in sorted(by_time)]
             return {
-                "status": "ok", "symbol": symbol, "timeframe": timeframe,
+                "status": "ok" if candles else "empty", "symbol": symbol, "timeframe": timeframe,
                 "count": len(candles), "source": "MetaTrader 5 terminal", "candles": candles,
             }
         except Exception as exc:
