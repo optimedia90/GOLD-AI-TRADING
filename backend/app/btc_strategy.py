@@ -51,7 +51,7 @@ def generate_btc_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
     if len(candles) < 70:
         return {
             "status": "insufficient_data", "direction": "WAIT",
-            "reason": "BTC strategy needs at least 70 MT5 candles.",
+            "reason": "BTC strategy needs at least 70 Binance Spot candles.",
             "entry": None, "stop_loss": None, "take_profits": [],
             "confidence": 0, "risk_reward": None,
             "method": "BTC EMA20/50 + 20-bar breakout + RSI14 + ATR14",
