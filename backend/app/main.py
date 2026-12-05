@@ -26,6 +26,7 @@ from app.news_calendar import list_calendar_events
 from app.llm_provider import get_llm_status, generate_llm_answer
 from app.agents import build_agent_report
 from app.assistant import answer_market_question
+from app.btc_backtesting import run_btc_backtest
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
 
@@ -664,6 +665,42 @@ def _run_historical_backtest(symbol: str, timeframe: str, days: int, spread_pric
     report = run_backtest(market_data["candles"], symbol=symbol, timeframe=timeframe, spread_price=spread_price, slippage_price=slippage_price)
     report["data_source"] = {"provider": market_data["source"], "timezone": market_data["timezone"], "requested_start": market_data["requested_start"], "requested_end": market_data["requested_end"], "first_candle_time": market_data["first_candle_time"], "last_candle_time": market_data["last_candle_time"], "candles_received": market_data["count"], "history_note": "Only history available from the connected broker/MT5 terminal is returned."}
     report["days_requested"] = days
+    return report
+
+
+@app.get("/api/v1/backtesting/btc", tags=["backtesting"])
+async def btc_historical_backtest(
+    timeframe: str = Query(default="M15"),
+    count: int = Query(default=500, ge=72, le=500),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+    fee_rate: float = Query(default=0.0, ge=0, lt=1),
+) -> dict[str, Any]:
+    """Run BTCUSDT Binance Spot simulation; never routes orders to Binance or MT5."""
+    normalized = timeframe.upper()
+    if normalized not in {"M1", "M5", "M15", "M30", "H1", "H4", "D1"}:
+        raise HTTPException(status_code=422, detail="Unsupported BTC backtest timeframe.")
+    market_data = get_binance_candles(normalized, count)
+    if market_data.get("status") != "ok":
+        return {
+            "status": market_data.get("status", "unavailable"),
+            "symbol": "BTCUSDT", "timeframe": normalized,
+            "message": market_data.get("message", "Binance Spot candle data unavailable."),
+            "data_source": "Binance Spot public API",
+            "broker_execution": {"enabled": False, "orders_enabled": False},
+        }
+    report = run_btc_backtest(
+        market_data["candles"], timeframe=normalized,
+        spread_price=spread_price, slippage_price=slippage_price,
+        fee_rate=fee_rate,
+    )
+    report["data_source"] = {
+        "provider": market_data.get("source"),
+        "candles_received": market_data.get("count", 0),
+        "first_candle_time": market_data["candles"][0].get("time"),
+        "last_candle_time": market_data["candles"][-1].get("time"),
+        "history_note": "Limited to the most recent Binance Spot klines returned by the public API.",
+    }
     return report
 
 
