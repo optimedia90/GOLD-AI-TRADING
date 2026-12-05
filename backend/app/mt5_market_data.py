@@ -403,6 +403,41 @@ def calculate_position_size(
 
 
 
+
+def assess_tick_freshness(
+    bid: float,
+    ask: float,
+    timestamp: datetime,
+    *,
+    now: datetime | None = None,
+    max_age_seconds: int = 120,
+) -> dict[str, Any]:
+    """Validate quote prices and timestamp; freshness is diagnostic, never a trade signal."""
+    if timestamp.tzinfo is None:
+        return {"status": "invalid", "is_fresh": False, "reason": "Tick timestamp must be timezone-aware."}
+    if max_age_seconds < 0:
+        raise ValueError("max_age_seconds must be non-negative.")
+    if not math.isfinite(bid) or not math.isfinite(ask) or bid <= 0 or ask <= 0:
+        return {"status": "invalid", "is_fresh": False, "reason": "Bid and ask must be positive finite prices."}
+    if ask < bid:
+        return {"status": "invalid", "is_fresh": False, "reason": "Ask price is below bid price."}
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        raise ValueError("now must be timezone-aware.")
+    age = (current.astimezone(timezone.utc) - timestamp.astimezone(timezone.utc)).total_seconds()
+    if age < -5:
+        return {"status": "invalid", "is_fresh": False, "age_seconds": round(age, 3),
+                "reason": "Tick timestamp is unexpectedly in the future."}
+    fresh = age <= max_age_seconds
+    return {
+        "status": "fresh" if fresh else "stale",
+        "is_fresh": fresh,
+        "age_seconds": round(max(0.0, age), 3),
+        "max_age_seconds": max_age_seconds,
+        "reason": None if fresh else "Latest broker quote is older than the freshness threshold.",
+    }
+
+
 def get_tick(symbol: str) -> dict[str, Any]:
     """Return the latest broker quote using the persistent read-only MT5 session."""
     mt5 = _load_mt5()
@@ -429,11 +464,16 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 return {"status": "data_unavailable", "message": "MT5 returned an empty bid/ask quote."}
             time_msc = int(getattr(tick, "time_msc", 0) or 0)
             timestamp = time_msc / 1000 if time_msc > 0 else int(tick.time)
+            tick_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+            freshness = assess_tick_freshness(bid, ask, tick_time)
+            if freshness["status"] == "invalid":
+                return {"status": "data_unavailable", "message": freshness["reason"],
+                        "freshness": freshness, "symbol": symbol}
             return {
                 "status": "ok", "symbol": symbol, "price": price,
                 "bid": bid, "ask": ask, "spread": round(ask - bid, 10) if bid and ask else None,
-                "time": datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat(),
-                "time_msc": time_msc or None,
+                "time": tick_time.isoformat(), "time_msc": time_msc or None,
+                "freshness": freshness,
                 "source": "MetaTrader 5 terminal",
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
             }
