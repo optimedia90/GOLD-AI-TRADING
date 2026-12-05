@@ -56,12 +56,14 @@ def _utc_session(candle_time: str | None) -> dict[str, Any]:
 def analyze_strategy_context(candles: list[dict[str, Any]], candle_time: str | None = None) -> dict[str, Any]:
     """ADX trend strength, ATR volatility regime, UTC session and news-feed availability."""
     session = _utc_session(candle_time or (candles[-1].get("time") if candles else None))
+    # Evaluate news against current UTC time, not an old candle timestamp.
+    news_as_of = datetime.now(timezone.utc).isoformat()
     if len(candles) < 40:
         return {"status": "insufficient_data",
                 "trend_strength": {"status": "insufficient_data", "adx_14": None, "label": "unknown"},
                 "volatility_regime": {"status": "insufficient_data", "atr_14": None, "label": "unknown"},
                 "session": session,
-                "news_risk": assess_news_risk(candle_time or (candles[-1].get("time") if candles else None))}
+                "news_risk": assess_news_risk(news_as_of)}
     adx = _adx(candles)
     ranges = _true_ranges(candles)
     atr = sum(ranges[-14:]) / 14
@@ -82,6 +84,6 @@ def analyze_strategy_context(candles: list[dict[str, Any]], candle_time: str | N
                               "atr_14": round(atr, 6), "percentile": percentile, "label": volatility,
                               "method": "14-bar mean true range ranked against recent rolling values."},
         "session": session,
-        "news_risk": assess_news_risk(candle_time or candles[-1].get("time")),
+        "news_risk": assess_news_risk(news_as_of),
         "mode": "context_only_no_signal_override",
     }
