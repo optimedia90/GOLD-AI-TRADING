@@ -17,6 +17,7 @@ from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
 from app.market_sessions import get_market_session
+from app.news_calendar import list_calendar_events
 from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -91,6 +92,14 @@ async def system_status() -> dict[str, Any]:
 async def market_data_session() -> dict[str, Any]:
     """Return indicative DST-aware FX sessions; not broker-specific gold hours."""
     return get_market_session()
+
+
+@app.get("/api/v1/news/calendar", tags=["news"])
+async def news_calendar(
+    days: int = Query(default=7, ge=1, le=30),
+) -> dict[str, Any]:
+    """Return validated events from the operator-supplied local calendar file."""
+    return list_calendar_events(days_ahead=days)
 
 
 @app.get("/api/v1/market-data/candles", tags=["market-data"])
