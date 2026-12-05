@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
  Activity, AlertTriangle, ArrowUpRight, BarChart3, BellRing,
- Bot, Brain, CalendarDays, CheckCircle2, Clock3, Download,
+ Bot, Brain, CalendarDays, CheckCircle2, Download,
  Gauge, LineChart, Newspaper, Play, RefreshCw, Search, Settings2,
  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target,
  TrendingUp, Zap
@@ -157,7 +157,7 @@ function AnalysisPage() {
   <PageHeading eyebrow="LIVE RULE-BASED MARKET ANALYSIS" title="Market Analysis" description="Current completed-candle assessment and transparent rule checks from the backend." tag="RULE BASED"/>
   <section className="panel page-panel">
    <div className="analysis-toolbar">
-    <div className="timeframes">{MT5_SUPPORTED_TIMEFRAMES.map(x=><button key={x} className={tf===x?'selected':''} onClick={()=>setTf(x)}>{x}</button>)}</div>
+    <div className="timeframes">{MT5_SUPPORTED_TIMEFRAMES.map(x=><button key={x} className={tf===x?'selected':''} onClick={()=>{setTf(x);setReport(null);setLoading(true)}}>{x}</button>)}</div>
     <select className="dark-select" value={profile} onChange={e=>{setProfile(e.target.value);setReport(null);setLoading(true)}}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select>
     <span className="muted">XAUUSD · {tf}</span>
    </div>
