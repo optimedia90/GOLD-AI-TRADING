@@ -177,11 +177,19 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: 'MT5 returned an invalid tick.', roundTripMs: requestRttMs })
           return
         }
-        const tickAgeMs = Math.max(0, Date.now() - tickTimeMsc)
+        const freshness = tick.freshness || null
+        const tickAgeMs = freshness && Number.isFinite(Number(freshness.age_seconds))
+          ? Math.round(Number(freshness.age_seconds) * 1000)
+          : Math.max(0, Date.now() - tickTimeMsc)
+        const isFresh = freshness
+          ? freshness.is_fresh === true && freshness.status === 'fresh'
+          : tickAgeMs <= 120000
         onFeedUpdate({
-          status: tickAgeMs > 5000 ? 'stale' : 'connected',
+          status: isFresh ? 'connected' : 'stale',
           price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal',
           roundTripMs: requestRttMs, tickAgeMs,
+          freshnessStatus: freshness?.status || (isFresh ? 'fresh' : 'stale'),
+          freshnessThresholdMs: Number(freshness?.max_age_seconds || 120) * 1000,
         })
         if (tickTimeMsc <= lastTickTimeMsc) return
         lastTickTimeMsc = tickTimeMsc
