@@ -44,12 +44,12 @@ def test_session_rejects_naive_datetime():
         raise AssertionError("naive datetime should be rejected")
 
 
-def test_rollover_is_distinguished_from_market_closed():
-    result = get_market_session(datetime(2026, 12, 7, 6, 0, tzinfo=timezone.utc))
+def test_session_overlap_is_explicitly_distinguished_from_single_session():
+    result = get_market_session(datetime(2026, 12, 7, 14, 0, tzinfo=timezone.utc))
 
     assert result["status"] == "open"
-    assert result["session_state"] == "transition"
-    assert result["session"] == "Rollover / Session Transition"
+    assert result["session_state"] == "overlap"
+    assert result["session"] == "London / New York Overlap"
     assert result["market_status_label"] == "FX market open"
 
 
