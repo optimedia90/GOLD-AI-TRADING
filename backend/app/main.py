@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size
+from app.mt5_market_data import TIMEFRAMES, connection_status, reconnect_diagnostics, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
@@ -138,6 +138,48 @@ async def system_status() -> dict[str, Any]:
 async def market_data_session() -> dict[str, Any]:
     """Return indicative DST-aware FX sessions; not broker-specific gold hours."""
     return get_market_session()
+
+
+@app.get("/api/v1/market-data/diagnostics", tags=["market-data", "system"])
+async def market_data_diagnostics(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+) -> dict[str, Any]:
+    """Combine API, MT5 terminal, broker quote freshness and reconnect diagnostics."""
+    terminal = connection_status()
+    tick = get_tick(symbol)
+    freshness = tick.get("freshness") or {}
+    terminal_connected = terminal.get("connected") is True
+    tick_fresh = tick.get("status") == "ok" and freshness.get("is_fresh") is True
+    session = get_market_session()
+    return {
+        "status": "ok",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "api": {"status": "online"},
+        "mt5_terminal": {
+            "status": terminal.get("status", "unknown"),
+            "connected": terminal_connected,
+            "provider": terminal.get("provider", "MetaTrader 5"),
+            "server": terminal.get("server"),
+            "message": terminal.get("message"),
+        },
+        "broker_quote": {
+            "status": "fresh" if tick_fresh else freshness.get("status", tick.get("status", "unavailable")),
+            "symbol": symbol,
+            "connected": tick.get("status") == "ok",
+            "is_fresh": tick_fresh,
+            "bid": tick.get("bid"),
+            "ask": tick.get("ask"),
+            "spread": tick.get("spread"),
+            "tick_time": tick.get("time"),
+            "age_seconds": freshness.get("age_seconds"),
+            "max_age_seconds": freshness.get("max_age_seconds", 120),
+            "message": freshness.get("reason") or tick.get("message"),
+            "source": tick.get("source", "MetaTrader 5 terminal"),
+        },
+        "reconnect": reconnect_diagnostics(),
+        "market_session": session,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    }
 
 
 @app.get("/api/v1/news/calendar", tags=["news"])

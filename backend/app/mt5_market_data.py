@@ -26,6 +26,10 @@ DEFAULT_SYMBOL = "XAUUSD"
 _mt5_lock = RLock()
 _mt5_module: Any = None
 _mt5_initialized = False
+_reconnect_attempts = 0
+_last_reconnect_at: str | None = None
+_last_reconnect_result: str = "not_attempted"
+_last_reconnect_error: str | None = None
 
 
 def _load_mt5():
@@ -39,14 +43,14 @@ def _load_mt5():
 def _ensure_initialized(mt5: Any) -> bool:
     """Keep a healthy terminal session and attempt one reconnect after a drop."""
     global _mt5_module, _mt5_initialized
+    global _reconnect_attempts, _last_reconnect_at, _last_reconnect_result, _last_reconnect_error
     if _mt5_module is not mt5:
         _mt5_module = mt5
         _mt5_initialized = False
+    was_initialized = _mt5_initialized
 
     terminal_info = getattr(mt5, "terminal_info", None)
     if _mt5_initialized:
-        # The official MT5 API can remain initialized after the terminal loses
-        # its broker connection. Do not equate initialize() with a live feed.
         if not callable(terminal_info):
             return True
         try:
@@ -61,9 +65,16 @@ def _ensure_initialized(mt5: Any) -> bool:
             pass
         _mt5_initialized = False
 
+    if was_initialized:
+        _reconnect_attempts += 1
+        _last_reconnect_at = datetime.now(timezone.utc).isoformat()
+        _last_reconnect_error = None
     try:
         _mt5_initialized = bool(mt5.initialize())
         if not _mt5_initialized:
+            if was_initialized:
+                _last_reconnect_result = "failed"
+                _last_reconnect_error = str(mt5.last_error())
             return False
         if callable(terminal_info):
             terminal = terminal_info()
@@ -73,11 +84,33 @@ def _ensure_initialized(mt5: Any) -> bool:
                 except Exception:
                     pass
                 _mt5_initialized = False
+                if was_initialized:
+                    _last_reconnect_result = "terminal_not_connected"
+                    _last_reconnect_error = "MT5 initialized but terminal is not connected to broker."
                 return False
+        if was_initialized:
+            _last_reconnect_result = "connected"
+            _last_reconnect_error = None
         return True
-    except Exception:
+    except Exception as exc:
         _mt5_initialized = False
+        if was_initialized:
+            _last_reconnect_result = "error"
+            _last_reconnect_error = str(exc)
         return False
+
+
+def reconnect_diagnostics() -> dict[str, Any]:
+    """Expose process-local reconnect observations; no credentials or account IDs."""
+    with _mt5_lock:
+        return {
+            "attempts": _reconnect_attempts,
+            "last_attempt_at": _last_reconnect_at,
+            "last_result": _last_reconnect_result,
+            "last_error": _last_reconnect_error,
+            "policy": "one synchronous reconnect attempt when the terminal connection is detected as dropped",
+            "scope": "current API process lifetime",
+        }
 
 
 def _shutdown_mt5() -> None:
