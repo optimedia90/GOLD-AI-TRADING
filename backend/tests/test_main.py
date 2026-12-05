@@ -180,11 +180,16 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     signal = payload["signal"]
-    assert signal["direction"] == "BUY"
-    assert signal["confluence_filter_mode"] == "shadow"
-    assert signal["confluence_filter_applied"] is False
+    # The master controller now enforces confluence; a baseline BUY without
+    # matching timeframe and specialist evidence must be blocked to WAIT.
+    assert signal["direction"] == "WAIT"
+    assert signal["master_decision"]["status"] == "blocked"
+    assert signal["master_decision"]["candidate_direction"] == "BUY"
+    assert signal["master_decision"]["checks"]["confluence_direction"] is False
     assert signal["multi_timeframe"]["status"] == "ok"
     assert signal["confluence"]["direction"] == "WAIT"
+    assert signal["confluence_filter_mode"] == "enforced"
+    assert signal["confluence_filter_applied"] is True
     assert payload["broker_execution"]["orders_enabled"] is False
 
 
