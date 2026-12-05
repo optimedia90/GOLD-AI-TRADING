@@ -22,7 +22,20 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
         if stamp.tzinfo is None:
             raise ValueError("as_of timestamp must include timezone")
         stamp = stamp.astimezone(timezone.utc)
-        payload = json.loads(Path(path_value).expanduser().read_text(encoding="utf-8"))
+        calendar_path = Path(path_value).expanduser()
+        file_stat = calendar_path.stat()
+        max_age_hours = float(os.getenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "24"))
+        if max_age_hours <= 0:
+            raise ValueError("ECONOMIC_CALENDAR_MAX_AGE_HOURS must be positive")
+        file_age_seconds = max(0.0, datetime.now(timezone.utc).timestamp() - file_stat.st_mtime)
+        if file_age_seconds > max_age_hours * 3600:
+            return {
+                "status": "stale", "risk": "unknown",
+                "reason": "Economic calendar file is stale; event risk cannot be cleared.",
+                "file_age_seconds": round(file_age_seconds, 1),
+                "max_age_hours": max_age_hours,
+            }
+        payload = json.loads(calendar_path.read_text(encoding="utf-8"))
         events = payload.get("events", []) if isinstance(payload, dict) else None
         if not isinstance(events, list):
             raise ValueError("calendar JSON must contain an events array")
