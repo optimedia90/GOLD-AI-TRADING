@@ -601,3 +601,84 @@ def get_account_snapshot() -> dict[str, Any]:
                 "status": "error", "message": str(exc),
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
             }
+
+
+
+def get_open_positions_snapshot() -> dict[str, Any]:
+    """Read current MT5 positions and estimate stop-loss exposure in account currency.
+
+    Positions without a stop loss are reported as unprotected; their downside risk
+    is deliberately not fabricated or treated as zero. This function never trades.
+    """
+    mt5 = _load_mt5()
+    if mt5 is None:
+        return {"status": "unavailable", "message": "MetaTrader5 package is not installed.",
+                "positions": [], "broker_execution": {"enabled": False, "orders_enabled": False}}
+    with _mt5_lock:
+        try:
+            if not _ensure_initialized(mt5):
+                return {"status": "not_connected", "message": str(mt5.last_error()),
+                        "positions": [], "broker_execution": {"enabled": False, "orders_enabled": False}}
+            account = mt5.account_info()
+            if account is None:
+                return {"status": "account_unavailable", "message": str(mt5.last_error()),
+                        "positions": [], "broker_execution": {"enabled": False, "orders_enabled": False}}
+            positions = mt5.positions_get()
+            if positions is None:
+                return {"status": "positions_unavailable", "message": str(mt5.last_error()),
+                        "positions": [], "broker_execution": {"enabled": False, "orders_enabled": False}}
+            buy_type = getattr(mt5, "POSITION_TYPE_BUY", 0)
+            sell_type = getattr(mt5, "POSITION_TYPE_SELL", 1)
+            calc_profit = getattr(mt5, "order_calc_profit", None)
+            items = []
+            known_risk = 0.0
+            unknown_risk_count = 0
+            for position in positions:
+                p_type = getattr(position, "type", None)
+                direction = "BUY" if p_type == buy_type else "SELL" if p_type == sell_type else "UNKNOWN"
+                volume = float(getattr(position, "volume", 0.0) or 0.0)
+                entry = float(getattr(position, "price_open", 0.0) or 0.0)
+                stop = float(getattr(position, "sl", 0.0) or 0.0)
+                symbol = str(getattr(position, "symbol", ""))
+                risk = None
+                risk_status = "unprotected_stop_missing"
+                if direction in {"BUY", "SELL"} and volume > 0 and entry > 0 and stop > 0:
+                    order_type = getattr(mt5, "ORDER_TYPE_BUY" if direction == "BUY" else "ORDER_TYPE_SELL", None)
+                    if callable(calc_profit) and order_type is not None:
+                        estimate = calc_profit(order_type, symbol, volume, entry, stop)
+                        if estimate is not None:
+                            risk = round(abs(float(estimate)), 2)
+                            if math.isfinite(risk):
+                                known_risk += risk
+                                risk_status = "estimated_to_stop_loss"
+                            else:
+                                risk = None
+                                risk_status = "risk_calculation_invalid"
+                        else:
+                            risk_status = "risk_calculation_unavailable"
+                    else:
+                        risk_status = "risk_calculation_unavailable"
+                else:
+                    risk_status = "position_data_invalid" if direction == "UNKNOWN" or volume <= 0 or entry <= 0 else risk_status
+                if risk is None:
+                    unknown_risk_count += 1
+                items.append({
+                    "ticket": getattr(position, "ticket", None), "symbol": symbol,
+                    "direction": direction, "volume_lots": volume,
+                    "entry_price": entry, "stop_loss": stop or None,
+                    "take_profit": float(getattr(position, "tp", 0.0) or 0.0) or None,
+                    "floating_profit": float(getattr(position, "profit", 0.0) or 0.0),
+                    "risk_to_stop_loss": risk, "risk_status": risk_status,
+                })
+            return {
+                "status": "ok", "count": len(items),
+                "account_currency": getattr(account, "currency", None),
+                "known_stop_loss_risk": round(known_risk, 2),
+                "unknown_risk_positions": unknown_risk_count,
+                "positions": items,
+                "risk_note": "Known risk is broker order_calc_profit exposure to each recorded stop loss. Missing stops or failed calculations remain unknown, not zero.",
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+            }
+        except Exception as exc:
+            return {"status": "error", "message": str(exc), "positions": [],
+                    "broker_execution": {"enabled": False, "orders_enabled": False}}
