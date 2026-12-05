@@ -72,8 +72,9 @@ def _ensure_initialized(mt5: Any) -> bool:
     try:
         _mt5_initialized = bool(mt5.initialize())
         if not _mt5_initialized:
-            _last_reconnect_result = "failed"
-            _last_reconnect_error = str(mt5.last_error())
+            if was_initialized:
+                _last_reconnect_result = "failed"
+                _last_reconnect_error = str(mt5.last_error())
             return False
         if callable(terminal_info):
             terminal = terminal_info()
@@ -83,15 +84,19 @@ def _ensure_initialized(mt5: Any) -> bool:
                 except Exception:
                     pass
                 _mt5_initialized = False
-                _last_reconnect_result = "terminal_not_connected"
-                _last_reconnect_error = "MT5 initialized but terminal is not connected to broker."
+                if was_initialized:
+                    _last_reconnect_result = "terminal_not_connected"
+                    _last_reconnect_error = "MT5 initialized but terminal is not connected to broker."
                 return False
-        _last_reconnect_result = "connected"
+        if was_initialized:
+            _last_reconnect_result = "connected"
+            _last_reconnect_error = None
         return True
     except Exception as exc:
         _mt5_initialized = False
-        _last_reconnect_result = "error"
-        _last_reconnect_error = str(exc)
+        if was_initialized:
+            _last_reconnect_result = "error"
+            _last_reconnect_error = str(exc)
         return False
 
 
