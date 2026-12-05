@@ -596,3 +596,26 @@ def test_d1_is_a_supported_live_market_data_timeframe():
     from app.mt5_market_data import TIMEFRAMES
 
     assert TIMEFRAMES["D1"] == "TIMEFRAME_D1"
+
+
+def test_broker_native_position_size_endpoint_is_read_only(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "calculate_position_size", lambda symbol, direction, entry, stop_loss, risk_percent: {
+        "status": "ok",
+        "symbol": symbol,
+        "direction": direction,
+        "recommended_volume_lots": 0.02,
+        "account_currency": "USDT",
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    })
+
+    response = client.get(
+        "/api/v1/risk/position-size?symbol=XAUUSD&direction=BUY&entry=4000&stop_loss=3990&risk_percent=1"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["recommended_volume_lots"] == 0.02
+    assert payload["account_currency"] == "USDT"
+    assert payload["broker_execution"]["orders_enabled"] is False
