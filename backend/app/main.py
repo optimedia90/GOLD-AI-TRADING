@@ -16,6 +16,7 @@ from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.btc_strategy import generate_btc_signal
 from app.master_decision import apply_master_decision
+from app.risk_guard import get_risk_guard_state, set_kill_switch, evaluate_signal_risk
 from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
@@ -368,6 +369,24 @@ async def latest_signal(
 
     # BTC uses the live Binance public ticker; MT5 symbols retain the 120-second quote gate.
     is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    # Gold/MT5 signal approvals require verified account risk and an inactive kill switch.
+    if not is_btc:
+        account_risk = evaluate_signal_risk(get_account_snapshot())
+        if not account_risk.get("allowed"):
+            blocked_signal = {
+                "status": "no_trade", "direction": "WAIT",
+                "reason": account_risk.get("reason", "Risk guard blocked signal generation."),
+                "entry": None, "stop_loss": None, "take_profits": [],
+                "confidence": 0, "risk_reward": None,
+                "risk_guard": account_risk,
+            }
+            return {
+                "status": "ok", "symbol": symbol, "timeframe": normalized_timeframe,
+                "signal": blocked_signal,
+                "risk_guard": account_risk,
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+            }
+
     tick_data = get_binance_ticker() if is_btc else get_tick(symbol)
     if tick_data.get("status") != "ok":
         return {
@@ -524,6 +543,21 @@ async def risk_position_size(
 ) -> dict[str, Any]:
     """Calculate volume with MT5 broker P/L conversion; this endpoint never sends orders."""
     return calculate_position_size(symbol, direction, entry, stop_loss, risk_percent)
+
+
+@app.get("/api/v1/risk/guard", tags=["risk"])
+async def risk_guard_status() -> dict[str, Any]:
+    """Return persistent emergency stop and daily-loss guard state."""
+    return get_risk_guard_state()
+
+
+@app.post("/api/v1/risk/guard/kill-switch", tags=["risk"])
+async def risk_guard_kill_switch(payload: dict[str, Any]) -> dict[str, Any]:
+    """Enable/disable the persistent signal and paper-entry emergency stop."""
+    enabled = payload.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=422, detail="enabled must be a boolean.")
+    return set_kill_switch(enabled)
 
 
 @app.get("/api/v1/risk/monitor", tags=["risk"])
