@@ -279,7 +279,7 @@ function SignalCard({ timeframe }) {
         if (!response.ok) throw new Error(data.detail || 'Signal API request failed.')
         if (!cancelled) {
           setPayload(data)
-          setFeedState(data.status === 'ok' ? 'connected' : 'unavailable')
+          setFeedState(data.status === 'ok' ? 'connected' : data.status === 'blocked' ? 'blocked' : 'unavailable')
         }
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
@@ -300,33 +300,46 @@ function SignalCard({ timeframe }) {
 
   const signal = payload?.signal
   const direction = signal?.direction || 'WAIT'
-  const isSetup = direction === 'BUY' || direction === 'SELL'
-  const formatPrice = value => Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  const isSetup = feedState === 'connected' && (direction === 'BUY' || direction === 'SELL')
+  const marketData = payload?.market_data || {}
+  const formatPrice = value => value !== null && value !== undefined && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  const formatAge = value => Number.isFinite(Number(value)) ? Number(value) < 60 ? Math.round(Number(value)) + 's' : (Number(value) / 60).toFixed(1) + 'm' : '—'
   const takeProfits = signal?.take_profits || []
   const DirectionIcon = direction === 'SELL' ? ArrowDownRight : direction === 'BUY' ? TrendingUp : Clock3
+  const feedLabel = {
+    connected: 'FRESH TICK · ANALYSIS READY',
+    blocked: 'SIGNAL BLOCKED · STALE TICK',
+    unavailable: 'MARKET DATA UNAVAILABLE',
+    offline: 'API OFFLINE',
+    unsupported: 'TIMEFRAME UNSUPPORTED',
+    loading: 'CHECKING MARKET DATA',
+  }[feedState] || 'WAITING FOR DATA'
 
   return (
     <section className="panel signal-panel">
       <div className="panel-heading">
         <div className="heading-label"><span className="gold-icon"><Sparkles size={17} /></span> Rule-Based Trading Signal</div>
-        <span className="confidence-pill"><span /> {feedState === 'connected' ? 'MT5 LIVE ANALYSIS' : feedState === 'loading' ? 'LOADING' : 'NO LIVE SIGNAL'}</span>
+        <span className="confidence-pill"><span /> {feedLabel}</span>
       </div>
-      <div className="signal-direction"><DirectionIcon size={28} /> <span>{direction} XAUUSD</span></div>
+      <div className="signal-direction"><DirectionIcon size={28} /> <span>{isSetup ? direction : 'WAIT'} XAUUSD</span></div>
       <div className="signal-levels">
-        <div><span><Wallet size={15} /> Entry Price</span><strong>{formatPrice(signal?.entry)}</strong></div>
-        <div><span><ShieldCheck size={15} /> Stop Loss (SL)</span><strong className="red">{formatPrice(signal?.stop_loss)}</strong></div>
-        {[0, 1, 2].map(index => <div key={index}><span><Target size={15} /> Take Profit {index + 1} (TP{index + 1})</span><strong className="green">{formatPrice(takeProfits[index]?.price)}</strong></div>)}
+        <div><span><Wallet size={15} /> Entry Price</span><strong>{isSetup ? formatPrice(signal?.entry) : '—'}</strong></div>
+        <div><span><ShieldCheck size={15} /> Stop Loss (SL)</span><strong className="red">{isSetup ? formatPrice(signal?.stop_loss) : '—'}</strong></div>
+        {[0, 1, 2].map(index => <div key={index}><span><Target size={15} /> Take Profit {index + 1} (TP{index + 1})</span><strong className="green">{isSetup ? formatPrice(takeProfits[index]?.price) : '—'}</strong></div>)}
       </div>
       <div className="signal-meta"><span>Risk : Reward</span><b>{isSetup ? signal?.risk_reward || 'ATR-based' : '—'}</b></div>
       <div className="signal-meta"><span>Rule checklist score</span><b>{isSetup ? (signal?.confidence ?? 0) + '%' : '—'}</b></div>
       <div className="meter"><span style={{ width: (isSetup ? signal?.confidence || 0 : 0) + '%' }} /></div>
-      <div className="signal-validity"><span>Signal status</span><b><Clock3 size={14} /> {feedState === 'connected' ? signal?.status?.toUpperCase().replace('_', ' ') : feedState.toUpperCase()}</b></div>
-      <p className="demo-note"><AlertTriangle size={13} /> {signal?.reason || (feedState === 'offline' ? 'Backend unavailable. Start the FastAPI server.' : feedState === 'unsupported' ? 'D1 is not enabled for the MT5 signal engine.' : 'Waiting for MT5 signal data.')} No broker orders are enabled.</p>
+      <div className="signal-validity"><span>Signal status</span><b><Clock3 size={14} /> {isSetup ? signal?.status?.toUpperCase().replace('_', ' ') : feedState === 'blocked' ? 'WAIT · BLOCKED' : feedState.toUpperCase()}</b></div>
+      {feedState === 'blocked' && (
+        <div className="signal-meta"><span>Tick freshness</span><b>STALE · {formatAge(marketData.age_seconds)} old (limit {formatAge(marketData.max_age_seconds)})</b></div>
+      )}
+      {marketData.tick_time && <p className="demo-note">Last broker tick: {new Date(marketData.tick_time).toLocaleString()} · {marketData.source || 'MetaTrader 5'}</p>}
+      <p className="demo-note"><AlertTriangle size={13} /> {payload?.message || signal?.reason || (feedState === 'offline' ? 'Backend unavailable. Start the FastAPI server.' : feedState === 'unsupported' ? 'This timeframe is not enabled for the MT5 signal engine.' : feedState === 'blocked' ? 'WAIT — MARKET DATA STALE. Signal generation and history recording are blocked until a fresh broker quote arrives.' : 'Waiting for MT5 signal data.')} No broker orders are enabled.</p>
       {payload?.source && <p className="demo-note">Source: {payload.source} · {timeframe} · Completed candle analysis</p>}
     </section>
   )
 }
-
 function BotsPanel({ timeframe }) {
   const agentNames = ['Trend Analysis', 'Price Action', 'SMC Analysis', 'Liquidity', 'Support & Resistance', 'Indicator Analysis', 'Multi-Timeframe', 'News Intelligence', 'Volatility', 'Entry & Exit Planning', 'Risk Management', 'Signal Validation']
   const [report, setReport] = useState(null)
