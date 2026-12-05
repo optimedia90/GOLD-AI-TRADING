@@ -26,7 +26,7 @@ from app.llm_provider import get_llm_status, generate_llm_answer
 from app.agents import build_agent_report
 from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
-from app.paper_trading import init_paper_account, get_account as get_paper_account, list_positions as list_paper_positions, list_ledger as list_paper_ledger, open_position as open_paper_position, close_position as close_paper_position, reset_account as reset_paper_account
+from app.paper_trading import init_paper_account, get_account as get_paper_account, list_positions as list_paper_positions, list_ledger as list_paper_ledger, list_closed_positions as list_paper_history, open_position as open_paper_position, close_position as close_paper_position, reset_account as reset_paper_account
 
 
 def _cors_origins() -> list[str]:
@@ -184,6 +184,11 @@ async def paper_trading_positions() -> dict[str, Any]:
         _refresh_paper_stops(tick)
     mark = (float(tick["bid"]) + float(tick["ask"])) / 2 if fresh else None
     return {**list_paper_positions(mark), "quote_status": "fresh" if fresh else "stale_or_unavailable"}
+
+
+@app.get("/api/v1/paper-trading/history", tags=["paper-trading"])
+async def paper_trading_history(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+    return list_paper_history(limit)
 
 
 @app.get("/api/v1/paper-trading/ledger", tags=["paper-trading"])
