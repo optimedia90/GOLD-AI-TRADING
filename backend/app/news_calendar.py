@@ -7,7 +7,7 @@ No network calls or assumed calendar data are used.
 from __future__ import annotations
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -95,7 +95,7 @@ def list_calendar_events(days_ahead: int = 7, now: datetime | None = None) -> di
                 "message": "now must be timezone-aware."}
     current = current.astimezone(timezone.utc)
     start = current.replace(hour=0, minute=0, second=0, microsecond=0)
-    end = current + __import__("datetime").timedelta(days=days_ahead)
+    end = current + timedelta(days=days_ahead)
     valid: list[dict[str, Any]] = []
     invalid_count = 0
     for event in events:
