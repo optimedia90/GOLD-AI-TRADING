@@ -95,8 +95,13 @@ function GoldChart({ timeframe, onFeedUpdate }) {
       historyRequestInFlight = true
       try {
         const earliest = currentRows[0].time
+        const historyCutoff = (latestBar?.time || Math.floor(Date.now() / 1000)) - Math.floor(10 * 365.25 * 86400)
+        if (earliest <= historyCutoff) {
+          hasMoreHistory = false
+          return
+        }
         const endSeconds = earliest - 1
-        const startSeconds = endSeconds - periodSeconds * 500
+        const startSeconds = Math.max(historyCutoff, endSeconds - periodSeconds * 500)
         const params = new URLSearchParams({
           symbol: 'XAUUSD', timeframe,
           start: new Date(startSeconds * 1000).toISOString(),
@@ -123,7 +128,10 @@ function GoldChart({ timeframe, onFeedUpdate }) {
             to: previousRange.to + olderRows.length,
           })
         }
-        hasMoreHistory = olderRows.length >= 450
+        // Keep paging even when MT5 returns fewer than 450 bars because of weekends,
+        // broker history gaps, or terminal max-bars limits. Stop only at the 10-year
+        // boundary or when the broker returns no earlier candles.
+        hasMoreHistory = olderRows.length > 0 && olderRows[0].time > historyCutoff
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') console.warn('Earlier MT5 chart history could not be loaded:', error)
       } finally {
