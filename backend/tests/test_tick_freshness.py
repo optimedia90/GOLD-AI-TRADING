@@ -1,0 +1,125 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+import app.main as main
+import app.mt5_market_data as market_data
+
+
+class FrozenDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 5, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def _install_fake_mt5(monkeypatch, *, bid=2000.0, ask=2000.2, age_seconds=30):
+    fixed_now = FrozenDateTime.now(timezone.utc)
+    quote_timestamp = fixed_now.timestamp() - age_seconds
+    fake_mt5 = SimpleNamespace(
+        symbol_select=lambda symbol, enabled: True,
+        symbol_info_tick=lambda symbol: SimpleNamespace(
+            bid=bid,
+            ask=ask,
+            last=0.0,
+            time=int(quote_timestamp),
+            time_msc=int(quote_timestamp * 1000),
+        ),
+    )
+    monkeypatch.setattr(market_data, "_load_mt5", lambda: fake_mt5)
+    monkeypatch.setattr(market_data, "_ensure_initialized", lambda mt5: True)
+    monkeypatch.setattr(market_data, "datetime", FrozenDateTime)
+
+
+def test_get_tick_accepts_quote_within_freshness_window(monkeypatch):
+    _install_fake_mt5(monkeypatch, age_seconds=30)
+
+    result = market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "ok"
+    assert result["age_seconds"] == 30
+    assert result["max_age_seconds"] == 120
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_get_tick_rejects_quote_older_than_120_seconds(monkeypatch):
+    _install_fake_mt5(monkeypatch, age_seconds=121)
+
+    result = market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "stale"
+    assert result["age_seconds"] == 121
+    assert "Signal generation is blocked" in result["message"]
+
+
+def test_get_tick_rejects_future_timestamp(monkeypatch):
+    _install_fake_mt5(monkeypatch, age_seconds=-1)
+
+    result = market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "stale"
+    assert result["age_seconds"] == -1
+
+
+@pytest.mark.parametrize(
+    ("bid", "ask"),
+    [
+        (0.0, 2000.2),
+        (2000.2, 2000.1),
+    ],
+)
+def test_get_tick_rejects_invalid_bid_ask(monkeypatch, bid, ask):
+    _install_fake_mt5(monkeypatch, bid=bid, ask=ask, age_seconds=10)
+
+    result = market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "data_unavailable"
+    assert "invalid bid/ask" in result["message"]
+
+
+def test_latest_signal_returns_wait_without_processing_stale_quote(monkeypatch):
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "stale",
+        "age_seconds": 121,
+        "message": "stale test quote",
+    })
+    monkeypatch.setattr(
+        main,
+        "get_candles",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("Candles must not be fetched for a stale quote")
+        ),
+    )
+
+    response = main.client.get("/api/v1/signals/latest?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "unavailable"
+    assert payload["tick_status"] == "stale"
+    assert payload["signal"]["direction"] == "WAIT"
+    assert payload["signal"]["status"] == "no_trade"
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_agent_analysis_is_blocked_for_stale_quote(monkeypatch):
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "stale",
+        "age_seconds": 121,
+    })
+    monkeypatch.setattr(
+        main,
+        "get_candles",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("Agent candles must not be fetched for a stale quote")
+        ),
+    )
+
+    response = main.client.get("/api/v1/agents/analysis?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "unavailable"
+    assert payload["tick_status"] == "stale"
+    assert payload["agents"] == []
+    assert payload["master_controller"]["broker_execution"] is False
