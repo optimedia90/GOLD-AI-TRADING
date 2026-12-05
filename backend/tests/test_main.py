@@ -788,3 +788,23 @@ def test_btc_tick_endpoint_uses_binance_public_ticker(monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_btc_backtest_endpoint_uses_binance_spot_and_never_enables_orders(monkeypatch):
+    import app.main as main
+
+    candles = [
+        {"time": f"2026-12-01T00:{i:02d}:00+00:00", "open": 90000+i,
+         "high": 90005+i, "low": 89995+i, "close": 90001+i}
+        for i in range(80)
+    ]
+    monkeypatch.setattr(main, "get_binance_candles", lambda timeframe, count: {
+        "status": "ok", "source": "Binance Spot public API",
+        "count": len(candles), "candles": candles,
+    })
+    response = client.get("/api/v1/backtesting/btc?timeframe=M15&count=80")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["symbol"] == "BTCUSDT"
+    assert payload["data_source"]["provider"] == "Binance Spot public API"
+    assert payload["broker_execution"]["orders_enabled"] is False
