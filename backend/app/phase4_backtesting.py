@@ -53,6 +53,16 @@ def _simulate(
         survivors = []
         for trade in active:
             direction, sign = trade["direction"], trade["sign"]
+            # Approximate broker rollover at UTC calendar-date boundaries.
+            # Charge only the fraction still open when each rollover is crossed.
+            current_dt = _stamp(candle.get("time"))
+            last_swap_date = trade.get("last_swap_date")
+            if current_dt and last_swap_date and current_dt.date() > last_swap_date:
+                rollovers = (current_dt.date() - last_swap_date).days
+                swap_rate = swap_long_price_per_lot if direction == "BUY" else swap_short_price_per_lot
+                trade["swap_cost_price"] += swap_rate * lot_size * trade["remaining"] * rollovers
+            if current_dt:
+                trade["last_swap_date"] = current_dt.date()
             stop = trade["stop"]
             hit_stop = low <= stop if direction == "BUY" else high >= stop
             if hit_stop:
@@ -93,10 +103,7 @@ def _simulate(
 
             if trade["outcome"] in {"win", "loss"}:
                 # Exit-side costs are accrued at each partial or final fill.
-                entry_dt, exit_dt = _stamp(trade["entry_time"]), _stamp(trade["exit_time"])
-                rollovers = max(0, (exit_dt.date() - entry_dt.date()).days) if entry_dt and exit_dt else 0
-                swap_rate = swap_long_price_per_lot if direction == "BUY" else swap_short_price_per_lot
-                swap = swap_rate * lot_size * rollovers
+                swap = trade["swap_cost_price"]
                 trade["swap_cost_price"] = round(swap, 6)
                 trade["commission_cost_price"] = round(commission_price, 6)
                 trade["net_pnl_price"] = round(trade["realized"] - trade["exit_cost_price"] - commission_price - swap, 6)
@@ -130,8 +137,10 @@ def _simulate(
             "stop": raw_stop, "targets": raw_targets, "initial_risk": risk,
             "atr": float((signal.get("indicators") or {}).get("atr_14") or 0.0),
             "remaining": 1.0, "closed_fraction": 0.0, "realized": 0.0,
-            "exit_cost_price": 0.0, "filled": [],
-            "outcome": "open", "sign": sign,
+            "exit_cost_price": 0.0, "swap_cost_price": 0.0,
+            "last_swap_date": _stamp(candles[index + 1].get("time")).date()
+                if _stamp(candles[index + 1].get("time")) else None,
+            "filled": [], "outcome": "open", "sign": sign,
         })
         max_active_positions = max(max_active_positions, len(active))
 
