@@ -28,15 +28,20 @@ def run_btc_backtest(
         }
 
     trades: list[dict[str, Any]] = []
+    excluded_short_signals = 0
     next_available = 0
     for signal_index in range(70, len(candles) - 1):
         if signal_index < next_available:
             continue
         signal = generate_btc_signal(candles[:signal_index + 2])
         direction = signal.get("direction")
-        if direction not in {"BUY", "SELL"}:
+        # Binance Spot is long-only; a SELL signal cannot open a short.
+        if direction == "SELL":
+            excluded_short_signals += 1
             continue
-        sign = 1.0 if direction == "BUY" else -1.0
+        if direction != "BUY":
+            continue
+        sign = 1.0
         raw_entry = float(candles[signal_index + 1]["open"])
         entry = raw_entry + sign * (spread_price / 2.0 + slippage_price)
         raw_sl = float(signal["stop_loss"])
@@ -94,12 +99,13 @@ def run_btc_backtest(
         "status": "ok", "symbol": "BTCUSDT", "timeframe": timeframe,
         "candle_count": len(candles), "first_candle_time": candles[0].get("time"),
         "last_candle_time": candles[-1].get("time"),
-        "execution_model": "BTC Spot signal on completed candle; next candle open entry; adverse spread/slippage; SL before TP",
+        "execution_model": "BTC Spot BUY-only simulation; SELL signals excluded because Spot does not open shorts; next candle open entry; adverse spread/slippage; SL before TP",
         "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price,
                        "fee_rate_round_trip": fee_rate},
         "trades": trades,
         "metrics": {
-            "total_signals": len(trades), "closed_trades": len(closed),
+            "total_signals": len(trades), "excluded_short_signals": excluded_short_signals,
+            "closed_trades": len(closed),
             "open_trades": sum(t["outcome"] == "open" for t in trades),
             "wins": wins, "losses": len(closed) - wins,
             "win_rate_percent": round(wins / len(closed) * 100, 2) if closed else None,
