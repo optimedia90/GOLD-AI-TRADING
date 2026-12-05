@@ -836,6 +836,12 @@ def test_risk_guard_api_rejects_non_boolean_kill_switch_value():
 def test_latest_gold_signal_fails_closed_when_account_risk_is_unavailable(monkeypatch):
     import app.main as main
 
+    # Supply a fresh quote so this test reaches the account-risk gate rather than
+    # depending on the developer machine's live MT5 terminal state.
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "symbol": symbol, "bid": 2000.0, "ask": 2000.2,
+        "age_seconds": 1, "max_age_seconds": 120,
+    })
     monkeypatch.setattr(main, "get_account_snapshot", lambda: {
         "status": "not_connected", "message": "MT5 offline"
     })
