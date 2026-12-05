@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime, timezone
 
 from app.news_calendar import assess_news_risk, list_calendar_events
@@ -68,11 +69,12 @@ def test_calendar_listing_marks_old_file_stale(tmp_path, monkeypatch):
     monkeypatch.setenv("ECONOMIC_CALENDAR_JSON", str(path))
     monkeypatch.setenv("ECONOMIC_CALENDAR_MAX_AGE_HOURS", "1")
     now = datetime.now(timezone.utc)
+    old_time = now.timestamp() - 7200
+    os.utime(path, (old_time, old_time))
 
     result = list_calendar_events(days_ahead=7, now=now)
 
-    assert result["status"] in {"ok", "stale"}
-    # A newly written file may be slightly newer than the supplied clock.
+    assert result["status"] == "stale"
     assert result["count"] == 0
 
 
