@@ -404,9 +404,7 @@ function App() {
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
   const [marketSession, setMarketSession] = useState(() => getCurrentMarketSession())
   useEffect(() => {
-    const refreshMarketSession = () => setMarketSession(getCurrentMarketSession())
-    refreshMarketSession()
-    const timer = setInterval(refreshMarketSession, 30000)
+    const timer = setInterval(() => setMarketSession(getCurrentMarketSession()), 30000)
     return () => clearInterval(timer)
   }, [])
   const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
