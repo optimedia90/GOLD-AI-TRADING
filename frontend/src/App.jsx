@@ -368,7 +368,7 @@ function App() {
   const [marketFeed, setMarketFeed] = useState({ status: 'checking', price: null, time: null, source: null, roundTripMs: null, tickAgeMs: null })
   const [marketSession, setMarketSession] = useState('Loading…')
   useEffect(() => {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '')
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const controller = new AbortController()
     let cancelled = false
     const refreshSession = async () => {
