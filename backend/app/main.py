@@ -191,7 +191,7 @@ async def market_data_candle_history(
 
 
 @app.get("/api/v1/market-data/tick", tags=["market-data"])
-async def market_data_tick(
+def market_data_tick(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
 ) -> dict[str, Any]:
     """Return the latest read-only quote from Binance Spot for BTC or MT5 for broker symbols."""
