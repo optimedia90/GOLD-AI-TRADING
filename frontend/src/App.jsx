@@ -515,7 +515,7 @@ function App() {
             </div>
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend ({timeframe})</small><strong className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || (dashboardAnalysis.status === 'loading' ? 'CALCULATING' : 'NOT AVAILABLE')}</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>Rule-Based Sentiment</small><strong>{dashboardAnalysis.sentiment || (dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not calculated')} <span className={dashboardAnalysis.sentiment === 'Bullish' ? 'green' : dashboardAnalysis.sentiment === 'Bearish' ? 'red' : 'wait'}>{dashboardAnalysis.rsi !== null ? 'RSI ' + dashboardAnalysis.rsi.toFixed(1) : ''}</span></strong></div></div>
-            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Indicative Forex Session</small><strong>{marketSession}</strong></div></div>
+            <div className="stat-card session-card"><Globe2 size={26} /><div><small>Indicative Forex Session</small><strong>{marketSession}</strong><span>Global FX windows · broker hours may differ</span></div></div>
             <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' || dashboardAnalysis.status === 'connected' ? 'METATRADER 5' : marketFeed.status === 'stale' ? 'MT5 FEED STALE' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || (dashboardAnalysis.status === 'connected' ? 'MetaTrader 5 terminal' : dashboardAnalysis.message || 'Waiting for market feed')}</span></div>
           </section>
 
