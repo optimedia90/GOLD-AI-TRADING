@@ -26,6 +26,7 @@ from app.llm_provider import get_llm_status, generate_llm_answer
 from app.agents import build_agent_report
 from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
+from app.paper_trading import init_paper_account, get_account as get_paper_account, list_positions as list_paper_positions, list_ledger as list_paper_ledger, list_closed_positions as list_paper_history, open_position as open_paper_position, close_position as close_paper_position, reset_account as reset_paper_account
 
 
 def _cors_origins() -> list[str]:
@@ -49,6 +50,7 @@ app = FastAPI(
 
 init_db()
 init_shadow_db()
+init_paper_account()
 
 app.add_middleware(
     CORSMiddleware,
@@ -132,6 +134,109 @@ async def system_status() -> dict[str, Any]:
             "orders_enabled": False,
         },
     }
+
+
+
+def _fresh_paper_tick() -> dict[str, Any]:
+    tick = get_tick("XAUUSD")
+    freshness = tick.get("freshness") or {}
+    if tick.get("status") != "ok" or freshness.get("is_fresh") is not True:
+        raise HTTPException(status_code=409, detail="Paper trading requires a fresh XAUUSD MT5 quote. No simulated order was opened or closed.")
+    if not isinstance(tick.get("bid"), (int, float)) or not isinstance(tick.get("ask"), (int, float)):
+        raise HTTPException(status_code=503, detail="A valid XAUUSD bid/ask quote is unavailable.")
+    return tick
+
+
+def _refresh_paper_stops(tick: dict[str, Any]) -> None:
+    """Simulate SL/TP exits using the executable side of a fresh quote."""
+    for position in list_paper_positions().get("positions", []):
+        side = position["direction"]
+        market_exit = float(tick["bid"]) if side == "BUY" else float(tick["ask"])
+        sl, tp = float(position["stop_loss"]), float(position["take_profit"])
+        if (side == "BUY" and market_exit <= sl) or (side == "SELL" and market_exit >= sl):
+            close_paper_position(int(position["id"]), market_exit, "stop_loss")
+        elif (side == "BUY" and market_exit >= tp) or (side == "SELL" and market_exit <= tp):
+            close_paper_position(int(position["id"]), market_exit, "take_profit")
+
+
+@app.get("/api/v1/paper-trading/account", tags=["paper-trading"])
+async def paper_trading_account() -> dict[str, Any]:
+    tick = get_tick("XAUUSD")
+    freshness = tick.get("freshness") or {}
+    fresh = tick.get("status") == "ok" and freshness.get("is_fresh") is True
+    if fresh:
+        _refresh_paper_stops(tick)
+    mark = (float(tick["bid"]) + float(tick["ask"])) / 2 if fresh else None
+    return {
+        **get_paper_account(mark),
+        "quote": {"status": "fresh" if fresh else "stale_or_unavailable",
+                  "bid": tick.get("bid"), "ask": tick.get("ask"),
+                  "tick_time": tick.get("time"), "age_seconds": freshness.get("age_seconds")},
+    }
+
+
+@app.get("/api/v1/paper-trading/positions", tags=["paper-trading"])
+async def paper_trading_positions() -> dict[str, Any]:
+    tick = get_tick("XAUUSD")
+    freshness = tick.get("freshness") or {}
+    fresh = tick.get("status") == "ok" and freshness.get("is_fresh") is True
+    if fresh:
+        _refresh_paper_stops(tick)
+    mark = (float(tick["bid"]) + float(tick["ask"])) / 2 if fresh else None
+    return {**list_paper_positions(mark), "quote_status": "fresh" if fresh else "stale_or_unavailable"}
+
+
+@app.get("/api/v1/paper-trading/history", tags=["paper-trading"])
+async def paper_trading_history(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+    return list_paper_history(limit)
+
+
+@app.get("/api/v1/paper-trading/ledger", tags=["paper-trading"])
+async def paper_trading_ledger(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+    return list_paper_ledger(limit)
+
+
+@app.post("/api/v1/paper-trading/positions", tags=["paper-trading"])
+async def paper_trading_open(payload: dict[str, Any]) -> dict[str, Any]:
+    direction = str(payload.get("direction", "")).upper()
+    if direction not in {"BUY", "SELL"}:
+        raise HTTPException(status_code=422, detail="direction must be BUY or SELL.")
+    try:
+        stop_loss = float(payload.get("stop_loss"))
+        take_profit = float(payload.get("take_profit"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Valid stop_loss and take_profit are required.")
+    tick = _fresh_paper_tick()
+    fill_price = float(tick["ask"]) if direction == "BUY" else float(tick["bid"])
+    try:
+        result = open_paper_position(direction, stop_loss, take_profit, fill_price)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**result, "fill": {"price": fill_price, "side": "ask" if direction == "BUY" else "bid",
+                               "tick_time": tick.get("time"), "spread": tick.get("spread")}}
+
+
+@app.post("/api/v1/paper-trading/positions/{position_id}/close", tags=["paper-trading"])
+async def paper_trading_close(position_id: int) -> dict[str, Any]:
+    tick = _fresh_paper_tick()
+    positions = list_paper_positions().get("positions", [])
+    position = next((p for p in positions if int(p["id"]) == position_id), None)
+    if position is None:
+        raise HTTPException(status_code=404, detail="Open paper position not found.")
+    exit_price = float(tick["bid"]) if position["direction"] == "BUY" else float(tick["ask"])
+    try:
+        return {**close_paper_position(position_id, exit_price, "manual"),
+                "fill": {"price": exit_price, "tick_time": tick.get("time")}}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/paper-trading/reset", tags=["paper-trading"])
+async def paper_trading_reset() -> dict[str, Any]:
+    try:
+        return reset_paper_account()
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/api/v1/market-data/session", tags=["market-data"])
