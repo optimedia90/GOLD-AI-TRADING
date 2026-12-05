@@ -35,18 +35,42 @@ def _load_mt5():
 
 
 def _ensure_initialized(mt5: Any) -> bool:
-    """Initialize once per loaded MT5 module; keep the session for process life."""
+    """Keep a healthy terminal session and attempt one reconnect after a drop."""
     global _mt5_module, _mt5_initialized
     if _mt5_module is not mt5:
         _mt5_module = mt5
         _mt5_initialized = False
+
+    terminal_info = getattr(mt5, "terminal_info", None)
     if _mt5_initialized:
-        return True
+        # The official MT5 API can remain initialized after the terminal loses
+        # its broker connection. Do not equate initialize() with a live feed.
+        if not callable(terminal_info):
+            return True
+        try:
+            terminal = terminal_info()
+            if terminal is not None and bool(getattr(terminal, "connected", False)):
+                return True
+        except Exception:
+            pass
+        try:
+            mt5.shutdown()
+        except Exception:
+            pass
+        _mt5_initialized = False
+
     try:
         _mt5_initialized = bool(mt5.initialize())
+        if not _mt5_initialized:
+            return False
+        if callable(terminal_info):
+            terminal = terminal_info()
+            if terminal is None or not bool(getattr(terminal, "connected", False)):
+                return False
+        return True
     except Exception:
         _mt5_initialized = False
-    return _mt5_initialized
+        return False
 
 
 def _shutdown_mt5() -> None:
@@ -82,18 +106,34 @@ def connection_status() -> dict[str, Any]:
                 }
             terminal = mt5.terminal_info()
             account = mt5.account_info()
-            if terminal is None or account is None:
+            if terminal is None:
+                return {
+                    "status": "not_connected",
+                    "provider": "MetaTrader 5",
+                    "message": "MT5 terminal information is unavailable.",
+                    "connected": False,
+                }
+            if not bool(getattr(terminal, "connected", False)):
+                return {
+                    "status": "not_connected",
+                    "provider": "MetaTrader 5",
+                    "message": "MT5 terminal is initialized but not connected to the broker.",
+                    "connected": False,
+                    "server": getattr(account, "server", None) if account is not None else None,
+                }
+            if account is None:
                 return {
                     "status": "terminal_ready",
                     "provider": "MetaTrader 5",
-                    "message": "Terminal initialized; account session is not available.",
+                    "message": "Terminal is connected; account information is unavailable.",
+                    "connected": True,
                 }
             return {
                 "status": "connected",
                 "provider": "MetaTrader 5",
                 "message": "Read-only market data connection is ready.",
                 "server": getattr(account, "server", None),
-                "connected": bool(getattr(terminal, "connected", False)),
+                "connected": True,
             }
         except Exception as exc:
             return {"status": "error", "provider": "MetaTrader 5", "message": str(exc)}
