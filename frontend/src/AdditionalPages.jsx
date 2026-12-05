@@ -499,6 +499,24 @@ function RiskPage() {
  const [accountSnapshot,setAccountSnapshot]=useState(null)
  const [accountLoading,setAccountLoading]=useState(false)
  const [accountError,setAccountError]=useState('')
+ const [entryPrice,setEntryPrice]=useState('')
+ const [stopPrice,setStopPrice]=useState('')
+ const [tradeDirection,setTradeDirection]=useState('BUY')
+ const [brokerSizing,setBrokerSizing]=useState(null)
+ const [brokerSizingLoading,setBrokerSizingLoading]=useState(false)
+ const [brokerSizingError,setBrokerSizingError]=useState('')
+ const calculateBrokerSizing=async()=>{
+  setBrokerSizingLoading(true);setBrokerSizingError('');setBrokerSizing(null)
+  try{
+   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\\/$/,'')
+   const query=new URLSearchParams({symbol:'XAUUSD',direction:tradeDirection,entry:entryPrice,stop_loss:stopPrice,risk_percent:String(inputs.risk)})
+   const response=await fetch(base+'/api/v1/risk/position-size?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.message||'Broker-native sizing is unavailable.')
+   setBrokerSizing(data)
+  }catch(error){setBrokerSizingError(error.message||'Could not calculate broker-native position size.')}
+  finally{setBrokerSizingLoading(false)}
+ }
  const loadAccountSnapshot=async()=>{
   setAccountLoading(true);setAccountError('')
   try{
@@ -592,6 +610,26 @@ function RiskPage() {
     <SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/>
     <SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/>
    </Panel></div>
+  <Panel title="Broker-Native Position Sizing · MT5" icon={Target}>
+   <p className="muted-paragraph">Uses the connected MT5 account equity, broker contract and order_calc_profit conversion to estimate stop-loss risk in your actual account currency. It does not place an order.</p>
+   <div className="calculator-grid">
+    <label className="field-label">Direction<select value={tradeDirection} onChange={e=>setTradeDirection(e.target.value)}><option value="BUY">BUY</option><option value="SELL">SELL</option></select></label>
+    <label className="field-label">Entry price<input type="number" min="0.000001" step="any" value={entryPrice} onChange={e=>setEntryPrice(e.target.value)} placeholder="Enter planned entry"/></label>
+    <label className="field-label">Stop-loss price<input type="number" min="0.000001" step="any" value={stopPrice} onChange={e=>setStopPrice(e.target.value)} placeholder="Enter planned stop"/></label>
+    <label className="field-label">Risk per trade (%)<input type="number" min="0.01" max="10" step=".1" value={inputs.risk} onChange={e=>update('risk',e.target.value)}/></label>
+   </div>
+   <button className="gold-action" onClick={calculateBrokerSizing} disabled={brokerSizingLoading||!entryPrice||!stopPrice||!Number.isFinite(Number(inputs.risk))||Number(inputs.risk)<=0||Number(inputs.risk)>10}>{brokerSizingLoading?<RefreshCw size={14} className="spin"/>:<Target size={14}/>} {brokerSizingLoading?'Calculating with MT5…':'Calculate using live MT5 account'}</button>
+   {brokerSizingError&&<p className="risk-warning">{brokerSizingError}</p>}
+   {brokerSizing&&<>
+    <div className="risk-result"><span>Account equity / currency</span><strong>{brokerSizing.account_currency} {Number(brokerSizing.account_equity).toFixed(2)}</strong></div>
+    <div className="risk-result"><span>Risk budget</span><strong>{brokerSizing.account_currency} {Number(brokerSizing.risk_budget).toFixed(2)}</strong></div>
+    <div className="risk-result"><span>Raw calculated volume</span><strong>{Number(brokerSizing.raw_volume_lots).toFixed(4)} lots</strong></div>
+    <div className="risk-result"><span>Broker-step volume</span><strong>{brokerSizing.recommended_volume_lots==null?'No valid volume':Number(brokerSizing.recommended_volume_lots).toFixed(4)+' lots'}</strong></div>
+    <div className="risk-result"><span>Estimated loss at stop</span><strong>{brokerSizing.estimated_risk_amount==null?'—':brokerSizing.account_currency+' '+Number(brokerSizing.estimated_risk_amount).toFixed(2)}</strong></div>
+    <p className="muted-paragraph">Broker calculation: {brokerSizing.calculation_source}. {brokerSizing.message||'Volume rounded down to the broker step.'}</p>
+   </>}
+   <Disclaimer>This calculation is only as current as the connected terminal, account equity and broker symbol settings. Verify the planned entry, stop, spread and slippage. No order is placed.</Disclaimer>
+  </Panel>
   <Panel title="Live MT5 Account Snapshot · Read Only" icon={Activity}>
    <div className="backtest-validation-controls"><p className="muted-paragraph">Fetch balance, equity, floating P/L and margin directly from the currently connected MetaTrader 5 account.</p><button className="gold-action" onClick={loadAccountSnapshot} disabled={accountLoading}>{accountLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {accountLoading?'Reading MT5…':'Refresh live account'}</button></div>
    {accountError&&<p className="risk-warning">{accountError}</p>}
@@ -627,7 +665,7 @@ function RiskPage() {
    <p className="muted-paragraph">Alerts are monitoring-only. Daily loss uses the estimated MT5 account P/L for the UTC day; maximum drawdown uses closed signal-history R multiples, not broker equity. Refresh the account snapshot and risk monitor to update alerts. No signals are blocked and no orders are locked out.</p>
   </Panel>}
   <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
-  <Disclaimer>Calculator is educational and frontend-only. Inputs can be saved in this browser, but no broker balance is fetched, no order is placed and no hard risk lockout is active.</Disclaimer>
+  <Disclaimer>The manual calculator is an estimate and does not convert account currencies. Prefer the broker-native MT5 calculator above when connected. No order is placed and no hard risk lockout is active.</Disclaimer>
  </div>
 }
 function AssistantPage({timeframe='M15'}) {
