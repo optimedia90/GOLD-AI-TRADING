@@ -143,3 +143,46 @@ def test_account_snapshot_includes_utc_daily_realized_and_floating_pnl(monkeypat
     assert result["daily_pnl_timezone"] == "UTC"
     assert result["broker_execution"]["orders_enabled"] is False
     mt5_market_data._shutdown_mt5()
+
+
+def test_mt5_reinitializes_after_terminal_disconnect(monkeypatch):
+    state = {"connected": True, "initialize": 0, "shutdown": 0}
+    def initialize():
+        state["initialize"] += 1
+        if state["initialize"] >= 2:
+            state["connected"] = True
+        return True
+    fake = SimpleNamespace(
+        initialize=initialize,
+        terminal_info=lambda: SimpleNamespace(connected=state["connected"]),
+        shutdown=lambda: state.__setitem__("shutdown", state["shutdown"] + 1),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    assert mt5_market_data._ensure_initialized(fake) is True
+    state["connected"] = False
+    assert mt5_market_data._ensure_initialized(fake) is True
+    assert state["initialize"] == 2
+    assert state["shutdown"] == 1
+    mt5_market_data._shutdown_mt5()
+
+
+def test_connection_status_never_reports_connected_when_terminal_flag_is_false(monkeypatch):
+    fake = SimpleNamespace(
+        initialize=lambda: True,
+        terminal_info=lambda: SimpleNamespace(connected=False),
+        account_info=lambda: SimpleNamespace(server="Demo"),
+        last_error=lambda: (10004, "No connection"),
+        shutdown=lambda: None,
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.connection_status()
+
+    assert result["status"] == "not_connected"
+    assert result["connected"] is False
+    mt5_market_data._shutdown_mt5()
