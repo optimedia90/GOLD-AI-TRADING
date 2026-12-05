@@ -117,10 +117,14 @@ For XAUUSD the adapter currently evaluates USD events within 30 minutes of the c
 - `/api/v1/risk/monitor`: advisory monitoring from recorded signal outcomes.
 - `/api/v1/risk/position-size`: broker-native volume estimate using MT5 `order_calc_profit` and the connected account currency. This is a calculation only; no order is submitted.
 
+## Remote API access guard
+
+The API allows loopback development clients by default. Requests from non-loopback client addresses are rejected unless `API_ACCESS_TOKEN` is configured and sent as an HTTP Bearer token. Keep this token private and inject it through the backend environment; never commit it or put it in a public frontend bundle. This is a basic remote-access guard, not a replacement for full user authentication, roles, TLS or a hardened reverse proxy.
+
 ## Production deployment checklist
 
 Before exposing the API beyond localhost:
-1. Add authentication and authorization for every non-public endpoint.
+1. Add full user authentication and authorization / roles for every non-public endpoint.
 2. Terminate TLS at a trusted reverse proxy; restrict CORS to exact production frontend origins.
 3. Add rate limiting, request-size limits, structured logs, alerting and secret management.
 4. Configure durable storage, automated encrypted backups and tested restore procedures.
