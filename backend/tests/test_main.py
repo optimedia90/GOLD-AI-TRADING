@@ -46,6 +46,40 @@ def test_market_data_candles_endpoint_has_bounded_count():
 
 
 
+def test_historical_chart_candles_endpoint_uses_mt5_range(monkeypatch):
+    import app.main as main
+
+    expected = {"status": "ok", "symbol": "XAUUSD", "timeframe": "M15", "source": "test MT5", "count": 1, "candles": []}
+    captured = {}
+    def fake_history(symbol, timeframe, start, end):
+        captured.update(symbol=symbol, timeframe=timeframe, start=start, end=end)
+        return expected
+    monkeypatch.setattr(main, "get_historical_candles", fake_history)
+
+    response = client.get("/api/v1/market-data/candles/history?symbol=XAUUSD&timeframe=M15&start=2026-11-30T00:00:00Z&end=2026-12-01T00:00:00Z")
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "test MT5"
+    assert captured["timeframe"] == "M15"
+    assert captured["start"].tzinfo is not None
+    assert captured["end"] > captured["start"]
+
+
+def test_historical_chart_candles_endpoint_rejects_unsupported_timeframe():
+    response = client.get("/api/v1/market-data/candles/history?timeframe=M30&start=2026-11-30T00:00:00Z&end=2026-12-01T00:00:00Z")
+    assert response.status_code == 422
+
+
+def test_historical_chart_candles_endpoint_rejects_ranges_over_two_years():
+    response = client.get("/api/v1/market-data/candles/history?timeframe=M15&start=2020-01-01T00:00:00Z&end=2023-01-01T00:00:00Z")
+    assert response.status_code == 422
+
+
+def test_historical_chart_candles_endpoint_rejects_naive_timestamps():
+    response = client.get("/api/v1/market-data/candles/history?timeframe=M15&start=2026-11-30T00:00:00&end=2026-12-01T00:00:00")
+    assert response.status_code == 422
+
+
 def test_indicator_endpoint_rejects_unsupported_timeframe():
     response = client.get("/api/v1/market-data/indicators?symbol=XAUUSD&timeframe=M30&count=100")
 
