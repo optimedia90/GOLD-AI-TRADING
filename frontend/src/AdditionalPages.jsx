@@ -717,8 +717,28 @@ function AssistantPage({timeframe='M15'}) {
  const [input,setInput]=useState('')
  const [loading,setLoading]=useState(false)
  const [error,setError]=useState('')
- const [messages,setMessages]=useState([{role:'assistant',text:'Gold AI Copilot is connected to the deterministic market-context service. Ask about the latest completed-candle signal, market structure or risk. It is not an external LLM.'}])
+ const [aiStatus,setAiStatus]=useState('checking')
+ const [aiModel,setAiModel]=useState(null)
+ const [messages,setMessages]=useState([{role:'assistant',text:'Gold AI Copilot uses the deterministic market-context service by default. If a local Ollama model is configured and available, the backend can use it to explain the same verified context. Broker execution is disabled.'}])
  const prompts=['Explain the current market structure','How do I calculate position risk?','What confirms a high-quality setup?','Summarize the multi-timeframe checklist']
+ useEffect(()=>{
+  const controller=new AbortController()
+  let active=true
+  const loadStatus=async()=>{
+   try{
+    const response=await fetch(API_BASE_URL+'/api/v1/system/status',{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok)throw new Error('System status unavailable.')
+    if(active){
+     setAiStatus(data.ai_inference?.status||'not_configured')
+     setAiModel(data.ai_inference?.model||null)
+    }
+   }catch(error){if(active&&error.name!=='AbortError')setAiStatus('unavailable')}
+  }
+  loadStatus()
+  const timer=setInterval(loadStatus,30000)
+  return ()=>{active=false;controller.abort();clearInterval(timer)}
+ },[])
  const send=async(text=input)=>{
   const question=text.trim()
   if(!question||loading)return
@@ -731,13 +751,16 @@ function AssistantPage({timeframe='M15'}) {
    })
    const data=await response.json()
    if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.message||'Assistant service is unavailable.')
-   setMessages(old=>[...old,{role:'assistant',text:data.response}])
+   const source=data.mode==='local_ollama_assisted_context'?'LOCAL OLLAMA · '+(data.model||aiModel||'configured model'):'RULE-BASED CONTEXT'
+   setMessages(old=>[...old,{role:'assistant',text:source+'\n\n'+data.response}])
   }catch(e){setError(e.message||'Assistant request failed.')}
   finally{setLoading(false)}
  }
+ const ollamaConnected=aiStatus==='connected'
+ const assistantTag=ollamaConnected?'LOCAL OLLAMA':'RULE-BASED MODE'
  return <div className="workspace-page">
-  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="Ask about live rule-based market context, signal explanations and risk education" tag="DETERMINISTIC MODE"/>
-  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="live-dot"/> Context service · {timeframe} · read-only</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)} disabled={loading}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}{loading&&<div className="chat-message assistant"><span>GOLD AI</span><p>Reviewing the latest completed-candle context…</p></div>}</div>{error&&<p className="risk-warning">{error}</p>}<div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..." maxLength={1000}/><button onClick={()=>send()} disabled={!input.trim()||loading}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Deterministic rule-based answers, not external generative AI. No connected news calendar, no trade execution and no financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="green">Read-only MT5</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Rule-based</b></div><div className="data-row"><span>Risk education</span><b className="wait">Context-aware</b></div><div className="data-row"><span>External LLM</span><b className="red">Not connected</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment and locally recorded signal outcomes. News risk remains unavailable until a trusted calendar feed is integrated.</p></Panel></aside></div>
+  <PageHeading eyebrow="GOLD AI COPILOT" title="AI Assistant" description="Explain verified MT5 market context with deterministic rules or an optional local Ollama model" tag={assistantTag}/>
+  <div className="assistant-layout"><section className="panel assistant-shell"><div className="assistant-top"><div className="assistant-avatar"><Bot size={23}/></div><div><strong>Gold AI Copilot</strong><small><i className="live-dot"/> Context service · {timeframe} · read-only</small></div></div><div className="assistant-prompt-row">{prompts.map(p=><button key={p} onClick={()=>send(p)} disabled={loading}>{p}</button>)}</div><div className="chat-messages">{messages.map((m,i)=><div className={'chat-message '+m.role} key={i}><span>{m.role==='assistant'?'GOLD AI':'YOU'}</span><p>{m.text}</p></div>)}{loading&&<div className="chat-message assistant"><span>GOLD AI</span><p>Reviewing the latest completed-candle context…</p></div>}</div>{error&&<p className="risk-warning">{error}</p>}<div className="chat-composer"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Ask about indicators, market structure or risk..." maxLength={1000}/><button onClick={()=>send()} disabled={!input.trim()||loading}>Send <ArrowUpRight size={15}/></button></div><p className="muted-paragraph assistant-footnote">Local model status: {aiStatus}{aiModel?' · '+aiModel:''}. Model output may be inaccurate and must be checked against MT5 data. No trade execution or financial advice.</p></section><aside className="assistant-context"><Panel title="Assistant Capabilities" icon={Sparkles}><div className="data-row"><span>Market data access</span><b className="green">Read-only MT5</b></div><div className="data-row"><span>Signal explanations</span><b className="wait">Rule-based</b></div><div className="data-row"><span>Risk education</span><b className="wait">Context-aware</b></div><div className="data-row"><span>Local Ollama</span><b className={ollamaConnected?'green':'red'}>{aiStatus.toUpperCase()}</b></div><div className="data-row"><span>Broker execution</span><b className="red">Disabled</b></div></Panel><Panel title="Context Checklist" icon={Brain}><p className="muted-paragraph">Responses use the selected timeframe's latest completed-candle assessment and locally recorded signal outcomes. Missing news or market data is reported as unavailable. Local LLM output is optional and does not change the underlying signal rules.</p></Panel></aside></div>
  </div>
 }
 
