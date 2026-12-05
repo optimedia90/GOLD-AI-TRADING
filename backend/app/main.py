@@ -982,6 +982,147 @@ async def phase3_advanced_ai_analysis(
     return {**analysis, "strategy_performance_comparison": comparison, "walk_forward_comparison": walk_forward, "symbol": symbol, "timeframe": normalized, "source": market_data.get("source", "MetaTrader 5 terminal"), "strategy_profile": strategy_profile, "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only_shadow_analysis"}}
 
 
+@app.get("/api/v1/backtesting/phase4", tags=["backtesting"])
+async def phase4_historical_backtest(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    days: int = Query(default=365, ge=30, le=730),
+    spread_price: float = Query(default=0.20, ge=0),
+    slippage_price: float = Query(default=0.05, ge=0),
+    commission_price: float = Query(default=0.0, ge=0),
+    swap_long_price_per_lot: float = Query(default=0.0, ge=0),
+    swap_short_price_per_lot: float = Query(default=0.0, ge=0),
+    lot_size: float = Query(default=0.01, gt=0, le=100),
+    max_open_trades: int = Query(default=3, ge=1, le=10),
+    monte_carlo_simulations: int = Query(default=1000, ge=100, le=10000),
+) -> dict[str, Any]:
+    """Phase 4 portfolio simulation; costs are explicit price-unit assumptions, never broker orders."""
+    from app.phase4_backtesting import run_phase4_backtest, optimize_phase4_parameters
+    normalized = timeframe.upper()
+    if normalized not in {"M5", "M15", "H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Phase 4 supports M5, M15, H1 and H4.")
+    end = datetime.now(timezone.utc)
+    market_data = get_historical_candles(symbol, normalized, end - timedelta(days=days), end)
+    if market_data.get("status") != "ok":
+        return {"status": market_data.get("status", "unavailable"),
+                "message": market_data.get("message", "Historical MT5 data is unavailable."),
+                "symbol": symbol, "timeframe": normalized,
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
+    candles = market_data.get("candles", [])
+    report = run_phase4_backtest(
+        candles, symbol=symbol, timeframe=normalized,
+        spread_price=spread_price, slippage_price=slippage_price,
+        commission_price=commission_price,
+        swap_long_price_per_lot=swap_long_price_per_lot,
+        swap_short_price_per_lot=swap_short_price_per_lot,
+        lot_size=lot_size, max_open_trades=max_open_trades,
+        monte_carlo_simulations=monte_carlo_simulations,
+    )
+    report["optimization"] = optimize_phase4_parameters(
+        candles, symbol=symbol, timeframe=normalized,
+        spread_price=spread_price, slippage_price=slippage_price,
+        commission_price=commission_price,
+        swap_long_price_per_lot=swap_long_price_per_lot,
+        swap_short_price_per_lot=swap_short_price_per_lot,
+        lot_size=lot_size, max_open_trades=max_open_trades,
+    )
+    report["days_requested"] = days
+    report["data_source"] = {
+        "provider": market_data.get("source"), "timezone": market_data.get("timezone"),
+        "count": market_data.get("count", 0),
+        "first_candle_time": market_data.get("first_candle_time"),
+        "last_candle_time": market_data.get("last_candle_time"),
+        "history_note": "Only history available from the connected MT5 terminal is used.",
+    }
+    return report
+
+@app.get("/api/v1/backtesting/phase4/validation-suite", tags=["backtesting"])
+async def phase4_validation_suite(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    spread_price: float = Query(default=0.20, ge=0),
+    slippage_price: float = Query(default=0.05, ge=0),
+    commission_price: float = Query(default=0.0, ge=0),
+    swap_long_price_per_lot: float = Query(default=0.0),
+    swap_short_price_per_lot: float = Query(default=0.0),
+    lot_size: float = Query(default=0.01, gt=0, le=100),
+    max_open_trades: int = Query(default=1, ge=1, le=10),
+    monte_carlo_simulations: int = Query(default=1000, ge=100, le=10000),
+) -> dict[str, Any]:
+    """Run independent 90/180/365-day tests plus risk and management diagnostics."""
+    from app.phase4_validation import build_phase4_validation_report
+
+    normalized = timeframe.upper()
+    if normalized not in {"M5", "M15", "H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Phase 4 supports M5, M15, H1 and H4.")
+    end = datetime.now(timezone.utc)
+    periods = {}
+    for days in (90, 180, 365):
+        market_data = get_historical_candles(
+            symbol, normalized, end - timedelta(days=days), end
+        )
+        if market_data.get("status") != "ok":
+            periods[str(days)] = {
+                "status": market_data.get("status", "unavailable"),
+                "message": market_data.get("message", "Historical MT5 data unavailable."),
+                "candle_count": market_data.get("count", 0),
+            }
+            continue
+        candles = market_data.get("candles", [])
+        report = build_phase4_validation_report(
+            candles, symbol=symbol, timeframe=normalized,
+            spread_price=spread_price, slippage_price=slippage_price,
+            commission_price=commission_price,
+            swap_long_price_per_lot=swap_long_price_per_lot,
+            swap_short_price_per_lot=swap_short_price_per_lot,
+            lot_size=lot_size, max_open_trades=max_open_trades,
+            monte_carlo_simulations=monte_carlo_simulations,
+        )
+        report["days_requested"] = days
+        report["data_source"] = {
+            "provider": market_data.get("source"),
+            "timezone": market_data.get("timezone"),
+            "count": market_data.get("count", 0),
+            "first_candle_time": market_data.get("first_candle_time"),
+            "last_candle_time": market_data.get("last_candle_time"),
+        }
+        periods[str(days)] = report
+
+    # These are broker-reported reference values only. Commission and swap
+    # remain explicit operator inputs; no cost is inferred or fabricated.
+    symbol_spec = get_symbol_specification(symbol)
+    tick = get_tick(symbol)
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "timeframe": normalized,
+        "periods": periods,
+        "broker_reference": {
+            "symbol_specification": symbol_spec,
+            "latest_quote": tick if tick.get("status") == "ok" else {
+                "status": tick.get("status"), "message": tick.get("message")
+            },
+            "cost_calibration_note": (
+                "Spread reference comes from the current bid/ask quote. "
+                "Commission and swap are not available as reliable per-trade "
+                "cost assumptions from this endpoint; enter measured broker "
+                "values explicitly. Do not treat symbol tick value as a fee."
+            ),
+        },
+        "cost_inputs": {
+            "spread_price": spread_price, "slippage_price": slippage_price,
+            "commission_price_round_turn": commission_price,
+            "swap_long_price_per_lot_per_rollover": swap_long_price_per_lot,
+            "swap_short_price_per_lot_per_rollover": swap_short_price_per_lot,
+            "lot_size": lot_size,
+        },
+        "broker_execution": {
+            "enabled": False, "orders_enabled": False,
+            "mode": "historical_validation_only",
+        },
+    }
+
+
 @app.get("/", include_in_schema=False)
 async def root() -> JSONResponse:
     return JSONResponse(
