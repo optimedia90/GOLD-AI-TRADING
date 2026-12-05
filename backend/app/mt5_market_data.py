@@ -104,6 +104,7 @@ def connection_status() -> dict[str, Any]:
                     "status": "not_connected",
                     "provider": "MetaTrader 5",
                     "message": str(mt5.last_error()),
+                    "connected": False,
                 }
             terminal = mt5.terminal_info()
             account = mt5.account_info()
