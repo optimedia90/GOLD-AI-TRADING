@@ -571,6 +571,13 @@ function RiskPage() {
  const [accountSnapshot,setAccountSnapshot]=useState(null)
  const [accountLoading,setAccountLoading]=useState(false)
  const [accountError,setAccountError]=useState('')
+ const [riskGuard,setRiskGuard]=useState(null)
+ const [guardLoading,setGuardLoading]=useState(false)
+ const [guardError,setGuardError]=useState('')
+ const [killSwitchUpdating,setKillSwitchUpdating]=useState(false)
+ const [openPositions,setOpenPositions]=useState(null)
+ const [positionsLoading,setPositionsLoading]=useState(false)
+ const [positionsError,setPositionsError]=useState('')
  const [entryPrice,setEntryPrice]=useState('')
  const [stopPrice,setStopPrice]=useState('')
  const [tradeDirection,setTradeDirection]=useState('BUY')
@@ -589,6 +596,53 @@ function RiskPage() {
   }catch(error){setBrokerSizingError(error.message||'Could not calculate broker-native position size.')}
   finally{setBrokerSizingLoading(false)}
  }
+ const apiBase=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
+ const loadRiskGuard=async()=>{
+  setGuardLoading(true);setGuardError('')
+  try{
+   const response=await fetch(apiBase+'/api/v1/risk/guard',{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.reason||'Risk guard state is unavailable.')
+   setRiskGuard(data)
+  }catch(error){setGuardError(error.message||'Could not load emergency-stop state.');setRiskGuard(null)}
+  finally{setGuardLoading(false)}
+ }
+ const loadOpenPositions=async()=>{
+  setPositionsLoading(true);setPositionsError('')
+  try{
+   const response=await fetch(apiBase+'/api/v1/risk/open-positions',{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.message||'Open-position snapshot is unavailable.')
+   setOpenPositions(data)
+  }catch(error){setPositionsError(error.message||'Could not load open positions.');setOpenPositions(null)}
+  finally{setPositionsLoading(false)}
+ }
+ const updateKillSwitch=async(enabled)=>{
+  setKillSwitchUpdating(true);setGuardError('')
+  try{
+   const response=await fetch(apiBase+'/api/v1/risk/guard/kill-switch',{
+    method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},
+    body:JSON.stringify({enabled}),
+   })
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok')throw new Error(data.detail||data.reason||'Emergency-stop update failed.')
+   setRiskGuard(data)
+  }catch(error){setGuardError(error.message||'Could not update emergency stop.');await loadRiskGuard()}
+  finally{setKillSwitchUpdating(false)}
+ }
+ useEffect(()=>{
+  let active=true
+  const loadInitial=async()=>{
+   const requests=[
+    fetch(apiBase+'/api/v1/risk/guard',{headers:{Accept:'application/json'}}).then(async r=>{const d=await r.json();if(!r.ok||d.status!=='ok')throw new Error(d.detail||d.reason||'Risk guard unavailable');if(active)setRiskGuard(d)}).catch(e=>{if(active){setRiskGuard(null);setGuardError(e.message)}}),
+    fetch(apiBase+'/api/v1/risk/open-positions',{headers:{Accept:'application/json'}}).then(async r=>{const d=await r.json();if(!r.ok||d.status!=='ok')throw new Error(d.detail||d.message||'Open positions unavailable');if(active)setOpenPositions(d)}).catch(e=>{if(active){setOpenPositions(null);setPositionsError(e.message)}}),
+    fetch(apiBase+'/api/v1/account/snapshot',{headers:{Accept:'application/json'}}).then(async r=>{const d=await r.json();if(!r.ok||d.status!=='ok')throw new Error(d.detail||d.message||'MT5 account unavailable');if(active)setAccountSnapshot(d)}).catch(e=>{if(active){setAccountSnapshot(null);setAccountError(e.message)}}),
+   ]
+   await Promise.all(requests)
+  }
+  void loadInitial()
+  return ()=>{active=false}
+ },[])
  const loadAccountSnapshot=async()=>{
   setAccountLoading(true);setAccountError('')
   try{
@@ -655,6 +709,20 @@ function RiskPage() {
  return <div className="workspace-page">
   <PageHeading eyebrow="CAPITAL PRESERVATION CENTER" title="Risk Management" description="Calculate planned risk, configure guardrails and keep execution controls transparent" tag="READ-ONLY RISK"/>
   <Metrics items={[[ 'Account Balance',validBalance?fmt(balance):'Invalid input','Example input · not linked to account'],['Risk Per Trade',validRisk?riskPct.toFixed(2)+'%':'Invalid input','Must be above 0 and at most 100%'],['Risk Budget',validBalance&&validRisk?fmt(riskCash):'—','Maximum planned loss'],['Indicative Position',validBalance&&validRisk&&validStop&&validPointValue?lots.toFixed(3)+' lots':'—','Requires verified contract specs']]}/>
+  <Panel title="Live Risk Guard · Emergency Stop" icon={ShieldCheck} action={<button className="signal-export" onClick={loadRiskGuard} disabled={guardLoading}>{guardLoading?'Checking…':'Refresh status'}</button>}>
+   <div className="risk-result"><span>Signal-generation kill switch</span><strong className={riskGuard?.kill_switch_enabled?'red':riskGuard?.status==='ok'?'green':''}>{guardLoading?'Checking':riskGuard?.status==='ok'?(riskGuard.kill_switch_enabled?'ENABLED · SIGNALS BLOCKED':'DISABLED · NORMAL GUARDS APPLY'):'UNAVAILABLE · FAIL-CLOSED'}</strong></div>
+   <div className="master-control-wide"><div><strong>{riskGuard?.kill_switch_enabled?'Emergency stop is ON':'Emergency stop is OFF'}</strong><p>This persistent backend control blocks new signal approvals when enabled. It does not close existing broker positions or place/modify orders.</p></div><div className="master-control-actions"><button className={riskGuard?.kill_switch_enabled?'gold-action':'signal-export'} onClick={()=>updateKillSwitch(!riskGuard?.kill_switch_enabled)} disabled={killSwitchUpdating||guardLoading}>{killSwitchUpdating?'Updating…':riskGuard?.kill_switch_enabled?'Disable emergency stop':'Enable emergency stop'}</button></div></div>
+   {guardError&&<p className="risk-warning">{guardError}</p>}
+   <p className="muted-paragraph">Backend daily-loss limit: {riskGuard?.daily_loss_limit_percent!=null?Number(riskGuard.daily_loss_limit_percent).toFixed(2)+'%':'Unavailable'} · This threshold is read from backend configuration; the editable calculator limit below is a local monitoring preference.</p>
+  </Panel>
+  <Panel title="Open MT5 Positions · Stop-Loss Exposure" icon={Activity} action={<button className="signal-export" onClick={loadOpenPositions} disabled={positionsLoading}>{positionsLoading?'Refreshing…':'Refresh positions'}</button>}>
+   {positionsError&&<p className="risk-warning">{positionsError}</p>}
+   {openPositions?<>
+    <Metrics items={[[ 'Open Positions',String(openPositions.count??0),'Live MT5 positions'],['Known SL Risk',openPositions.account_currency?openPositions.account_currency+' '+Number(openPositions.known_stop_loss_risk||0).toFixed(2):'—','Broker order_calc_profit estimate'],['Unknown Risk Positions',String(openPositions.unknown_risk_positions??0),'Missing SL or unavailable calculation'],['Account Currency',openPositions.account_currency||'—','MT5 account']]}/>
+    {openPositions.positions?.length?<DataTable headers={['Ticket','Symbol','Side','Volume','Entry','Stop Loss','Risk to SL','Floating P/L','Risk status']} rows={openPositions.positions.map(p=>[p.ticket??'—',p.symbol||'—',p.direction||'—',Number(p.volume_lots||0).toFixed(2),Number(p.entry_price||0).toFixed(3),p.stop_loss==null?'MISSING':Number(p.stop_loss).toFixed(3),p.risk_to_stop_loss==null?'UNKNOWN':(openPositions.account_currency||'')+' '+Number(p.risk_to_stop_loss).toFixed(2),(openPositions.account_currency||'')+' '+Number(p.floating_profit||0).toFixed(2),p.risk_status||'unknown'])}/> : <p className="muted-paragraph">No open MT5 positions reported.</p>}
+    <p className="muted-paragraph">{openPositions.risk_note||'Stop-loss exposure is an estimate, not a guaranteed maximum loss.'}</p>
+   </>:!positionsLoading&&!positionsError?<p className="muted-paragraph">Loading open positions…</p>:null}
+  </Panel>
   <div className="page-two-col"><Panel title="Position Size Calculator" icon={Gauge}><div className="calculator-grid">
    <label className="field-label">Account balance<input type="number" min="0.01" step="any" value={inputs.balance} onChange={e=>update('balance',e.target.value)}/></label>
    <label className="field-label">Account currency<select value={inputs.currency} onChange={e=>update('currency',e.target.value)}>{['USD','USDT','EUR'].map(x=><option key={x}>{x}</option>)}</select></label>
@@ -677,8 +745,8 @@ function RiskPage() {
     <label className="field-label">Maximum historical drawdown (R)<input type="number" min="0.1" max="10000" step=".1" value={inputs.maxDrawdownR} onChange={e=>update('maxDrawdownR',e.target.value)}/></label>
     <label className="field-label">Maximum simultaneous positions<input type="number" min="1" max="20" step="1" value={inputs.maxPositions} onChange={e=>update('maxPositions',e.target.value)}/></label>
     {(!validDaily||!validMaxDrawdown||!validPositions)&&<p className="risk-warning">Daily loss limit must be between 0 and 100%, maximum drawdown must be above 0R, and positions must be a whole number from 1 to 20.</p>}
-    <SettingLine title="Daily loss lockout" detail="UI preference only; does not block signals" initial/>
-    <SettingLine title="Maximum exposure check" detail="UI preference only; open-position risk is not connected" initial/>
+    <p className="muted-paragraph">Daily-loss blocking is controlled by the backend environment setting shown in Live Risk Guard. This local threshold is used only for dashboard alerts.</p>
+    <p className="muted-paragraph">Open-position stop-loss exposure is displayed in the live MT5 positions panel. No automatic close or exposure-based order blocking is implemented.</p>
     <SettingLine title="High-impact news filter" detail="Flag event windows for manual review" initial/>
     <SettingLine title="Signal-only mode" detail="Broker execution remains disabled" initial/>
    </Panel></div>
@@ -737,7 +805,7 @@ function RiskPage() {
    <p className="muted-paragraph">Alerts are monitoring-only. Daily loss uses the estimated MT5 account P/L for the UTC day; maximum drawdown uses closed signal-history R multiples, not broker equity. Refresh the account snapshot and risk monitor to update alerts. No signals are blocked and no orders are locked out.</p>
   </Panel>}
   <Panel title="Risk Checklist" icon={ShieldAlert}><div className="reasoning-list"><div><CheckCircle2/><span><b>Define invalidation before entry</b><small>Stop level must be set before considering a setup.</small></span></div><div><CheckCircle2/><span><b>Confirm lot size with broker contract details</b><small>Tick value, contract size, account currency and symbol suffix can change the result.</small></span></div><div><AlertTriangle/><span><b>Do not rely on UI toggles as enforcement</b><small>Hard risk limits must be validated by the backend execution service.</small></span></div></div></Panel>
-  <Disclaimer>The manual calculator is an estimate and does not convert account currencies. Prefer the broker-native MT5 calculator above when connected. No order is placed and no hard risk lockout is active.</Disclaimer>
+  <Disclaimer>The manual calculator is an estimate and does not convert account currencies. Prefer the broker-native MT5 calculator above when connected. The emergency stop blocks new signal approvals when enabled; it does not close positions. Broker orders remain disabled.</Disclaimer>
  </div>
 }
 function AssistantPage({timeframe='M15'}) {
