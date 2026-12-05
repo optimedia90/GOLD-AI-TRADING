@@ -50,7 +50,7 @@ def test_session_overlap_is_explicitly_distinguished_from_single_session():
     assert result["status"] == "open"
     assert result["session_state"] == "overlap"
     assert result["session"] == "London / New York Overlap"
-    assert result["market_status_label"] == "FX market open"
+    assert result["market_status_label"] == "Indicative FX market open"
 
 
 def test_session_open_boundary_is_inclusive_and_close_boundary_is_exclusive():
