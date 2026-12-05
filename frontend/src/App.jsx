@@ -53,6 +53,10 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     const periodSeconds = timeframeSeconds[timeframe] || 60
     const toChartTime = value => Math.floor(new Date(value).getTime() / 1000)
     const candleParams = count => new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: String(count) })
+    const volumeRows = items => items.map(item => ({
+      time: toChartTime(item.time), value: Number(item.tick_volume) || 0,
+      color: Number(item.close) >= Number(item.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
+    })).filter(item => Number.isFinite(item.time))
     const fetchJson = async url => {
       const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
       const data = await response.json()
@@ -79,11 +83,55 @@ function GoldChart({ timeframe, onFeedUpdate }) {
       }
     }
 
+    let historyRequestInFlight = false
+    let hasMoreHistory = true
+    let historyScrollHandler = null
+    const loadOlderHistory = async () => {
+      if (!initialized || historyRequestInFlight || cancelled || !hasMoreHistory || !latestBar) return
+      const currentRows = candleSeries.data()
+      if (!currentRows.length) return
+      historyRequestInFlight = true
+      try {
+        const earliest = currentRows[0].time
+        const endSeconds = earliest - 1
+        const startSeconds = endSeconds - periodSeconds * 500
+        const params = new URLSearchParams({
+          symbol: 'XAUUSD', timeframe,
+          start: new Date(startSeconds * 1000).toISOString(),
+          end: new Date(endSeconds * 1000).toISOString(),
+        })
+        const data = await fetchJson(apiBase + '/api/v1/market-data/candles/history?' + params)
+        const olderRows = validRows(Array.isArray(data.candles) ? data.candles : [])
+          .filter(row => row.time < earliest)
+        if (!olderRows.length) {
+          hasMoreHistory = false
+          return
+        }
+        const previousRange = chart.timeScale().getVisibleLogicalRange()
+        candleSeries.setData([...olderRows, ...currentRows])
+        const mergedVolumes = [...volumeRows(data.candles || []), ...volumeSeries.data()]
+          .sort((a, b) => a.time - b.time)
+          .filter((row, index, rows) => index === 0 || row.time !== rows[index - 1].time)
+        volumeSeries.setData(mergedVolumes)
+        if (previousRange) {
+          chart.timeScale().setVisibleLogicalRange({
+            from: previousRange.from + olderRows.length,
+            to: previousRange.to + olderRows.length,
+          })
+        }
+        hasMoreHistory = olderRows.length >= 450
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') console.warn('Earlier MT5 chart history could not be loaded:', error)
+      } finally {
+        historyRequestInFlight = false
+      }
+    }
+
     const loadChart = async () => {
       if (candleRequestInFlight || cancelled) return
       candleRequestInFlight = true
       try {
-        const count = initialized ? 2 : 120
+        const count = initialized ? 2 : 500
         const candleData = await fetchJson(apiBase + '/api/v1/market-data/candles?' + candleParams(count))
         if (candleData.status !== 'ok' || !Array.isArray(candleData.candles) || !candleData.candles.length) {
           throw new Error(candleData.message || 'MT5 candle feed is unavailable.')
@@ -116,10 +164,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           volumeSeries = chart.addSeries(HistogramSeries, {
             priceFormat: { type: 'volume' }, priceScaleId: '', color: 'rgba(25,200,137,.45)',
           })
-          volumeSeries.setData(candleData.candles.map((item, index) => ({
-            time: rows[index]?.time, value: Number(item.tick_volume) || 0,
-            color: Number(item.close) >= Number(item.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
-          })).filter(item => item.time !== undefined))
+          volumeSeries.setData(volumeRows(candleData.candles))
           ema9Series = chart.addSeries(LineSeries, { color: '#26a7ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
           ema21Series = chart.addSeries(LineSeries, { color: '#e6b84f', lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
           latestBar = { ...latestRow }
@@ -127,6 +172,10 @@ function GoldChart({ timeframe, onFeedUpdate }) {
           resizeObserver = new ResizeObserver(() => chart?.applyOptions({ width: chartRef.current?.clientWidth || 700 }))
           resizeObserver.observe(chartRef.current)
           initialized = true
+          historyScrollHandler = logicalRange => {
+            if (logicalRange && logicalRange.from < 25) void loadOlderHistory()
+          }
+          chart.timeScale().subscribeVisibleLogicalRangeChange(historyScrollHandler)
           try { await updateIndicators() } catch (error) {
             if (error.name !== 'AbortError') console.warn('Initial indicator load failed:', error)
           }
@@ -234,6 +283,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
       clearInterval(indicatorTimer)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       resizeObserver?.disconnect()
+      if (historyScrollHandler && chart) chart.timeScale().unsubscribeVisibleLogicalRangeChange(historyScrollHandler)
       chart?.remove()
     }
   }, [timeframe, apiBase, onFeedUpdate])
