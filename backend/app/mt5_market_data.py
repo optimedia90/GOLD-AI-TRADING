@@ -47,6 +47,7 @@ def _ensure_initialized(mt5: Any) -> bool:
     if _mt5_module is not mt5:
         _mt5_module = mt5
         _mt5_initialized = False
+    was_initialized = _mt5_initialized
 
     terminal_info = getattr(mt5, "terminal_info", None)
     if _mt5_initialized:
@@ -64,9 +65,10 @@ def _ensure_initialized(mt5: Any) -> bool:
             pass
         _mt5_initialized = False
 
-    _reconnect_attempts += 1
-    _last_reconnect_at = datetime.now(timezone.utc).isoformat()
-    _last_reconnect_error = None
+    if was_initialized:
+        _reconnect_attempts += 1
+        _last_reconnect_at = datetime.now(timezone.utc).isoformat()
+        _last_reconnect_error = None
     try:
         _mt5_initialized = bool(mt5.initialize())
         if not _mt5_initialized:
