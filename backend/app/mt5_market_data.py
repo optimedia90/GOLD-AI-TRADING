@@ -68,6 +68,11 @@ def _ensure_initialized(mt5: Any) -> bool:
         if callable(terminal_info):
             terminal = terminal_info()
             if terminal is None or not bool(getattr(terminal, "connected", False)):
+                try:
+                    mt5.shutdown()
+                except Exception:
+                    pass
+                _mt5_initialized = False
                 return False
         return True
     except Exception:
