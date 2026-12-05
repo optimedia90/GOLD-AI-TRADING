@@ -17,6 +17,7 @@ from app.signals import generate_signal, analyze_multi_timeframe, build_confluen
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
 from app.advanced_strategy import analyze_advanced_strategy
+from app.phase3_analysis import build_phase3_analysis
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
 from app.market_sessions import get_market_session
@@ -955,6 +956,30 @@ async def historical_backtest_export(
     writer.writerows(report["trades"])
     filename = f"backtest_{symbol}_{normalized}_{days}d.csv"
     return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/v1/analysis/phase3", tags=["intelligence"])
+async def phase3_advanced_ai_analysis(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    strategy_profile: str = Query(default="balanced", pattern=r"^(conservative|balanced|aggressive)$"),
+) -> dict[str, Any]:
+    """Return Phase 3 explainable analysis and historical comparisons; shadow-only."""
+    normalized = timeframe.upper()
+    if normalized not in TIMEFRAMES:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}")
+    live = await latest_signal(symbol, normalized, strategy_profile)
+    if live.get("status") != "ok":
+        return {"status": "unavailable", "message": live.get("message", "Market data is unavailable."), "symbol": symbol, "timeframe": normalized, "broker_execution": {"enabled": False, "orders_enabled": False}}
+    market_data = get_candles(symbol, normalized, 500)
+    candles = market_data.get("candles", [])[:-1] if market_data.get("status") == "ok" else []
+    if len(candles) < 60:
+        return {"status": "insufficient_data", "symbol": symbol, "timeframe": normalized, "message": "At least 60 completed candles are required for Phase 3 analysis.", "broker_execution": {"enabled": False, "orders_enabled": False}}
+    history = list_history(symbol=symbol, timeframe=normalized, limit=500)
+    analysis = build_phase3_analysis(live["signal"], candles, history)
+    comparison = build_strategy_comparison(candles, symbol=symbol, timeframe=normalized)
+    walk_forward = build_walk_forward_strategy_comparison(candles, symbol=symbol, timeframe=normalized)
+    return {**analysis, "strategy_performance_comparison": comparison, "walk_forward_comparison": walk_forward, "symbol": symbol, "timeframe": normalized, "source": market_data.get("source", "MetaTrader 5 terminal"), "strategy_profile": strategy_profile, "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only_shadow_analysis"}}
 
 
 @app.get("/", include_in_schema=False)
