@@ -58,9 +58,12 @@ def backup_database(
         source_connection.close()
 
     temporary.replace(destination)
+    # Use the timestamp encoded in the filename, not filesystem mtime.
+    # Files created in quick succession can share the same mtime on Windows,
+    # which could otherwise cause the newest backup to be deleted.
     backups = sorted(
         destination_dir.glob("signals-*.sqlite3"),
-        key=lambda item: item.stat().st_mtime,
+        key=lambda item: item.name,
         reverse=True,
     )
     for old_backup in backups[keep:]:
