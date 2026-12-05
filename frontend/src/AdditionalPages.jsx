@@ -7,7 +7,7 @@ import {
  TrendingUp, Zap
 } from 'lucide-react'
 
-const MT5_SUPPORTED_TIMEFRAMES = ['M1','M5','M15','H1','H4']
+const MT5_SUPPORTED_TIMEFRAMES = ['M1','M5','M15','H1','H4','D1']
 
 const agents = [
  ['Trend Analysis Bot','Trend structure and directional bias',88,'Technical'],
