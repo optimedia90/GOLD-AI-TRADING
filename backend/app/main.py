@@ -16,6 +16,7 @@ from app.signal_history import init_db, record_signal, resolve_outcomes, list_hi
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
+from app.market_sessions import get_market_session
 from app.assistant import answer_market_question
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 
@@ -84,6 +85,12 @@ async def system_status() -> dict[str, Any]:
             "orders_enabled": False,
         },
     }
+
+
+@app.get("/api/v1/market-data/session", tags=["market-data"])
+async def market_data_session() -> dict[str, Any]:
+    """Return indicative DST-aware FX sessions; not broker-specific gold hours."""
+    return get_market_session()
 
 
 @app.get("/api/v1/market-data/candles", tags=["market-data"])
