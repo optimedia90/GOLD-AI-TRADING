@@ -1169,8 +1169,86 @@ function BacktestingPage() {
    </Panel>
    <p className="muted-paragraph">Data source: {report.data_source?.provider||'MT5'} · {report.data_source?.history_note||'Broker history availability may vary.'}</p>
   </>}
+  <Phase4BacktestingPanel />
   <Disclaimer>Backtesting is a historical simulation, not a forecast. It does not model account-currency conversion, lot sizing or guaranteed fills. Signal-only mode remains active and broker execution is disabled.</Disclaimer>
  </div>
+}
+
+
+function Phase4BacktestingPanel() {
+ const [days,setDays]=useState('365')
+ const [spread,setSpread]=useState('0.20')
+ const [slippage,setSlippage]=useState('0.05')
+ const [commission,setCommission]=useState('0')
+ const [swapLong,setSwapLong]=useState('0')
+ const [swapShort,setSwapShort]=useState('0')
+ const [report,setReport]=useState(null)
+ const [validation,setValidation]=useState(null)
+ const [loading,setLoading]=useState(false)
+ const [validationLoading,setValidationLoading]=useState(false)
+ const [error,setError]=useState('')
+ const run=async()=>{
+  setLoading(true);setError('');setReport(null)
+  try{
+   const q=new URLSearchParams({symbol:'XAUUSD',timeframe:'M15',days,spread_price:spread,slippage_price:slippage,commission_price:commission,swap_long_price_per_lot:swapLong,swap_short_price_per_lot:swapShort,lot_size:'0.01',max_open_trades:'3',monte_carlo_simulations:'1000'})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/phase4?'+q,{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||!['ok','insufficient_data'].includes(data.status)) throw new Error(data.detail||data.message||'Phase 4 backtest failed.')
+   setReport(data)
+  }catch(e){setError(e.message||'Unable to run Phase 4 backtest.')}
+  finally{setLoading(false)}
+ }
+ const runValidation=async()=>{
+  setValidationLoading(true);setError('');setValidation(null)
+  try{
+   const q=new URLSearchParams({symbol:'XAUUSD',timeframe:'M15',spread_price:spread,slippage_price:slippage,commission_price:commission,swap_long_price_per_lot:swapLong,swap_short_price_per_lot:swapShort,lot_size:'0.01',max_open_trades:'1',monte_carlo_simulations:'1000'})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/phase4/validation-suite?'+q,{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Phase 4 validation suite failed.')
+   setValidation(data)
+  }catch(e){setError(e.message||'Unable to run Phase 4 validation suite.')}
+  finally{setValidationLoading(false)}
+ }
+ const fmt=(v,d=2)=>Number.isFinite(Number(v))?Number(v).toFixed(d):'—'
+ const metrics=report?.metrics||{}
+ return <Panel title="Phase 4 · Portfolio Backtesting & Optimization" icon={Target}>
+  <p className="muted-paragraph">Multi-position historical simulation with TP1/TP2/TP3 scale-outs, break-even, ATR trailing, explicit costs, Monte Carlo and guarded train/test optimization. Historical research only; no broker orders.</p>
+  <div className="backtest-controls">
+   <label className="field-label">Lookback days<select value={days} onChange={e=>setDays(e.target.value)}><option value="90">90 days</option><option value="180">180 days</option><option value="365">365 days</option><option value="730">730 days</option></select></label>
+   <label className="field-label">Spread (price units)<input type="number" min="0" step="0.01" value={spread} onChange={e=>setSpread(e.target.value)}/></label>
+   <label className="field-label">Slippage (price units)<input type="number" min="0" step="0.01" value={slippage} onChange={e=>setSlippage(e.target.value)}/></label>
+   <label className="field-label">Commission round-turn (price units)<input type="number" min="0" step="0.01" value={commission} onChange={e=>setCommission(e.target.value)}/></label>
+   <label className="field-label">Long swap / lot / rollover<input type="number" step="0.01" value={swapLong} onChange={e=>setSwapLong(e.target.value)}/></label>
+   <label className="field-label">Short swap / lot / rollover<input type="number" step="0.01" value={swapShort} onChange={e=>setSwapShort(e.target.value)}/></label>
+   <button className="gold-action" onClick={run} disabled={loading||![days,spread,slippage,commission].every(v=>Number.isFinite(Number(v))&&Number(v)>=0)}>{loading?<RefreshCw size={14} className="spin"/>:<Play size={14}/>} {loading?'Simulating…':'Run Phase 4 simulation'}</button>
+   <button className="signal-export" onClick={runValidation} disabled={validationLoading}>{validationLoading?<RefreshCw size={14} className="spin"/>:<Activity size={14}/>} {validationLoading?'Validating…':'Run 90 / 180 / 365-day suite'}</button>
+  </div>
+  {error&&<p className="risk-warning" role="alert">{error}</p>}
+  {report&&<>
+   <Metrics items={[
+    ['Closed trades',metrics.closed_trades??0,'Portfolio simulation'],
+    ['Win rate',fmt(metrics.win_rate_percent)+'%','Closed trades only'],
+    ['Net R',fmt(metrics.net_r)+'R','After configured costs'],
+    ['Profit factor',fmt(metrics.profit_factor_r),'R-based'],
+    ['Max drawdown',fmt(metrics.max_drawdown_r)+'R','Historical simulated drawdown'],
+    ['Open trades',metrics.open_trades??0,'At end of sample']
+   ]}/>
+   <div className="backtest-validation-notes">
+    <div><strong>Optimizer</strong><span>{report.optimization?.status||'Not available'} · {report.optimization?.selected_parameters?JSON.stringify(report.optimization.selected_parameters):'No parameters selected'}</span></div>
+    <div><strong>Monte Carlo</strong><span>{report.monte_carlo?.status||'Not available'} · {report.monte_carlo?.simulations??0} simulations</span></div>
+    <div><strong>Cost assumptions</strong><span>Spread {fmt(report.cost_model?.spread_price)} · Slippage {fmt(report.cost_model?.slippage_price)} · Commission {fmt(report.cost_model?.commission_price)}</span></div>
+    <div><strong>Data sample</strong><span>{report.candle_count??report.data_source?.count??0} MT5 candles · {report.days_requested??days} days</span></div>
+   </div>
+   <p className="muted-paragraph">{report.assumptions?.join(' ')||'Results depend on MT5 historical availability and explicit broker-cost assumptions.'}</p>
+   <DataTable headers={['Signal time','Side','Entry','Closed fraction','Outcome','Net P/L','R']} rows={(report.trades||[]).slice(-20).reverse().map(t=>[t.signal_time||'—',t.direction||'—',fmt(t.entry),fmt(Number(t.closed_fraction)*100)+'%',t.outcome||'open',fmt(t.net_pnl_price),fmt(t.r_multiple)])}/>
+  </>}
+  {validation&&<div className="panel page-panel">
+   <div className="panel-heading"><b>Independent period validation</b><span className="muted">No automatic winner selection</span></div>
+   <DataTable headers={['Period','Status','Closed','Win rate','Net R','Max DD R']} rows={['90','180','365'].map(period=>{const p=validation.periods?.[period]||{};const m=p.baseline?.metrics||{};return [period+' days',p.status||'unavailable',m.closed_trades??'—',m.win_rate_percent==null?'—':fmt(m.win_rate_percent)+'%',m.net_r==null?'—':fmt(m.net_r)+'R',m.max_drawdown_r==null?'—':fmt(m.max_drawdown_r)+'R']})}/>
+   <p className="muted-paragraph">Broker calibration references are read-only. Commission and swap must be entered from actual broker statements; no costs are inferred.</p>
+  </div>}
+  <Disclaimer>Simulation is candle-based and not tick-accurate. Monte Carlo and optimization are diagnostics, not predictions or guarantees. Validate on unseen data and MT5 demo before considering any execution.</Disclaimer>
+ </Panel>
 }
 
 async function requestIntelligenceReport(apiBase, timeframe, profile, signal) {
