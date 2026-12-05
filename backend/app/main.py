@@ -14,6 +14,7 @@ from fastapi import HTTPException, Query
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
+from app.btc_strategy import generate_btc_signal
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
@@ -401,7 +402,11 @@ async def latest_signal(
     completed_candles = market_data["candles"][:-1]
     resolve_outcomes(symbol, normalized_timeframe, completed_candles)
     resolve_shadow_outcomes(symbol, normalized_timeframe, completed_candles)
-    signal = generate_signal(market_data["candles"])
+    signal = (
+        generate_btc_signal(market_data["candles"])
+        if symbol.upper() == "BTCUSD."
+        else generate_signal(market_data["candles"])
+    )
     signal["strategy_context"] = analyze_strategy_context(
         completed_candles, signal.get("candle_time")
     )
