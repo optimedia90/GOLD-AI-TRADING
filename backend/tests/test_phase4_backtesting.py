@@ -89,3 +89,53 @@ def test_phase4_charges_exit_cost_on_closed_fractions(monkeypatch):
     assert closed[0]["closed_fraction"] == pytest.approx(1.0)
     assert closed[0]["exit_cost_price"] == pytest.approx(0.15)
     assert closed[0]["net_pnl_price"] == pytest.approx(closed[0]["realized"] - 0.15)
+
+
+def test_phase4_swap_is_charged_only_on_remaining_fraction_after_partial_exit(monkeypatch):
+    from app import phase4_backtesting as phase4
+
+    rows = candles(40)
+    rows[31].update({
+        "time": "2026-01-02T00:15:00+00:00",
+        "open": 100.0, "high": 100.4, "low": 99.8, "close": 100.2,
+    })
+    rows[32].update({
+        "time": "2026-01-02T00:30:00+00:00",
+        "open": 100.2, "high": 101.2, "low": 100.2, "close": 101.0,
+    })
+    rows[33].update({
+        "time": "2026-01-03T00:00:00+00:00",
+        "open": 101.0, "high": 101.1, "low": 100.0, "close": 100.2,
+    })
+    calls = {"count": 0}
+
+    def fake_signal(_window):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return {
+                "direction": "BUY", "candle_time": rows[30]["time"],
+                "stop_loss": 98.0,
+                "take_profits": [
+                    {"price": 101.0}, {"price": 102.0}, {"price": 103.0},
+                ],
+                "indicators": {"atr_14": 0.0},
+            }
+        return {"direction": "WAIT"}
+
+    monkeypatch.setattr(phase4, "generate_signal", fake_signal)
+    result = phase4._simulate(
+        rows, symbol="XAUUSD", timeframe="M15", spread_price=0.2,
+        slippage_price=0.05, commission_price=0.0,
+        swap_long_price_per_lot=10.0, swap_short_price_per_lot=10.0,
+        lot_size=0.01, max_open_trades=1, break_even=True,
+        trailing=False, trailing_atr_multiple=1.0,
+    )
+    closed = [
+        trade for trade in result["trades"]
+        if trade["outcome"] in {"win", "loss"}
+    ]
+    assert len(closed) == 1
+    assert closed[0]["filled"] == [1]
+    assert closed[0]["closed_fraction"] == pytest.approx(1.0)
+    # TP1 closes 40%; only the remaining 60% is charged at the next rollover.
+    assert closed[0]["swap_cost_price"] == pytest.approx(0.06)
