@@ -1,0 +1,91 @@
+import pytest
+
+from app.phase4_backtesting import (
+    _simulate,
+    optimize_phase4_parameters,
+    run_phase4_backtest,
+)
+
+
+def candles(count=120, step=0.1):
+    rows = []
+    price = 2300.0
+    for i in range(count):
+        close = price + step
+        rows.append({
+            "time": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00+00:00",
+            "open": price, "high": close + 0.2, "low": price - 0.2,
+            "close": close,
+        })
+        price = close
+    return rows
+
+
+def test_phase4_requires_sufficient_candles():
+    result = run_phase4_backtest(candles(20))
+    assert result["status"] == "insufficient_data"
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_phase4_rejects_negative_costs():
+    with pytest.raises(ValueError):
+        _simulate(
+            candles(), symbol="XAUUSD", timeframe="M15",
+            spread_price=-0.1, slippage_price=0, commission_price=0,
+            swap_long_price_per_lot=0, swap_short_price_per_lot=0,
+            lot_size=0.01, max_open_trades=2, break_even=True,
+            trailing=True, trailing_atr_multiple=1.0,
+        )
+
+
+def test_phase4_optimizer_has_minimum_data_guard():
+    result = optimize_phase4_parameters(
+        candles(100), symbol="XAUUSD", timeframe="M15",
+        spread_price=0.2, slippage_price=0.05, commission_price=0,
+        swap_long_price_per_lot=0, swap_short_price_per_lot=0,
+        lot_size=0.01, max_open_trades=2,
+    )
+    assert result["status"] == "insufficient_data"
+    assert result["minimum_candles"] == 160
+
+
+def test_phase4_records_explicit_execution_safety():
+    result = run_phase4_backtest(candles(), monte_carlo_simulations=100)
+    assert result["status"] == "ok"
+    assert result["broker_execution"]["orders_enabled"] is False
+    assert result["cost_model"]["lot_size"] == 0.01
+    assert "same_candle_priority" in result["assumptions"]
+
+
+def test_phase4_charges_exit_cost_on_closed_fractions(monkeypatch):
+    from app import phase4_backtesting as phase4
+
+    rows = candles(40)
+    rows[31].update({"open": 100.0, "high": 101.5, "low": 99.5, "close": 101.2})
+    rows[32].update({"open": 101.2, "high": 101.4, "low": 99.9, "close": 100.2})
+    calls = {"count": 0}
+
+    def fake_signal(_window):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return {
+                "direction": "BUY", "candle_time": rows[30]["time"],
+                "stop_loss": 98.0,
+                "take_profits": [{"price": 101.0}, {"price": 102.0}, {"price": 103.0}],
+                "indicators": {"atr_14": 0.0},
+            }
+        return {"direction": "WAIT"}
+
+    monkeypatch.setattr(phase4, "generate_signal", fake_signal)
+    result = phase4._simulate(
+        rows, symbol="XAUUSD", timeframe="M15", spread_price=0.2,
+        slippage_price=0.05, commission_price=0.0,
+        swap_long_price_per_lot=0.0, swap_short_price_per_lot=0.0,
+        lot_size=0.01, max_open_trades=1, break_even=True,
+        trailing=False, trailing_atr_multiple=1.0,
+    )
+    closed = [trade for trade in result["trades"] if trade["outcome"] in {"win", "loss"}]
+    assert len(closed) == 1
+    assert closed[0]["closed_fraction"] == pytest.approx(1.0)
+    assert closed[0]["exit_cost_price"] == pytest.approx(0.15)
+    assert closed[0]["net_pnl_price"] == pytest.approx(closed[0]["realized"] - 0.15)
