@@ -240,7 +240,21 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
         if (symbol === 'BTCUSDT') {
           const price = Number(tick.price)
           if (!Number.isFinite(price) || price <= 0) throw new Error('Binance returned an invalid BTC price.')
-          onFeedUpdate({ status: 'connected', price, time: null, source: tick.source || 'Binance Spot public API', roundTripMs: requestRttMs, tickAgeMs: null })
+          // Binance ticker has no exchange event timestamp. Apply the latest observed
+          // quote to the active chart candle immediately; OHLC history remains kline-derived.
+          const observedAt = Date.now()
+          onFeedUpdate({ status: 'connected', price, time: new Date(observedAt).toISOString(), source: tick.source || 'Binance Spot public API', roundTripMs: requestRttMs, tickAgeMs: null })
+          const activeBarTime = Math.floor(Math.floor(observedAt / 1000) / periodSeconds) * periodSeconds
+          if (activeBarTime > latestBar.time) {
+            // A new candle interval has begun. Pull the provider's authoritative OHLC snapshot.
+            void loadChart()
+          } else if (activeBarTime === latestBar.time) {
+            latestBar = { ...latestBar, high: Math.max(latestBar.high, price), low: Math.min(latestBar.low, price), close: price }
+            candleSeries.update(latestBar)
+            if (loadedCandleRows.length && loadedCandleRows[loadedCandleRows.length - 1].time === latestBar.time) {
+              loadedCandleRows[loadedCandleRows.length - 1] = { ...latestBar }
+            }
+          }
           return
         }
         const tickTime = tick.time_msc ? Math.floor(Number(tick.time_msc) / 1000) : toChartTime(tick.time)
