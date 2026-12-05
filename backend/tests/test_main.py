@@ -748,3 +748,38 @@ def test_btc_signal_endpoint_uses_independent_strategy(monkeypatch):
     assert payload["symbol"] == "BTCUSD."
     assert payload["signal"]["method"] == "BTC breakout strategy"
     assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_btc_candles_endpoint_uses_binance_provider(monkeypatch):
+    import app.main as main
+
+    expected = {
+        "status": "ok", "symbol": "BTCUSDT", "timeframe": "M15",
+        "source": "Binance Spot public API", "count": 1, "candles": [],
+    }
+    captured = {}
+    def fake_binance(timeframe, count):
+        captured.update(timeframe=timeframe, count=count)
+        return expected
+    monkeypatch.setattr(main, "get_binance_candles", fake_binance)
+
+    response = client.get("/api/v1/market-data/candles?symbol=BTCUSDT&timeframe=M15&count=25")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+    assert captured == {"timeframe": "M15", "count": 25}
+
+
+def test_btc_tick_endpoint_uses_binance_public_ticker(monkeypatch):
+    import app.main as main
+
+    expected = {
+        "status": "ok", "symbol": "BTCUSDT", "price": 42545.62,
+        "source": "Binance Spot public API",
+    }
+    monkeypatch.setattr(main, "get_binance_ticker", lambda: expected)
+
+    response = client.get("/api/v1/market-data/tick?symbol=BTCUSDT")
+
+    assert response.status_code == 200
+    assert response.json() == expected
