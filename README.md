@@ -69,6 +69,15 @@ python -c "import sqlite3; src=sqlite3.connect('data/signals.db'); dst=sqlite3.c
 
 Store backups outside the repository for production use. Test restoration on a separate copy before relying on a backup.
 
+For a verified timestamped backup with retention (default 30 files), run:
+
+```powershell
+cd backend
+python scripts/backup_database.py --keep 30
+```
+
+By default, backups are written to `%USERPROFILE%\\.gold-ai-trading\\backups` on Windows. Override the location with `SIGNAL_DB_BACKUP_DIR`. To automate it, create a Windows Task Scheduler task that runs your backend virtual environment's `python.exe` with argument `scripts\\backup_database.py --keep 30` and working directory set to `backend`.
+
 ## Verification
 
 Run backend tests:
