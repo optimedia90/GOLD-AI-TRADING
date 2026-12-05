@@ -15,6 +15,7 @@ from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.btc_strategy import generate_btc_signal
+from app.master_decision import apply_master_decision
 from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.strategy_context import analyze_strategy_context
@@ -448,6 +449,8 @@ async def latest_signal(
     )
     signal["multi_timeframe"] = multi_timeframe
     signal["confluence"] = confluence
+    # Final deterministic controller validates all specialist evidence.
+    signal = apply_master_decision(signal, multi_timeframe, confluence)
     signal["strategy_profile"] = evaluate_strategy_profile(
         strategy_profile, confluence, multi_timeframe, signal.get("strategy_context", {})
     )
