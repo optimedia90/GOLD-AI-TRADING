@@ -42,3 +42,36 @@ def test_session_rejects_naive_datetime():
         assert "timezone-aware" in str(exc)
     else:
         raise AssertionError("naive datetime should be rejected")
+
+
+def test_rollover_is_distinguished_from_market_closed():
+    result = get_market_session(datetime(2026, 12, 7, 6, 0, tzinfo=timezone.utc))
+
+    assert result["status"] == "open"
+    assert result["session_state"] == "transition"
+    assert result["session"] == "Rollover / Session Transition"
+    assert result["market_status_label"] == "FX market open"
+
+
+def test_session_open_boundary_is_inclusive_and_close_boundary_is_exclusive():
+    opening = get_market_session(datetime(2026, 12, 7, 8, 0, tzinfo=timezone.utc))
+    closing = get_market_session(datetime(2026, 12, 7, 17, 0, tzinfo=timezone.utc))
+
+    assert "London" in opening["active_sessions"]
+    assert "London" not in closing["active_sessions"]
+
+
+def test_local_clocks_are_available_even_when_global_fx_market_is_closed():
+    result = get_market_session(datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc))
+
+    assert result["status"] == "closed"
+    assert set(result["local_session_times"]) == {"Sydney", "Tokyo", "London", "New York"}
+    assert result["session_state"] == "closed"
+
+
+def test_new_york_session_uses_summer_dst_offset():
+    result = get_market_session(datetime(2026, 7, 6, 13, 0, tzinfo=timezone.utc))
+
+    assert result["status"] == "open"
+    assert "New York" in result["active_sessions"]
+    assert result["new_york_time"].endswith("-04:00")
