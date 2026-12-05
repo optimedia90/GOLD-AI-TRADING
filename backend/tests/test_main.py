@@ -713,3 +713,38 @@ def test_specialist_analysis_endpoint_reports_unavailable_without_mt5(monkeypatc
     assert payload["status"] == "unavailable"
     assert payload["agents"] == []
     assert payload["master_controller"]["broker_execution"] is False
+
+
+
+def test_btc_signal_endpoint_uses_independent_strategy(monkeypatch):
+    import app.main as main
+
+    candles = [
+        {"time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+         "open": 90000 + index * 10, "high": 90020 + index * 10,
+         "low": 89990 + index * 10, "close": 90010 + index * 10}
+        for index in range(80)
+    ]
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "ok", "symbol": symbol, "age_seconds": 1,
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    })
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "symbol": symbol, "timeframe": timeframe,
+        "source": "test MT5", "candles": candles,
+    })
+    monkeypatch.setattr(main, "generate_btc_signal", lambda rows: {
+        "status": "no_trade", "direction": "WAIT",
+        "reason": "BTC strategy test result", "entry": None,
+        "stop_loss": None, "take_profits": [], "confidence": 0,
+        "risk_reward": None, "method": "BTC breakout strategy",
+        "indicators": {},
+    })
+
+    response = client.get("/api/v1/signals/latest?symbol=BTCUSD.&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["symbol"] == "BTCUSD."
+    assert payload["signal"]["method"] == "BTC breakout strategy"
+    assert payload["broker_execution"]["orders_enabled"] is False
