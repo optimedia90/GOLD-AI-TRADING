@@ -234,7 +234,7 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
         const requestRttMs = Math.round(performance.now() - requestStartedAt)
         if (cancelled) return
         if (tick.status !== 'ok') {
-          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: 'MetaTrader 5 historical candles', error: tick.message || 'MT5 live tick is unavailable.', roundTripMs: requestRttMs })
+          onFeedUpdate({ status: 'candles_only', price: latestBar.close, time: new Date(latestBar.time * 1000).toISOString(), source: symbol === 'BTCUSDT' ? 'Binance Spot candles' : 'MetaTrader 5 historical candles', error: tick.message || 'MT5 live tick is unavailable.', roundTripMs: requestRttMs })
           return
         }
         if (symbol === 'BTCUSDT') {
@@ -432,7 +432,7 @@ function BotsPanel({ timeframe, symbol }) {
         {agentNames.map((name, index) => {
           const agent = agents.find(item => item.name === name)
           const status = agent?.status || (loading ? 'checking' : 'unavailable')
-          const label = agent ? statusLabel(status) : loading ? 'Checking' : 'Waiting for MT5'
+          const label = agent ? statusLabel(status) : loading ? 'Checking' : 'Waiting for market data'
           return <div className="bot-row" key={name} title={agent?.summary || error || ''}><span className="bot-number">{index + 1}</span><span className="bot-name">{name}</span><span className={'bot-state ' + statusClass(status)}><i /> {label}</span></div>
         })}
       </div>
