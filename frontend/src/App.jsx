@@ -503,7 +503,7 @@ function App() {
 
   const hasVerifiedCandlePrice = ['connected', 'stale', 'candles_only'].includes(marketFeed.status)
   const formattedGoldPrice = hasVerifiedCandlePrice && Number.isFinite(Number(marketFeed.price))
-    ? `${Number(marketFeed.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    ? "$" + Number(marketFeed.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : "—"
   const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, trend: null, rsi: null, atr: null, message: null, timestamp: null })
   useEffect(() => {
