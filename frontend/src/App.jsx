@@ -531,7 +531,22 @@ function App() {
     const timer = setInterval(refreshSession, 30000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
-  const handleFeedUpdate = useCallback((update) => setMarketFeed(update), [])
+  const lastFeedUiUpdateRef = useRef(0)
+  const handleFeedUpdate = useCallback((update) => {
+    const now = performance.now()
+    // Keep chart ticks flowing at provider speed, but avoid re-rendering the entire
+    // dashboard on every 250ms quote poll. UI metrics refresh at most twice/second.
+    if (now - lastFeedUiUpdateRef.current < 500 && update.status === marketFeed.status) return
+    lastFeedUiUpdateRef.current = now
+    setMarketFeed(update)
+  }, [marketFeed.status])
+  useEffect(() => {
+    lastFeedUiUpdateRef.current = 0
+    setMarketFeed({
+      status: 'checking', price: null, time: null, source: selectedSymbol === 'BTCUSDT' ? 'Binance Spot public API' : 'MetaTrader 5 terminal',
+      roundTripMs: null, tickAgeMs: null,
+    })
+  }, [selectedSymbol])
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
@@ -657,7 +672,7 @@ function App() {
             <div className="stat-card trend-card"><TrendingUp size={28} /><div><small>Trend ({timeframe})</small><strong className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || (dashboardAnalysis.status === 'loading' ? 'CALCULATING' : 'NOT AVAILABLE')}</strong></div></div>
             <div className="stat-card sentiment-card"><Gauge size={29} /><div><small>Rule-Based Sentiment</small><strong>{dashboardAnalysis.sentiment || (dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not calculated')} <span className={dashboardAnalysis.sentiment === 'Bullish' ? 'green' : dashboardAnalysis.sentiment === 'Bearish' ? 'red' : 'wait'}>{dashboardAnalysis.rsi !== null ? 'RSI ' + dashboardAnalysis.rsi.toFixed(1) : ''}</span></strong></div></div>
             <div className="stat-card session-card" title={Object.entries(marketSession.local_session_times || {}).map(([name, value]) => name + ': ' + new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })).join(' · ')}><Globe2 size={26} /><div><small>{selectedSymbol === 'BTCUSDT' ? 'CRYPTO MARKET SESSION' : 'Indicative Forex Session · ' + (marketSession.market_status_label || (marketSession.status === 'loading' ? 'Checking…' : 'Status unavailable'))}</small><strong>{selectedSymbol === 'BTCUSDT' ? '24/7 Market' : marketSession.session || 'Not available'}</strong><span>{selectedSymbol === 'BTCUSDT' ? 'Bitcoin Spot trades continuously · Binance Spot' : marketSession.active_sessions?.length ? 'Active: ' + marketSession.active_sessions.join(', ') : marketSession.status === 'closed' ? 'No active session · FX weekend close' : marketSession.session_state === 'transition' ? 'Between major session windows' : 'Global FX windows · broker hours may differ'}</span></div></div>
-            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? (selectedSymbol === 'BTCUSDT' ? 'BINANCE SPOT PRICE' : 'MT5 LIVE TICK') : marketFeed.status === 'stale' ? 'MT5 TICK STALE' : marketFeed.status === 'candles_only' ? 'MT5 CANDLES ONLY' : 'NOT CONNECTED'}</strong><span>{marketFeed.source || dashboardAnalysis.message || 'Waiting for verified market feed'}</span></div>
+            <div className="stat-card clock-card"><small>MARKET DATA SOURCE</small><strong>{marketFeed.status === 'connected' ? (selectedSymbol === 'BTCUSDT' ? 'BINANCE SPOT PRICE' : 'MT5 LIVE TICK') : marketFeed.status === 'stale' ? 'MT5 TICK STALE' : marketFeed.status === 'candles_only' ? (selectedSymbol === 'BTCUSDT' ? 'BINANCE SPOT CANDLES ONLY' : 'MT5 CANDLES ONLY') : 'NOT CONNECTED'}</strong><span>{marketFeed.source || dashboardAnalysis.message || 'Waiting for verified market feed'}</span></div>
           </section>
 
           <section className="primary-grid">
