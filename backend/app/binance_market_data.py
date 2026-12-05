@@ -5,8 +5,17 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from datetime import datetime, timezone
+from threading import Lock
+from time import monotonic
 
 BASE_URL = "https://data-api.binance.vision/api/v3"
+# The browser polls the read-only quote endpoint four times per second. Reuse
+# one exchange response briefly so we do not make a new outbound HTTP request
+# for every browser poll or exhaust the public API during dashboard use.
+_TICKER_CACHE_TTL_SECONDS = 0.4
+_ticker_cache_lock = Lock()
+_ticker_cache: dict | None = None
+_ticker_cache_at = 0.0
 INTERVALS = {"M1":"1m","M5":"5m","M15":"15m","M30":"30m","H1":"1h","H4":"4h","D1":"1d"}
 
 def _request(path: str, params: dict) -> object:
@@ -19,15 +28,26 @@ def _request(path: str, params: dict) -> object:
         raise RuntimeError(f"Binance market-data request failed: {exc}") from exc
 
 def get_binance_ticker() -> dict:
-    try:
-        payload = _request("/ticker/price", {"symbol":"BTCUSDT"})
-        return {"status":"ok","symbol":"BTCUSDT","price":float(payload["price"]),
-                "source":"Binance Spot public API",
-                "broker_execution":{"enabled":False,"orders_enabled":False,"mode":"read_only"}}
-    except (RuntimeError, KeyError, TypeError, ValueError) as exc:
-        return {"status":"unavailable","symbol":"BTCUSDT","message":str(exc),
-                "source":"Binance Spot public API",
-                "broker_execution":{"enabled":False,"orders_enabled":False,"mode":"read_only"}}
+    global _ticker_cache, _ticker_cache_at
+    now = monotonic()
+    with _ticker_cache_lock:
+        if _ticker_cache is not None and now - _ticker_cache_at < _TICKER_CACHE_TTL_SECONDS:
+            return dict(_ticker_cache)
+        try:
+            payload = _request("/ticker/price", {"symbol":"BTCUSDT"})
+            price = float(payload["price"])
+            if not (price > 0):
+                raise ValueError("Binance returned a non-positive BTC price.")
+            result = {"status":"ok","symbol":"BTCUSDT","price":price,
+                      "source":"Binance Spot public API",
+                      "broker_execution":{"enabled":False,"orders_enabled":False,"mode":"read_only"}}
+            _ticker_cache = result
+            _ticker_cache_at = monotonic()
+            return dict(result)
+        except (RuntimeError, KeyError, TypeError, ValueError) as exc:
+            return {"status":"unavailable","symbol":"BTCUSDT","message":str(exc),
+                    "source":"Binance Spot public API",
+                    "broker_execution":{"enabled":False,"orders_enabled":False,"mode":"read_only"}}
 
 def get_binance_candles(timeframe: str, count: int = 200) -> dict:
     interval = INTERVALS.get(timeframe.upper())
