@@ -458,14 +458,59 @@ function PerformancePage() {
 }
 function NewsPage() {
  const [tab,setTab]=useState('Economic Calendar')
+ const [impact,setImpact]=useState('All Impact')
+ const [currency,setCurrency]=useState('All')
+ const [query,setQuery]=useState('')
+ const [events,setEvents]=useState([])
+ const [calendarStatus,setCalendarStatus]=useState('loading')
+ const [calendarMessage,setCalendarMessage]=useState('Checking configured local calendar…')
+ const apiBase=API_BASE_URL
+ useEffect(()=>{
+  const controller=new AbortController()
+  let active=true
+  const load=async()=>{
+   try{
+    const response=await fetch(apiBase+'/api/v1/news/calendar?days=7',{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok)throw new Error(data.detail||'Calendar request failed.')
+    if(active){
+     setEvents(Array.isArray(data.events)?data.events:[])
+     setCalendarStatus(data.status||'unavailable')
+     setCalendarMessage(data.message||'Calendar status unavailable.')
+    }
+   }catch(error){
+    if(active&&error.name!=='AbortError'){
+     setEvents([]);setCalendarStatus('error');setCalendarMessage(error.message||'Calendar feed unavailable.')
+    }
+   }
+  }
+  load()
+  const timer=setInterval(load,300000)
+  return ()=>{active=false;controller.abort();clearInterval(timer)}
+ },[apiBase])
+ const filtered=events.filter(event=>(impact==='All Impact'||event.impact===impact.toLowerCase())&&(currency==='All'||event.currency===currency)&&(!query||event.title.toLowerCase().includes(query.toLowerCase())))
+ const highCount=events.filter(event=>event.impact==='high').length
+ const mediumCount=events.filter(event=>event.impact==='medium').length
+ const providerTag=calendarStatus==='ok'?'LOCAL FEED':calendarStatus==='stale'?'STALE FEED':calendarStatus==='loading'?'CHECKING':'PROVIDER OFFLINE'
  return <div className="workspace-page">
-  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Verified calendar and headline data are unavailable until a trusted provider or refreshed local calendar file is configured." tag="PROVIDER OFFLINE"/>
-  <Metrics items={[[ 'Verified Events','0','No calendar feed connected'],['High Impact','—','Not available'],['Medium Impact','—','Not available'],['News Provider','OFFLINE','No provider configured']]}/>
+  <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Events from the operator-supplied local calendar file. No external provider or sample events are assumed." tag={providerTag}/>
+  <Metrics items={[[ 'Verified File Events',String(events.length),'Configured local file only'],['High Impact',String(highCount),'USD and other configured currencies'],['Medium Impact',String(mediumCount),'Configured calendar events'],['Calendar Status',calendarStatus.toUpperCase(),calendarStatus==='ok'?'File within freshness limit':'Verify feed before use']]}/>
   <div className="news-page-tabs">{['Economic Calendar','Market News','Event Risk Settings'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}</button>)}</div>
-  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule" icon={CalendarDays}><div className="empty-state"><CalendarDays size={28}/><strong>No verified calendar feed</strong><p>Configure a trusted provider or the operator-supplied ECONOMIC_CALENDAR_JSON file. Until then, event timing and impact are unknown and must not be treated as event-free.</p></div></Panel>}
+  {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule · Next 7 Days" icon={CalendarDays}>
+   <p className="muted-paragraph">{calendarMessage} Event times are displayed in your browser's local timezone.</p>
+   <div className="history-filters">
+    <label><span>IMPACT</span><select className="dark-select" value={impact} onChange={e=>setImpact(e.target.value)}>{['All Impact','high','medium','low'].map(x=><option key={x} value={x}>{x==='All Impact'?x:x[0].toUpperCase()+x.slice(1)}</option>)}</select></label>
+    <label><span>CURRENCY</span><select className="dark-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['All','USD','EUR','GBP','JPY'].map(x=><option key={x}>{x}</option>)}</select></label>
+    <label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label>
+   </div>
+   {calendarStatus==='not_configured'&&<div className="empty-state"><CalendarDays size={28}/><strong>No calendar file configured</strong><p>Set ECONOMIC_CALENDAR_JSON to a trusted, regularly refreshed JSON file. Missing events must not be interpreted as event-free.</p></div>}
+   {calendarStatus==='error'&&<div className="risk-warning">{calendarMessage}</div>}
+   {calendarStatus==='stale'&&<div className="risk-warning">Calendar file is stale. Verify and refresh it before relying on event-risk information.</div>}
+   {(calendarStatus==='ok'||calendarStatus==='stale')&&<><DataTable headers={['Time (local)','Currency','Event','Impact','Actual','Forecast','Previous']} rows={filtered.map(event=>[new Date(event.time).toLocaleString(),event.currency,event.title,<span className={'impact-tag '+event.impact}>{event.impact}</span>,event.actual??'—',event.forecast??'—',event.previous??'—'])}/>{filtered.length===0&&<div className="empty-state">No configured events match these filters in the selected horizon.</div>}</>}
+  </Panel>}
   {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>News provider not connected</strong><p>No headlines or sentiment scores are generated from sample data.</p></div></Panel>}
   {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="Preference only; no verified calendar feed is connected" initial={false}/><SettingLine title="Pause new signals before major releases" detail="Not enforced by the signal engine" initial={false}/><SettingLine title="Show post-event volatility warning" detail="Requires verified event times and live ATR monitoring" initial={false}/><SettingLine title="Require manual confirmation after news" detail="Preference only; no execution path exists" initial={false}/></Panel>}
-  <Disclaimer>Calendar/news inputs are unknown while the provider is offline. The signal engine must treat missing event data as unknown risk, not as an event-free window.</Disclaimer>
+  <Disclaimer>Calendar events are only as complete and current as the configured local file. Stale or missing feeds mean event risk is unknown, not zero. Broker execution remains disabled.</Disclaimer>
  </div>
 }
 
