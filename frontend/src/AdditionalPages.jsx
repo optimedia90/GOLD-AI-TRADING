@@ -508,7 +508,7 @@ function RiskPage() {
  const calculateBrokerSizing=async()=>{
   setBrokerSizingLoading(true);setBrokerSizingError('');setBrokerSizing(null)
   try{
-   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\\/$/,'')
+   const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
    const query=new URLSearchParams({symbol:'XAUUSD',direction:tradeDirection,entry:entryPrice,stop_loss:stopPrice,risk_percent:String(inputs.risk)})
    const response=await fetch(base+'/api/v1/risk/position-size?'+query.toString(),{headers:{Accept:'application/json'}})
    const data=await response.json()
