@@ -1,4 +1,7 @@
 fastapi>=0.115,<1.0
+# Keep Starlette on the httpx-compatible TestClient line until CI and local
+# environments intentionally migrate together to Starlette 1.x / httpx2.
+starlette>=0.46,<1.0
 uvicorn[standard]>=0.30,<1.0
 # Windows-only package; connects to an installed, logged-in MetaTrader 5 terminal.
 MetaTrader5>=5.0.45
