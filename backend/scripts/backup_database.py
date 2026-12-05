@@ -58,9 +58,13 @@ def backup_database(
         source_connection.close()
 
     temporary.replace(destination)
+    # Backup names contain an ISO-like UTC timestamp, so lexical ordering is
+    # deterministic and does not depend on filesystem mtime resolution. This
+    # also avoids deleting the just-created backup when several files share
+    # the same coarse timestamp (common on Windows filesystems).
     backups = sorted(
         destination_dir.glob("signals-*.sqlite3"),
-        key=lambda item: item.stat().st_mtime,
+        key=lambda item: item.name,
         reverse=True,
     )
     for old_backup in backups[keep:]:
