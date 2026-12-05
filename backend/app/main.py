@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi import HTTPException, Query
 
-from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot
+from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size
 from app.indicators import calculate_indicators
 from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
@@ -319,6 +319,18 @@ async def signals_shadow_history(
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "shadow_only"}}
 
 
+
+
+@app.get("/api/v1/risk/position-size", tags=["risk"])
+async def risk_position_size(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    direction: str = Query(default="BUY", pattern=r"^(BUY|SELL)$"),
+    entry: float = Query(gt=0),
+    stop_loss: float = Query(gt=0),
+    risk_percent: float = Query(default=1.0, gt=0, le=10),
+) -> dict[str, Any]:
+    """Calculate volume with MT5 broker P/L conversion; this endpoint never sends orders."""
+    return calculate_position_size(symbol, direction, entry, stop_loss, risk_percent)
 
 
 @app.get("/api/v1/risk/monitor", tags=["risk"])
