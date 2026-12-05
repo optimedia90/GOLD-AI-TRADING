@@ -25,7 +25,7 @@ const navItems = [
   { label: 'Settings', icon: Settings },
 ]
 
-function GoldChart({ timeframe, onFeedUpdate }) {
+function GoldChart({ timeframe, symbol, onFeedUpdate }) {
   const chartRef = useRef(null)
   const apiBaseRaw = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
   const apiBase = apiBaseRaw.endsWith('/') ? apiBaseRaw.slice(0, -1) : apiBaseRaw
@@ -54,7 +54,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     const timeframeSeconds = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400 }
     const periodSeconds = timeframeSeconds[timeframe] || 60
     const toChartTime = value => Math.floor(new Date(value).getTime() / 1000)
-    const candleParams = count => new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: String(count) })
+    const candleParams = count => new URLSearchParams({ symbol, timeframe, count: String(count) })
     const volumeRows = items => items.map(item => ({
       time: toChartTime(item.time), value: Number(item.tick_volume) || 0,
       color: Number(item.close) >= Number(item.open) ? 'rgba(25,200,137,.38)' : 'rgba(240,94,104,.38)',
@@ -62,7 +62,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
     const fetchJson = async url => {
       const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.detail || data.message || 'MT5 market-data request failed.')
+      if (!response.ok) throw new Error(data.detail || data.message || 'Market-data request failed.')
       return data
     }
     const validRows = items => items.map(item => ({
@@ -103,7 +103,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         const endSeconds = earliest - 1
         const startSeconds = Math.max(historyCutoff, endSeconds - periodSeconds * 500)
         const params = new URLSearchParams({
-          symbol: 'XAUUSD', timeframe,
+          symbol, timeframe,
           start: new Date(startSeconds * 1000).toISOString(),
           end: new Date(endSeconds * 1000).toISOString(),
         })
@@ -133,7 +133,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         // boundary or when the broker returns no earlier candles.
         hasMoreHistory = olderRows.length > 0 && olderRows[0].time > historyCutoff
       } catch (error) {
-        if (!cancelled && error.name !== 'AbortError') console.warn('Earlier MT5 chart history could not be loaded:', error)
+        if (!cancelled && error.name !== 'AbortError') console.warn('Earlier chart history could not be loaded:', error)
       } finally {
         historyRequestInFlight = false
       }
@@ -146,12 +146,12 @@ function GoldChart({ timeframe, onFeedUpdate }) {
         const count = initialized ? 2 : 500
         const candleData = await fetchJson(apiBase + '/api/v1/market-data/candles?' + candleParams(count))
         if (candleData.status !== 'ok' || !Array.isArray(candleData.candles) || !candleData.candles.length) {
-          throw new Error(candleData.message || 'MT5 candle feed is unavailable.')
+          throw new Error(candleData.message || 'Market candle feed is unavailable.')
         }
         if (cancelled) return
         chartLoadFailed = false
         const rows = validRows(candleData.candles)
-        if (!rows.length) throw new Error('MT5 returned invalid candle data.')
+        if (!rows.length) throw new Error('Market provider returned invalid candle data.')
         const latestCandle = candleData.candles[candleData.candles.length - 1]
         const latestRow = rows[rows.length - 1]
         if (!initialized) {
@@ -313,7 +313,7 @@ function GoldChart({ timeframe, onFeedUpdate }) {
   return <div className="chart-canvas" ref={chartRef} />
 }
 
-function SignalCard({ timeframe }) {
+function SignalCard({ timeframe, symbol }) {
   const apiBaseRaw = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
   const apiBase = apiBaseRaw.endsWith('/') ? apiBaseRaw.slice(0, -1) : apiBaseRaw
   const [payload, setPayload] = useState(null)
@@ -330,7 +330,7 @@ function SignalCard({ timeframe }) {
         return
       }
       try {
-        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe })
+        const params = new URLSearchParams({ symbol, timeframe })
         const response = await fetch(apiBase + '/api/v1/signals/latest?' + params, {
           signal: controller.signal,
           headers: { Accept: 'application/json' },
@@ -369,9 +369,9 @@ function SignalCard({ timeframe }) {
     <section className="panel signal-panel">
       <div className="panel-heading">
         <div className="heading-label"><span className="gold-icon"><Sparkles size={17} /></span> Rule-Based Trading Signal</div>
-        <span className="confidence-pill"><span /> {feedState === 'connected' ? 'MT5 LIVE ANALYSIS' : feedState === 'loading' ? 'LOADING' : 'NO LIVE SIGNAL'}</span>
+        <span className="confidence-pill"><span /> {feedState === 'connected' ? (symbol === 'BTCUSDT' ? 'BINANCE LIVE ANALYSIS' : 'MT5 LIVE ANALYSIS') : feedState === 'loading' ? 'LOADING' : 'NO LIVE SIGNAL'}</span>
       </div>
-      <div className="signal-direction"><DirectionIcon size={28} /> <span>{direction} XAUUSD</span></div>
+      <div className="signal-direction"><DirectionIcon size={28} /> <span>{direction} {symbol === 'BTCUSDT' ? 'BTCUSD' : 'XAUUSD'}</span></div>
       <div className="signal-levels">
         <div><span><Wallet size={15} /> Entry Price</span><strong>{formatPrice(signal?.entry)}</strong></div>
         <div><span><ShieldCheck size={15} /> Stop Loss (SL)</span><strong className="red">{formatPrice(signal?.stop_loss)}</strong></div>
@@ -381,13 +381,13 @@ function SignalCard({ timeframe }) {
       <div className="signal-meta"><span>Rule checklist score</span><b>{isSetup ? (signal?.confidence ?? 0) + '%' : '—'}</b></div>
       <div className="meter"><span style={{ width: (isSetup ? signal?.confidence || 0 : 0) + '%' }} /></div>
       <div className="signal-validity"><span>Signal status</span><b><Clock3 size={14} /> {feedState === 'connected' ? signal?.status?.toUpperCase().replace('_', ' ') : feedState.toUpperCase()}</b></div>
-      <p className="demo-note"><AlertTriangle size={13} /> {signal?.reason || (feedState === 'offline' ? 'Backend unavailable. Start the FastAPI server.' : feedState === 'unsupported' ? 'D1 is not enabled for the MT5 signal engine.' : 'Waiting for MT5 signal data.')} No broker orders are enabled.</p>
+      <p className="demo-note"><AlertTriangle size={13} /> {signal?.reason || (feedState === 'offline' ? 'Backend unavailable. Start the FastAPI server.' : feedState === 'unsupported' ? 'D1 is not enabled for the MT5 signal engine.' : 'Waiting for market signal data.')} No broker orders are enabled.</p>
       {payload?.source && <p className="demo-note">Source: {payload.source} · {timeframe} · Completed candle analysis</p>}
     </section>
   )
 }
 
-function BotsPanel({ timeframe }) {
+function BotsPanel({ timeframe, symbol }) {
   const agentNames = ['Trend Analysis', 'Price Action', 'SMC Analysis', 'Liquidity', 'Support & Resistance', 'Indicator Analysis', 'Multi-Timeframe', 'News Intelligence', 'Volatility', 'Entry & Exit Planning', 'Risk Management', 'Signal Validation']
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
@@ -397,7 +397,7 @@ function BotsPanel({ timeframe }) {
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const load = async () => {
       try {
-        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe })
+        const params = new URLSearchParams({ symbol, timeframe })
         const response = await fetch(apiBase + '/api/v1/agents/analysis?' + params, { signal: controller.signal, headers: { Accept: 'application/json' } })
         const data = await response.json()
         if (!response.ok) throw new Error(data.detail || 'Agent analysis request failed.')
@@ -435,7 +435,7 @@ function BotsPanel({ timeframe }) {
   )
 }
 
-function MultiTimeframePanel() {
+function MultiTimeframePanel({ symbol }) {
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
   useEffect(() => {
@@ -480,6 +480,10 @@ function getSavedAppSettings() {
 }
 
 function App() {
+  const [selectedSymbol, setSelectedSymbol] = useState('XAUUSD')
+  const symbolLabel = selectedSymbol === 'BTCUSDT' ? 'BTCUSD' : 'XAUUSD'
+  const instrumentName = selectedSymbol === 'BTCUSDT' ? 'Bitcoin' : 'Gold'
+  const dataProviderLabel = selectedSymbol === 'BTCUSDT' ? 'Binance Spot' : 'MT5'
   const [activeNav, setActiveNav] = useState('Dashboard')
   const [savedAppSettings] = useState(getSavedAppSettings)
   const [timeframe, setTimeframe] = useState(savedAppSettings.timeframe)
@@ -540,7 +544,7 @@ function App() {
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const refreshDashboardAnalysis = async () => {
       try {
-        const params = new URLSearchParams({ symbol: 'XAUUSD', timeframe, count: '200' })
+        const params = new URLSearchParams({ symbol, timeframe, count: '200' })
         const response = await fetch(apiBase + '/api/v1/market-data/indicators?' + params, {
           signal: controller.signal, headers: { Accept: 'application/json' },
         })
@@ -572,7 +576,7 @@ function App() {
     refreshDashboardAnalysis()
     const timer = setInterval(refreshDashboardAnalysis, 30000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
-  }, [timeframe])
+  }, [timeframe, selectedSymbol])
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
@@ -625,7 +629,7 @@ function App() {
           <section className="market-strip">
             <div className="market-price-card">
               <div className="gold-stack">▰<br/>▰</div>
-              <div><strong>XAUUSD <span>(Gold)</span></strong><small>Spot Gold vs US Dollar</small></div>
+              <div><strong>{symbolLabel} <span>({instrumentName})</span></strong><small>{selectedSymbol === 'BTCUSDT' ? 'Bitcoin / US Dollar · Binance Spot' : 'Spot Gold vs US Dollar'}</small></div>
               <div className="price-value"><strong>{formattedGoldPrice}</strong><small>{marketFeed.status === 'connected' || marketFeed.status === 'stale' ? (marketFeed.status === 'stale' ? 'STALE MT5 TICK · ' : 'LIVE MT5 TICK · ') + (marketFeed.time ? new Date(marketFeed.time).toLocaleTimeString() : '—') : marketFeed.status === 'candles_only' ? 'LAST MT5 CANDLE CLOSE · NOT A LIVE QUOTE' : 'Waiting for verified MT5 data'}</small>
               {(marketFeed.status === 'connected' || marketFeed.status === 'stale') && Number.isFinite(marketFeed.roundTripMs) && <small className={marketFeed.status === 'stale' || marketFeed.roundTripMs >= 400 ? 'red' : marketFeed.roundTripMs < 150 ? 'green' : 'wait'}>Tick API RTT {marketFeed.roundTripMs} ms · Tick age {Number.isFinite(marketFeed.tickAgeMs) ? marketFeed.tickAgeMs + ' ms' : '—'}{marketFeed.status === 'stale' ? ' · FEED STALE' : ''}</small>}</div>
             </div>
@@ -638,28 +642,29 @@ function App() {
           <section className="primary-grid">
             <div className="panel chart-panel">
               <div className="chart-toolbar">
+                <div className="signal-assets"><span>ASSET</span><button className={selectedSymbol === 'XAUUSD' ? 'active' : ''} onClick={() => setSelectedSymbol('XAUUSD')}>XAUUSD · Gold</button><button className={selectedSymbol === 'BTCUSDT' ? 'active' : ''} onClick={() => setSelectedSymbol('BTCUSDT')}>BTCUSD · Bitcoin</button></div>
                 <div className="timeframes">{['M1','M5','M15','H1','H4','D1'].map(t => <button key={t} className={timeframe === t ? 'selected' : ''} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
                 <button className="chart-tool" onClick={() => setActiveNav("Live Chart")}><SlidersHorizontal size={15} /> Indicators</button>
                 <button className="square-tool" aria-label="Open full chart" title="Open full chart" onClick={() => setActiveNav("Live Chart")}><LineChart size={16} /></button>
               </div>
-              <div className="chart-caption"><strong>XAUUSD · {timeframe} · {hasVerifiedCandlePrice ? 'MT5 CANDLE DATA' : 'FEED UNAVAILABLE'}</strong><span>{hasVerifiedCandlePrice ? 'Last candle close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || 'MT5') + (marketFeed.status === 'connected' ? ' · Live tick verified' : ' · Live tick not currently verified') : 'Waiting for verified MT5 candle data'}</span></div>
-              <GoldChart timeframe={timeframe} onFeedUpdate={handleFeedUpdate} />
+              <div className="chart-caption"><strong>{symbolLabel} · {timeframe} · {hasVerifiedCandlePrice ? dataProviderLabel.toUpperCase() + ' CANDLE DATA' : 'FEED UNAVAILABLE'}</strong><span>{hasVerifiedCandlePrice ? 'Last candle close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || dataProviderLabel) + (marketFeed.status === 'connected' ? ' · Live tick verified' : ' · Live tick not currently verified') : 'Waiting for verified market candle data'}</span></div>
+              <GoldChart timeframe={timeframe} symbol={selectedSymbol} onFeedUpdate={handleFeedUpdate} />
               <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <span>Not shown on dashboard yet</span></div><small>Use Live Chart technical indicators for the calculated MT5 RSI value. No simulated RSI is displayed here.</small></div>
             </div>
-            <SignalCard timeframe={timeframe} />
-            <BotsPanel timeframe={timeframe} />
+            <SignalCard timeframe={timeframe} symbol={selectedSymbol} />
+            <BotsPanel timeframe={timeframe} symbol={selectedSymbol} />
           </section>
 
           <section className="lower-grid">
             <div className="panel lower-panel">
-              <div className="panel-heading"><div className="heading-label"><Brain size={17} className="gold-text" /> Technical Snapshot</div><span className="muted">MT5-derived</span></div>
+              <div className="panel-heading"><div className="heading-label"><Brain size={17} className="gold-text" /> Technical Snapshot</div><span className="muted">{dataProviderLabel}-derived</span></div>
               <div className="data-row"><span>EMA trend</span><b className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || 'Not available'}</b></div>
               <div className="data-row"><span>RSI (14)</span><b>{dashboardAnalysis.rsi !== null ? dashboardAnalysis.rsi.toFixed(2) : 'Not available'}</b></div>
               <div className="data-row"><span>ATR (14)</span><b>{dashboardAnalysis.atr !== null ? dashboardAnalysis.atr.toFixed(2) : 'Not available'}</b></div>
               <div className="data-row"><span>Market structure</span><b>Not calculated</b></div>
               <div className="data-row"><span>Support / Resistance</span><b>Not calculated</b></div>
             </div>
-            <MultiTimeframePanel />
+            <MultiTimeframePanel symbol={selectedSymbol} />
             <div className="panel lower-panel">
               <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">SQLite history</span></div>
               <div className="empty-state">Performance metrics are not loaded yet. Open Performance to view persisted signal outcomes. No sample P/L is displayed.</div>
