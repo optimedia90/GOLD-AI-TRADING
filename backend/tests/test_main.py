@@ -647,3 +647,19 @@ def test_remote_access_requires_bearer_token_but_loopback_remains_local():
     assert _remote_access_allowed("203.0.113.10", "", "") is False
     assert _remote_access_allowed("203.0.113.10", "Bearer wrong", "secret") is False
     assert _remote_access_allowed("203.0.113.10", "Bearer secret", "secret") is True
+
+
+def test_specialist_analysis_endpoint_reports_unavailable_without_mt5(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "not_connected", "message": "MT5 terminal is not connected."
+    })
+
+    response = client.get("/api/v1/agents/analysis?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "unavailable"
+    assert payload["agents"] == []
+    assert payload["master_controller"]["broker_execution"] is False
