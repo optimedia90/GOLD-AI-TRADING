@@ -432,6 +432,63 @@ function getSavedAppSettings() {
   }
 }
 
+function ConnectionDiagnosticsPanel() {
+  const [diagnostics, setDiagnostics] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const refresh = async () => {
+      try {
+        const response = await fetch(apiBase + '/api/v1/market-data/diagnostics?symbol=XAUUSD', {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'MT5 diagnostics request failed.')
+        if (!cancelled) { setDiagnostics(data); setError('') }
+      } catch (err) {
+        if (!cancelled && err.name !== 'AbortError') { setDiagnostics(null); setError(err.message || 'Diagnostics unavailable.') }
+      }
+    }
+    refresh()
+    const timer = setInterval(refresh, 15000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [])
+
+  const terminal = diagnostics?.mt5_terminal || {}
+  const quote = diagnostics?.broker_quote || {}
+  const reconnect = diagnostics?.reconnect || {}
+  const session = diagnostics?.market_session || {}
+  const age = quote.age_seconds !== null && quote.age_seconds !== undefined
+    ? Number(quote.age_seconds) < 60 ? Math.round(Number(quote.age_seconds)) + 's' : (Number(quote.age_seconds) / 60).toFixed(1) + 'm'
+    : '—'
+  const terminalLabel = terminal.connected ? 'CONNECTED' : terminal.status?.toUpperCase().replaceAll('_', ' ') || 'CHECKING'
+  const quoteLabel = quote.is_fresh ? 'FRESH' : quote.status?.toUpperCase().replaceAll('_', ' ') || 'CHECKING'
+
+  return (
+    <section className="panel lower-panel connection-diagnostics">
+      <div className="panel-heading">
+        <div className="heading-label"><Activity size={17} className="gold-text" /> MT5 Connection Diagnostics</div>
+        <span className="muted">{diagnostics?.checked_at ? 'Updated ' + new Date(diagnostics.checked_at).toLocaleTimeString() : error ? 'Unavailable' : 'Checking…'}</span>
+      </div>
+      <div className="data-row"><span>API health</span><b className={diagnostics?.api?.status === 'online' ? 'green' : 'red'}>{diagnostics?.api?.status?.toUpperCase() || (error ? 'OFFLINE' : 'CHECKING')}</b></div>
+      <div className="data-row"><span>MT5 terminal</span><b className={terminal.connected ? 'green' : 'red'}>{terminalLabel}</b></div>
+      <div className="data-row"><span>Broker server</span><b>{terminal.server || 'Not reported'}</b></div>
+      <div className="data-row"><span>XAUUSD quote</span><b className={quote.is_fresh ? 'green' : 'red'}>{quoteLabel}</b></div>
+      <div className="data-row"><span>Tick age / limit</span><b>{age} / {quote.max_age_seconds ?? 120}s</b></div>
+      <div className="data-row"><span>Last tick (UTC)</span><b>{quote.tick_time ? new Date(quote.tick_time).toLocaleString() : 'Not available'}</b></div>
+      <div className="data-row"><span>Reconnect attempts (process)</span><b>{Number.isFinite(Number(reconnect.attempts)) ? reconnect.attempts : '—'}</b></div>
+      <div className="data-row"><span>Last reconnect result</span><b>{reconnect.last_result?.toUpperCase().replaceAll('_', ' ') || 'NOT REPORTED'}</b></div>
+      <div className="data-row"><span>Market session</span><b>{session.session || session.status || 'Not available'}</b></div>
+      {(error || quote.message || terminal.message || reconnect.last_error) && (
+        <p className="demo-note"><AlertTriangle size={13} /> {error || quote.message || terminal.message || reconnect.last_error}</p>
+      )}
+      <p className="demo-note">Terminal connection and fresh broker quote are monitored separately. Diagnostics are read-only; broker orders remain disabled.</p>
+    </section>
+  )
+}
+
 function App() {
   const [activeNav, setActiveNav] = useState('Dashboard')
   const [savedAppSettings] = useState(getSavedAppSettings)
@@ -575,6 +632,7 @@ function App() {
             <div className="date-chip"><CalendarDays size={15} /> Demo workspace</div>
           </div>
 
+          <ConnectionDiagnosticsPanel />
           <section className="market-strip">
             <div className="market-price-card">
               <div className="gold-stack">▰<br/>▰</div>
