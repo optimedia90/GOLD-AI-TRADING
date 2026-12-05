@@ -345,16 +345,17 @@ function BotsPanel({ timeframe }) {
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [timeframe])
 
-  const loading = (!report || report.timeframe !== timeframe) && !error
-  const agents = Array.isArray(report?.agents) ? report.agents : []
+  const activeReport = report?.timeframe === timeframe ? report : null
+  const loading = !activeReport && !error
+  const agents = Array.isArray(activeReport?.agents) ? activeReport.agents : []
   const statusLabel = status => ({
     ok: 'Evaluated', planned: 'Plan ready', no_setup: 'No setup',
     advisory: 'Advisory', unknown: 'Unknown', unavailable: 'Unavailable',
   }[status] || 'Not evaluated')
   const statusClass = status => status === 'ok' ? 'is-ok'
     : status === 'planned' || status === 'no_setup' || status === 'advisory' ? 'is-neutral' : 'is-wait'
-  const summary = report?.summary
-  const master = report?.master_controller
+  const summary = activeReport?.summary
+  const master = activeReport?.master_controller
   const masterLabel = master?.status === 'completed' ? 'PIPELINE READY'
     : loading ? 'CHECKING' : 'WAITING FOR DATA'
   return (
@@ -385,7 +386,7 @@ function BotsPanel({ timeframe }) {
         </div>
         <span className="running"><i /> {masterLabel}</span>
       </div>
-      {report?.limitations?.[0] && <p className="demo-note">{report.limitations[0]}</p>}
+      {activeReport?.limitations?.[0] && <p className="demo-note">{activeReport.limitations[0]}</p>}
     </section>
   )
 }
