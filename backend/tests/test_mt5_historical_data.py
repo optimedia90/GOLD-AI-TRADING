@@ -222,3 +222,35 @@ def test_broker_native_position_size_rejects_wrong_side_stop_without_mt5(monkeyp
     result = mt5_market_data.calculate_position_size("XAUUSD", "BUY", 4000.0, 4001.0, 1.0)
 
     assert result["status"] == "invalid_stop"
+
+
+def test_mt5_retries_after_initialize_succeeds_but_terminal_is_disconnected(monkeypatch):
+    state = {"connected": False, "initialize": 0, "shutdown": 0}
+
+    def initialize():
+        state["initialize"] += 1
+        if state["initialize"] == 2:
+            state["connected"] = True
+        return True
+
+    fake = SimpleNamespace(
+        initialize=initialize,
+        terminal_info=lambda: SimpleNamespace(connected=state["connected"]),
+        shutdown=lambda: state.__setitem__("shutdown", state["shutdown"] + 1),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    # A successful initialize() is not enough if the broker connection is down.
+    assert mt5_market_data._ensure_initialized(fake) is False
+    assert mt5_market_data._mt5_initialized is False
+    assert state["shutdown"] == 1
+
+    # The next request must perform a fresh initialize() and can recover.
+    assert mt5_market_data._ensure_initialized(fake) is True
+    assert state["initialize"] == 2
+    assert state["shutdown"] == 1
+
+    mt5_market_data._shutdown_mt5()
+
