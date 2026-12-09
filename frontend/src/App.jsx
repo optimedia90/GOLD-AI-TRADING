@@ -306,7 +306,9 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
     document.addEventListener('visibilitychange', handleVisibilityChange)
     chartRef.current.setAttribute('data-feed-status', 'loading')
     void loadChart()
-    const tickTimer = setInterval(loadTick, 250)
+    // Poll at 1s rather than 4 requests/second; MT5 calls are serialized in the backend.
+    // This keeps the quote responsive without saturating the terminal/API with redundant requests.
+    const tickTimer = setInterval(loadTick, 1000)
     const recoveryTimer = setInterval(() => {
       // Retry only failed initial/chart snapshots; do not poll candle history continuously.
       if (!initialized || chartLoadFailed) void loadChart()
