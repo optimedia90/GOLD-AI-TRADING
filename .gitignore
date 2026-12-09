@@ -22,3 +22,16 @@ backend/data/*.db
 backend/data/*.sqlite
 backend/data/*.sqlite3
 *.log
+
+# Local SQLite backup files
+/backend/data/backups/
+*.db-shm
+*.db-wal
+
+# Generated Phase 4 backtest and validation reports
+/backend/phase4-backtest-output.json
+/phase4-final.json
+/phase4-formatted.json
+/phase4-result.json
+/phase4-validation-formatted.json
+/phase4-validation-suite.json
