@@ -25,6 +25,10 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
                 return {"status": calendar.get("status", "unavailable"), "risk": "unknown",
                         "reason": calendar.get("message", "FMP calendar unavailable; risk remains unknown."),
                         "provider": "FMP"}
+            if not calendar.get("events"):
+                return {"status": "empty_unverified", "risk": "unknown",
+                        "reason": "FMP returned no calendar events; completeness cannot be verified, so event risk remains unknown.",
+                        "provider": "FMP"}
             relevant = []
             for event in calendar.get("events", []):
                 if event.get("currency") != "USD":
