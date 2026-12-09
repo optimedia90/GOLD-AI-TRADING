@@ -103,3 +103,17 @@ def test_stale_calendar_is_unknown_risk_not_a_clear_window(tmp_path, monkeypatch
 
     assert result["status"] == "stale"
     assert result["risk"] == "unknown"
+
+
+def test_fmp_empty_calendar_keeps_news_risk_unknown(monkeypatch):
+    from app import news_calendar
+
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "fmp")
+    monkeypatch.setattr(news_calendar, "list_fmp_calendar_events", lambda **kwargs: {
+        "status": "ok", "provider": "FMP", "events": [], "count": 0,
+    })
+
+    result = assess_news_risk("2026-12-09T12:00:00+00:00")
+
+    assert result["status"] == "empty_unverified"
+    assert result["risk"] == "unknown"
