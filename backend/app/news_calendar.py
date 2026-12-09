@@ -1,8 +1,8 @@
-"""Optional local economic-calendar feed adapter.
+"""Fail-closed economic calendar adapters for local JSON and FMP providers.
 
-Configure ECONOMIC_CALENDAR_JSON to a JSON file containing an events array.
-Each event: {time: ISO-8601 with timezone, currency: USD, impact: high|medium|low, title: ...}
-No network calls or assumed calendar data are used.
+Select FMP with ECONOMIC_CALENDAR_PROVIDER=fmp or use the operator-supplied
+local JSON feed. Missing, stale, restricted, or incomplete data never clears
+news risk.
 """
 from __future__ import annotations
 import json
