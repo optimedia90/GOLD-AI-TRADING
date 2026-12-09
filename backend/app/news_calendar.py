@@ -1,18 +1,52 @@
-"""Optional local economic-calendar feed adapter.
+"""Fail-closed economic calendar adapters for local JSON and FMP providers.
 
-Configure ECONOMIC_CALENDAR_JSON to a JSON file containing an events array.
-Each event: {time: ISO-8601 with timezone, currency: USD, impact: high|medium|low, title: ...}
-No network calls or assumed calendar data are used.
+Select FMP with ECONOMIC_CALENDAR_PROVIDER=fmp or use the operator-supplied
+local JSON feed. Missing, stale, restricted, or incomplete data never clears
+news risk.
 """
 from __future__ import annotations
 import json
 import os
+
+from app.fmp_calendar import list_fmp_calendar_events
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 
 def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, Any]:
+    if os.getenv("ECONOMIC_CALENDAR_PROVIDER", "local").strip().lower() == "fmp":
+        try:
+            stamp = datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                raise ValueError("as_of timestamp must include timezone")
+            calendar = list_calendar_events(days_ahead=1)
+            if calendar.get("status") != "ok":
+                return {"status": calendar.get("status", "unavailable"), "risk": "unknown",
+                        "reason": calendar.get("message", "FMP calendar unavailable; risk remains unknown."),
+                        "provider": "FMP"}
+            if not calendar.get("events"):
+                return {"status": "empty_unverified", "risk": "unknown",
+                        "reason": "FMP returned no calendar events; completeness cannot be verified, so event risk remains unknown.",
+                        "provider": "FMP"}
+            relevant = []
+            for event in calendar.get("events", []):
+                if event.get("currency") != "USD":
+                    continue
+                event_time = datetime.fromisoformat(event["time"].replace("Z", "+00:00"))
+                minutes = (event_time.astimezone(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds() / 60
+                if abs(minutes) <= window_minutes:
+                    relevant.append({**event, "minutes_from_candle": round(minutes, 1)})
+            relevant.sort(key=lambda item: abs(item["minutes_from_candle"]))
+            risk = "high" if any(e["impact"] == "high" for e in relevant) else (
+                "medium" if any(e["impact"] == "medium" for e in relevant) else
+                "low" if relevant else "none")
+            return {"status": "ok", "risk": risk, "provider": "FMP",
+                    "window_minutes": window_minutes, "events": relevant[:20],
+                    "note": "USD events only. An empty provider response does not prove event-free conditions."}
+        except (TypeError, ValueError, KeyError) as exc:
+            return {"status": "error", "risk": "unknown",
+                    "reason": f"FMP calendar assessment failed: {exc}"}
     path_value = os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()
     if not path_value:
         return {"status": "unavailable", "risk": "unknown",
@@ -76,6 +110,17 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
 
 
 def list_calendar_events(days_ahead: int = 7, now: datetime | None = None) -> dict[str, Any]:
+    """Return events from the explicitly selected provider."""
+    provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "local").strip().lower()
+    if provider == "fmp":
+        return list_fmp_calendar_events(days_ahead=days_ahead, now=now)
+    if provider not in {"local", "json"}:
+        return {"status": "invalid_provider", "provider": provider, "events": [],
+                "message": "Unsupported ECONOMIC_CALENDAR_PROVIDER; news risk remains unknown."}
+    return _list_local_calendar_events(days_ahead=days_ahead, now=now)
+
+
+def _list_local_calendar_events(days_ahead: int = 7, now: datetime | None = None) -> dict[str, Any]:
     """List operator-supplied calendar events without inventing or fetching data."""
     if not isinstance(days_ahead, int) or days_ahead < 1 or days_ahead > 30:
         return {"status": "invalid_request", "message": "days_ahead must be between 1 and 30.", "events": []}

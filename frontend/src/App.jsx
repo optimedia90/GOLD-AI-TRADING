@@ -306,7 +306,9 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
     document.addEventListener('visibilitychange', handleVisibilityChange)
     chartRef.current.setAttribute('data-feed-status', 'loading')
     void loadChart()
-    const tickTimer = setInterval(loadTick, 250)
+    // Poll at 1s rather than 4 requests/second; MT5 calls are serialized in the backend.
+    // This keeps the quote responsive without saturating the terminal/API with redundant requests.
+    const tickTimer = setInterval(loadTick, 1000)
     const recoveryTimer = setInterval(() => {
       // Retry only failed initial/chart snapshots; do not poll candle history continuously.
       if (!initialized || chartLoadFailed) void loadChart()
@@ -632,7 +634,7 @@ function App() {
         <div className="topbar-spacer" />
         <div className="system-online"><i /> UI Preview</div>
         <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'Live quote' : marketFeed.status === 'stale' ? 'Quote stale' : marketFeed.status === 'candles_only' ? 'Candles only · no live tick' : marketFeed.status === 'checking' ? 'Checking quote' : 'Quote unavailable'}</div>
-        <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' || terminalStatus === 'terminal_ready' ? 'MT5 Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {terminalStatus !== 'connected' && terminalStatus !== 'terminal_ready' && <AlertTriangle size={14} className="red" />}</div>
+        <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' || terminalStatus === 'terminal_ready' ? 'MT5 Terminal Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {terminalStatus !== 'connected' && terminalStatus !== 'terminal_ready' && <AlertTriangle size={14} className="red" />}</div>
         <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
         <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
         {showProfile && <div className="notification-popover profile-popover"><strong>Demo Operator</strong><p>Gold AI workspace</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }

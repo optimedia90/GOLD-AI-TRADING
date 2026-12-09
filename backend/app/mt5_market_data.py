@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import math
+import os
 from datetime import datetime, timezone
 from threading import RLock
 from typing import Any
@@ -463,13 +464,31 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 }
 
             time_msc = int(getattr(tick, "time_msc", 0) or 0)
-            timestamp = time_msc / 1000 if time_msc > 0 else int(getattr(tick, "time", 0) or 0)
-            if timestamp <= 0:
+            raw_timestamp = time_msc / 1000 if time_msc > 0 else int(getattr(tick, "time", 0) or 0)
+            if raw_timestamp <= 0:
                 return {
                     "status": "data_unavailable",
                     "message": "MT5 returned a quote without a valid timestamp.",
                 }
 
+            # MT5 broker feeds can expose server-local wall time encoded as an
+            # epoch. Never infer that offset from a single quote: require an
+            # explicit operator-configured correction and default to zero.
+            raw_offset = os.getenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "0").strip()
+            try:
+                timestamp_offset_seconds = int(raw_offset)
+            except (TypeError, ValueError):
+                return {
+                    "status": "configuration_error",
+                    "message": "MT5_TICK_TIMESTAMP_OFFSET_SECONDS must be an integer number of seconds.",
+                }
+            if abs(timestamp_offset_seconds) > 86400:
+                return {
+                    "status": "configuration_error",
+                    "message": "MT5_TICK_TIMESTAMP_OFFSET_SECONDS must be between -86400 and 86400.",
+                }
+
+            timestamp = raw_timestamp + timestamp_offset_seconds
             quote_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
             age_seconds = (datetime.now(timezone.utc) - quote_time).total_seconds()
             quote_data = {
@@ -480,6 +499,8 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 "spread": round(ask - bid, 10),
                 "time": quote_time.isoformat(),
                 "time_msc": time_msc or None,
+                "raw_time_msc": time_msc or None,
+                "timestamp_offset_seconds": timestamp_offset_seconds,
                 "age_seconds": round(age_seconds, 2),
                 "max_age_seconds": 120,
                 "source": "MetaTrader 5 terminal",
