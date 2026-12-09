@@ -326,3 +326,72 @@ def test_live_candles_reject_non_finite_ohlc(monkeypatch):
     assert result["candles"] == []
     mt5_market_data._shutdown_mt5()
 
+def _fake_tick_terminal(timestamp_seconds):
+    tick = SimpleNamespace(
+        bid=3770.0, ask=3770.15, last=0.0,
+        time=int(timestamp_seconds),
+        time_msc=int(timestamp_seconds * 1000),
+    )
+    return SimpleNamespace(
+        initialize=lambda: True,
+        terminal_info=lambda: SimpleNamespace(connected=True),
+        symbol_select=lambda symbol, enabled: True,
+        symbol_info_tick=lambda symbol: tick,
+        last_error=lambda: (0, "ok"),
+        shutdown=lambda: None,
+    )
+
+
+def test_tick_timestamp_offset_is_explicit_and_restores_freshness(monkeypatch):
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).timestamp()
+    fake = _fake_tick_terminal(now + 7200)
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    monkeypatch.setenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "-7200")
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "ok"
+    assert result["timestamp_offset_seconds"] == -7200
+    assert result["age_seconds"] >= 0
+    assert result["age_seconds"] <= 120
+    assert result["broker_execution"]["orders_enabled"] is False
+    mt5_market_data._shutdown_mt5()
+
+
+def test_tick_future_timestamp_remains_blocked_without_explicit_offset(monkeypatch):
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).timestamp()
+    fake = _fake_tick_terminal(now + 7200)
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    monkeypatch.delenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", raising=False)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "stale"
+    assert result["age_seconds"] < 0
+    assert result["timestamp_offset_seconds"] == 0
+    mt5_market_data._shutdown_mt5()
+
+
+def test_tick_rejects_invalid_timestamp_offset_configuration(monkeypatch):
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).timestamp()
+    fake = _fake_tick_terminal(now)
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    monkeypatch.setenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "two-hours")
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "configuration_error"
+    assert "must be an integer" in result["message"]
+    mt5_market_data._shutdown_mt5()
