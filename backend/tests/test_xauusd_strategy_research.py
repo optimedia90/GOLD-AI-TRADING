@@ -111,6 +111,47 @@ def test_chronological_validation_separates_holdout_and_walk_forward_windows():
         assert "trades" not in strategy["out_of_sample"]
 
 
+
+def test_validation_gate_never_qualifies_zero_cost_baseline():
+    from app.xauusd_strategy_research import _validation_gate
+
+    metrics = {
+        "closed_trades": 500,
+        "expectancy_r": 0.1,
+        "profit_factor": 1.2,
+    }
+    result = _validation_gate(metrics, positive_folds=4, fold_count=5, costs=(0, 0, 0))
+    assert result["status"] == "costs_not_configured"
+    assert result["checks"]["minimum_100_closed_oos_trades"] is True
+
+
+def test_validation_gate_marks_costed_results_provisional_not_live_approved():
+    from app.xauusd_strategy_research import _validation_gate
+
+    metrics = {
+        "closed_trades": 500,
+        "expectancy_r": 0.1,
+        "profit_factor": 1.2,
+    }
+    result = _validation_gate(metrics, positive_folds=4, fold_count=5, costs=(0.2, 0.05, 0.01))
+    assert result["status"] == "provisional_candidate_costs_unverified"
+    assert "not authorization for live trading" in result["warning"]
+
+
+def test_validation_gate_rejects_unstable_or_negative_out_of_sample_results():
+    from app.xauusd_strategy_research import _validation_gate
+
+    metrics = {
+        "closed_trades": 500,
+        "expectancy_r": -0.01,
+        "profit_factor": 0.98,
+    }
+    result = _validation_gate(metrics, positive_folds=2, fold_count=5, costs=(0.2, 0.05, 0.01))
+    assert result["status"] == "not_qualified"
+    assert result["checks"]["positive_oos_expectancy"] is False
+    assert result["checks"]["at_least_80_percent_positive_walk_forward_folds"] is False
+
+
 def test_chronological_validation_rejects_bad_split_and_fold_count():
     candles = _candles(500)
     with pytest.raises(ValueError, match="Train fraction"):
