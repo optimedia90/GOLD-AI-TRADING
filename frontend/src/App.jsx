@@ -758,6 +758,20 @@ function App() {
     const timer = setInterval(refreshDashboardAnalysis, 30000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [timeframe, selectedSymbol])
+  const liquidityContext = (() => {
+    if (dashboardStructure.status === 'loading') return 'Calculating…'
+    if (dashboardStructure.status !== 'connected' || !dashboardStructure.liquidity) {
+      return dashboardStructure.status === 'insufficient_data' ? 'Insufficient candle history' : 'Not available'
+    }
+    const liquidity = dashboardStructure.liquidity
+    const sweep = liquidity.liquidity_sweep
+    const sweepStatus = liquidity.sweep_validation?.status
+    const sweepLabel = sweep
+      ? (sweep.type === 'buy_side' ? 'Buy-side sweep' : 'Sell-side sweep') + (sweepStatus === 'confirmed' ? ' · Confirmed' : ' · Weak')
+      : 'No confirmed sweep'
+    const poolCounts = 'EQH ' + (liquidity.equal_highs?.length || 0) + ' · EQL ' + (liquidity.equal_lows?.length || 0)
+    return sweepLabel + ' · ' + poolCounts
+  })()
   const [mobileMenu, setMobileMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
@@ -857,7 +871,7 @@ function App() {
               <div className="panel-heading"><div className="heading-label"><Target size={17} className="gold-text" /> Rule-Based Sentiment</div></div>
               <div className="data-row"><span>EMA 9 / EMA 21 + RSI 14</span><b>{dashboardAnalysis.sentiment || 'Not calculated'}</b></div>
               <div className="data-row"><span>News sentiment</span><b>Not connected</b></div>
-              <div className="data-row"><span>Liquidity score</span><b>Not calculated</b></div>
+              <div className="data-row"><span>Liquidity context</span><b>{liquidityContext}</b></div>
               <div className="data-row"><span>Predictive AI probability</span><b>Not available</b></div>
             </div>
           </section>
