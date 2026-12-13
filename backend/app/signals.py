@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.indicators import calculate_indicators
+from app.candle_utils import get_completed_candles
 
 
 def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2) -> dict[str, Any]:
@@ -353,7 +354,7 @@ def analyze_multi_timeframe(
             analyses[timeframe] = {"status": "insufficient_data", "trend": "unknown",
                                    "structure_trend": "unknown", "ema_bias": "unknown"}
             continue
-        completed = candles[:-1]
+        completed = get_completed_candles(candles, timeframe)
         indicator_result = calculate_indicators(completed)
         structure = detect_market_structure(completed)
         ema_bias = "unknown"
@@ -508,7 +509,7 @@ def build_confluence_analysis(
     }
 
 
-def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
+def generate_signal(candles: list[dict[str, Any]], forming_candle_present: bool = True) -> dict[str, Any]:
     # MT5 position 0 is the currently-forming candle. Assess the last completed bar.
     if len(candles) < 30:
         return {
@@ -519,7 +520,7 @@ def generate_signal(candles: list[dict[str, Any]]) -> dict[str, Any]:
             "confidence": 0, "risk_reward": None,
         }
 
-    completed = candles[:-1]
+    completed = candles[:-1] if forming_candle_present else list(candles)
     indicators = calculate_indicators(completed)
     if indicators["status"] != "ok" or not indicators["indicators"]:
         return {
