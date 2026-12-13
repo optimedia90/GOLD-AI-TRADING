@@ -38,6 +38,7 @@ from app.assistant import answer_market_question
 from app.btc_backtesting import run_btc_backtest
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 from app.research_knowledge import list_research_knowledge
+from app.historical_data_audit import audit_historical_candles
 
 
 def _cors_origins() -> list[str]:
@@ -142,6 +143,41 @@ async def health() -> dict[str, str]:
 async def research_knowledge_catalogue() -> dict[str, Any]:
     """Return original, source-attributed XAUUSD research concepts; no signals or orders."""
     return list_research_knowledge()
+
+
+@app.get("/api/v1/research/data-coverage", tags=["research"])
+async def research_data_coverage(
+    timeframe: str = Query(default="H1"),
+    years: int = Query(default=10, ge=1, le=10),
+) -> dict[str, Any]:
+    """Audit broker-supplied XAUUSD H1/H4 history; never fills missing candles."""
+    normalized = timeframe.upper()
+    if normalized not in {"H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Ten-year coverage audit supports H1 and H4 only.")
+    end = datetime.now(timezone.utc)
+    start = end.replace(year=end.year - years)
+    market_data = get_historical_candles("XAUUSD", normalized, start, end)
+    if market_data.get("status") not in {"ok", "empty"}:
+        return {
+            "status": market_data.get("status", "unavailable"),
+            "symbol": "XAUUSD",
+            "timeframe": normalized,
+            "years_requested": years,
+            "message": market_data.get("message", "MT5 historical data is unavailable."),
+            "broker_execution": {
+                "enabled": False,
+                "orders_enabled": False,
+                "mode": "historical_research_only",
+            },
+        }
+    report = audit_historical_candles(market_data, normalized, start, end)
+    report["years_requested"] = years
+    report["retrieval"] = {
+        "chunks_requested": market_data.get("chunks_requested", 0),
+        "chunks_succeeded": market_data.get("chunks_succeeded", 0),
+        "note": market_data.get("retrieval_note"),
+    }
+    return report
 
 
 @app.get("/api/v1/system/status", tags=["system"])
