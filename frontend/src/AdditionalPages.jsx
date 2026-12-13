@@ -110,7 +110,7 @@ function SMCChartOverlay({candles,min,max,enabled}) {
 
 
 function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset,timeframe}) {
- const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef('');
+ const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef(''),zoomSpacingRef=useRef(9);
  const [chartReady,setChartReady]=useState(false),[lastCrosshair,setLastCrosshair]=useState(null);
  useEffect(()=>{
   if(!containerRef.current)return;
@@ -119,7 +119,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
    grid:{vertLines:{color:'rgba(117,145,174,.12)'},horzLines:{color:'rgba(117,145,174,.12)'}},
    crosshair:{mode:1,vertLine:{color:'#d7b86b',width:1,style:2,labelBackgroundColor:'#a98438'},horzLine:{color:'#d7b86b',width:1,style:2,labelBackgroundColor:'#a98438'}},
    rightPriceScale:{borderColor:'rgba(139,160,184,.25)',autoScale:true,scaleMargins:{top:.08,bottom:.2}},
-   timeScale:{borderColor:'rgba(139,160,184,.25)',timeVisible:true,secondsVisible:false,rightOffset:8,barSpacing:9,minBarSpacing:2},
+   timeScale:{borderColor:'rgba(139,160,184,.25)',timeVisible:true,secondsVisible:false,rightOffset:8,barSpacing:zoomSpacingRef.current,minBarSpacing:2},
    handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},
    handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:true},axisDoubleClickReset:true},
    kineticScroll:{mouse:true,touch:true}
@@ -180,7 +180,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   if(!hasFitRef.current){chartRef.current?.timeScale().fitContent();hasFitRef.current=true}
  },[chartReady,candles,indicatorRows,indicators,smcLayers,asset]);
  return <div className="tv-chart-shell">
-  <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>chartRef.current?.timeScale().zoomIn()}>+</button><button onClick={()=>chartRef.current?.timeScale().zoomOut()}>−</button></div></div>
+  <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>{zoomSpacingRef.current=Math.min(30,zoomSpacingRef.current+2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>+</button><button onClick={()=>{zoomSpacingRef.current=Math.max(2,zoomSpacingRef.current-2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>−</button></div></div>
   <div className="tv-chart-canvas" ref={containerRef}/>
   <div className="tv-chart-footer"><span>Scroll = zoom · Drag = pan · Drag price scale = adjust · Crosshair = inspect</span><span>{candles?.length||0} candles · MT5 historical data</span></div>
  </div>
