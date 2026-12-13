@@ -343,13 +343,8 @@ function LiveChartPage({timeframe,setTimeframe}) {
   return ()=>{active=false;controller.abort();clearInterval(timer)};
  },[apiBase,asset,refreshNonce])
  const values=candles.length?candles:[]
- const max=values.length?Math.max(...values.map(x=>x.high)):1
- const min=values.length?Math.min(...values.map(x=>x.low)):0
- const range=Math.max(max-min,0.00001)
  const latest=values[values.length-1]
  const latestIndicators=indicatorRows[indicatorRows.length-1]
- const indicatorPath=key=>indicatorRows.map((row,index)=>({value:row[key],index})).filter(point=>Number.isFinite(point.value)&&values[point.index]).map(point=>{const step=840/Math.max(values.length,1);return (30+point.index*step+step/2)+','+(300-(point.value-min)/range*260)}).join(' ')
- const y=v=>300-(v-min)/range*260
  const price=v=>Number(v).toFixed(2)
  return <div className="workspace-page live-chart-page">
   <PageHeading eyebrow="MARKET CHART TERMINAL" title="Live Chart" description="Read-only market candles streamed from your local MetaTrader 5 terminal" tag="MT5 DATA"/>
