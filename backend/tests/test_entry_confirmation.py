@@ -52,3 +52,19 @@ def test_entry_confirmation_requires_paper_account_and_daily_loss_state():
     assert result["direction"] == "WAIT"
     assert result["checks"]["paper_account_ready"] is False
     assert result["risk"]["risk_budget"] is None
+
+
+
+def test_entry_confirmation_enforces_hard_paper_risk_caps():
+    result = build_entry_confirmation(
+        _candles(),
+        {"status": "ok", "timeframes": {}},
+        {"status": "ok", "kill_switch_enabled": False},
+        {"status": "ok", "balance": 10000, "risk_percent": 1.0,
+         "daily_loss_limit_percent": 5.0, "daily_loss_percent": 0.0, "open_positions": 0},
+    )
+    assert result["checks"]["risk_policy_within_limits"] is False
+    assert result["risk"]["max_allowed_risk_per_trade_percent"] == 0.5
+    assert result["risk"]["daily_loss_limit_percent"] == 2.0
+    assert result["risk"]["risk_budget"] == 50.0
+    assert result["paper_setup_eligible"] is False
