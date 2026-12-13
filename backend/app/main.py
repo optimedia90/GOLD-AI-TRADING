@@ -13,7 +13,7 @@ from fastapi import HTTPException, Query
 
 from app.mt5_market_data import TIMEFRAMES, connection_status, get_candles, get_historical_candles, get_tick, get_symbol_specification, get_account_snapshot, calculate_position_size, get_open_positions_snapshot
 from app.indicators import calculate_indicators
-from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis
+from app.signals import generate_signal, analyze_multi_timeframe, build_confluence_analysis, detect_market_structure, detect_support_resistance_and_liquidity, detect_order_blocks_and_fvg, detect_premium_discount
 from app.btc_strategy import generate_btc_signal
 from app.master_decision import apply_master_decision
 from app.risk_guard import get_risk_guard_state, set_kill_switch, evaluate_signal_risk
@@ -255,6 +255,71 @@ async def market_data_indicators(
         "latest": calculated["indicators"][-1] if calculated["indicators"] else None,
     }
 
+
+
+@app.get("/api/v1/market-data/structure", tags=["market-data"])
+async def market_data_structure(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="M15"),
+    count: int = Query(default=200, ge=10, le=500),
+) -> dict[str, Any]:
+    """Return historical SMC context from completed candles; no fresh tick or trade execution required."""
+    normalized_timeframe = timeframe.upper()
+    if normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+
+    is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    market_data = (get_binance_candles(normalized_timeframe, count)
+                   if is_btc else get_candles(symbol, normalized_timeframe, count))
+    if market_data.get("status") != "ok":
+        return {
+            "status": market_data.get("status", "unavailable"),
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "message": market_data.get("message", "Historical candles are unavailable."),
+            "structure": {"status": "unavailable"},
+            "liquidity": {"status": "unavailable"},
+            "zones": {"status": "unavailable"},
+            "premium_discount": {"status": "unavailable"},
+            "historical_only": True,
+            "trade_ready": False,
+        }
+
+    all_candles = market_data.get("candles", [])
+    completed = all_candles[:-1] if len(all_candles) > 1 else []
+    if len(completed) < 10:
+        return {
+            "status": "insufficient_data",
+            "symbol": symbol,
+            "timeframe": normalized_timeframe,
+            "message": "At least 10 completed candles are required for structure analysis.",
+            "structure": {"status": "insufficient_data"},
+            "liquidity": {"status": "insufficient_data"},
+            "zones": {"status": "insufficient_data"},
+            "premium_discount": {"status": "insufficient_data"},
+            "completed_candles": len(completed),
+            "historical_only": True,
+            "trade_ready": False,
+        }
+
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "timeframe": normalized_timeframe,
+        "source": market_data.get("source", "MetaTrader 5 historical candles"),
+        "completed_candles": len(completed),
+        "latest_completed_candle_time": completed[-1].get("time"),
+        "structure": detect_market_structure(completed),
+        "liquidity": detect_support_resistance_and_liquidity(completed),
+        "zones": detect_order_blocks_and_fvg(completed),
+        "premium_discount": detect_premium_discount(completed),
+        "historical_only": True,
+        "trade_ready": False,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    }
 
 
 @app.get("/api/v1/market-data/multi-timeframe", tags=["market-data"])
