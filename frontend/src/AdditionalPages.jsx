@@ -1241,6 +1241,9 @@ function BacktestingPage() {
  const [v2Trailing,setV2Trailing]=useState(true)
  const [loading,setLoading]=useState(false)
  const [error,setError]=useState('')
+ const [smcReport,setSmcReport]=useState(null)
+ const [smcLoading,setSmcLoading]=useState(false)
+ const [smcDays,setSmcDays]=useState('90')
  const [validationDays,setValidationDays]=useState('90')
  const [validation,setValidation]=useState(null)
  const [validationLoading,setValidationLoading]=useState(false)
@@ -1337,6 +1340,17 @@ function BacktestingPage() {
   } catch(e) { setError(e.message||'Could not run backtest.') }
   finally { setLoading(false) }
  }
+ const runSmc=async()=>{
+  setSmcLoading(true);setError('');setSmcReport(null)
+  try{
+   const query=new URLSearchParams({symbol,days:String(smcDays),spread_price:String(spread),slippage_price:String(slippage)})
+   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/smc?'+query.toString(),{headers:{Accept:'application/json'}})
+   const data=await response.json()
+   if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'SMC historical backtest failed.')
+   setSmcReport(data)
+  }catch(e){setError(e.message||'Could not run SMC backtest.')}
+  finally{setSmcLoading(false)}
+ }
  const runV2=async()=>{
   setV2Loading(true);setError('');setV2Report(null)
   try{
@@ -1388,6 +1402,26 @@ function BacktestingPage() {
    </div>
    {error&&<p className="risk-warning">{error}</p>}
    <Disclaimer>Spread and slippage are entered in XAUUSD price units. Zero-cost settings are not realistic; use values measured from your broker before interpreting results. Historical availability depends on MT5 terminal history settings.</Disclaimer>
+  </Panel>
+  <Panel title="SMC Backtesting · H1 Multi-Timeframe" icon={Crosshair}>
+   <div className="backtest-controls">
+    <label className="field-label">SMC lookback days<input type="number" min="1" max="365" value={smcDays} onChange={e=>setSmcDays(e.target.value)}/></label>
+    <div className="field-label"><span>Entry rules</span><b>BOS + liquidity sweep + OB/FVG retest + M5/M15/H1/H4 alignment</b></div>
+    <button className="gold-action" onClick={runSmc} disabled={smcLoading||!Number.isInteger(Number(smcDays))||Number(smcDays)<1||Number(smcDays)>365||Number(spread)<0||Number(slippage)<0}>{smcLoading?<RefreshCw size={14} className="spin"/>:<Play size={14}/>} {smcLoading?'Running SMC simulation…':'Run SMC backtest'}</button>
+   </div>
+   {smcReport&&<>
+    <Metrics items={[
+     ['Qualified setups',smcReport.metrics?.total_setups??0,'H1 SMC entries'],
+     ['Win rate',pct(smcReport.metrics?.win_rate_percent),'Closed trades only'],
+     ['Net result',fmt(smcReport.metrics?.net_r)+'R','Closed trades only'],
+     ['Profit factor',smcReport.metrics?.profit_factor_r??'—','R-based'],
+     ['Max drawdown',fmt(smcReport.metrics?.max_drawdown_r)+'R','Closed-trade equity curve']
+    ]}/>
+    <div className="data-row"><span>Historical candles</span><b>{Object.entries(smcReport.candles_by_timeframe||{}).map(([tf,count])=>tf+' '+count).join(' · ')}</b></div>
+    <DataTable headers={['Signal time','Side','Entry','Stop','TP2 (2R)','Exit time','Outcome','P/L (points)','R']} rows={(smcReport.trades||[]).slice(-30).reverse().map(t=>[t.signal_time||'—',t.direction,fmt(t.entry,2),fmt(t.stop_loss,2),fmt(t.take_profit,2),t.exit_time||'Open',t.outcome,fmt(t.pnl_points,2),fmt(t.r_multiple,2)])}/>
+    <p className="muted-paragraph">Strategy: completed H1 setup, next H1 open entry, full exit at 2R or stop loss. Open trades are excluded from win rate, expectancy, profit factor and drawdown.</p>
+   </>}
+   <Disclaimer>Historical SMC simulation only. Uses completed M5/M15/H1/H4 candles; same-candle stop/target collisions count as a stop. Spread and slippage are adverse price-unit costs. No live tick, paper trade or broker order is used.</Disclaimer>
   </Panel>
   <Panel title="Backtesting V2 · Scaled Targets & Trade Management" icon={Target}>
    <div className="backtest-controls">
