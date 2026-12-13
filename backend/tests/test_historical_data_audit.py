@@ -99,3 +99,37 @@ def test_research_coverage_endpoint_only_accepts_h1_and_h4():
 def test_research_coverage_endpoint_caps_horizon_at_ten_years():
     response = client.get("/api/v1/research/data-coverage?timeframe=H4&years=11")
     assert response.status_code == 422
+
+def test_audit_does_not_treat_candles_far_before_requested_range_as_start_coverage():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    old_candle_time = start - timedelta(days=30)
+    candles = [{
+        "time": old_candle_time.isoformat(), "open": 2000,
+        "high": 2002, "low": 1999, "close": 2001,
+    }]
+
+    report = audit_historical_candles(
+        {"source": "test MT5", "candles": candles}, "H1",
+        start, start + timedelta(days=1),
+    )
+
+    assert report["range_edges"]["start_edge_observed"] is False
+    assert report["range_edges"]["end_edge_observed"] is False
+
+
+def test_audit_does_not_treat_candles_far_after_requested_range_as_end_coverage():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    future_candle_time = start + timedelta(days=30)
+    candles = [{
+        "time": future_candle_time.isoformat(), "open": 2000,
+        "high": 2002, "low": 1999, "close": 2001,
+    }]
+
+    report = audit_historical_candles(
+        {"source": "test MT5", "candles": candles}, "H1",
+        start, start + timedelta(days=1),
+    )
+
+    assert report["range_edges"]["start_edge_observed"] is False
+    assert report["range_edges"]["end_edge_observed"] is False
+
