@@ -129,6 +129,8 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
     if risk_distance <= 0 or reward_distance <= 0:
         raise ValueError("Stop Loss and Take Profit must be on the correct side of the simulated entry.")
     rr = reward_distance / risk_distance
+    if rr < 1.0:
+        raise ValueError("Take Profit must provide at least 1:1 risk/reward.")
     with _connect() as conn:
         account = conn.execute("SELECT * FROM paper_account WHERE id=1").fetchone()
         if account is None:
