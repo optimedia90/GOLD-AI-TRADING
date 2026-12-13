@@ -55,8 +55,13 @@ def run_smc_backtest(
     H1 open with adverse spread/slippage. TP2 (2R) or SL exits the full position;
     if both are touched in one OHLC candle, SL is assumed first.
     """
-    if spread_price < 0 or slippage_price < 0:
-        raise ValueError("Backtest costs cannot be negative.")
+    if (
+        not math.isfinite(spread_price)
+        or not math.isfinite(slippage_price)
+        or spread_price < 0
+        or slippage_price < 0
+    ):
+        raise ValueError("Backtest spread and slippage must be finite, non-negative numbers.")
     histories = {tf: list(candles_by_timeframe.get(tf) or []) for tf in TIMEFRAMES}
     h1 = histories["H1"]
     broker = {"enabled": False, "orders_enabled": False, "mode": "historical_smc_simulation_only"}
