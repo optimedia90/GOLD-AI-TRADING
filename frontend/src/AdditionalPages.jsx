@@ -272,7 +272,6 @@ function LiveChartPage({timeframe,setTimeframe}) {
   const controller=new AbortController()
   let requestInFlight=false
   let initialLoad=true
-  setCandles([]);setIndicatorRows([]);setSmcAnalysis(null);setIndicatorStatus('loading')
   const loadCandles=async()=>{
    if(requestInFlight||controller.signal.aborted)return
    requestInFlight=true
