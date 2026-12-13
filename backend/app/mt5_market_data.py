@@ -10,7 +10,7 @@ from __future__ import annotations
 import atexit
 import math
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import RLock
 from typing import Any
 
@@ -235,11 +235,30 @@ def get_historical_candles(
                     "message": f"Symbol {symbol} is not available in Market Watch. Check the broker's exact symbol name.",
                     "candles": [],
                 }
-            rates = mt5.copy_rates_range(
-                symbol, getattr(mt5, TIMEFRAMES[timeframe]), start_utc, end_utc
-            )
-            if rates is None:
-                return {"status": "data_unavailable", "message": str(mt5.last_error()), "candles": []}
+            # Keep long research requests bounded at the terminal API boundary.
+            # MT5 may return fewer bars than requested because broker history and
+            # terminal "Max bars in chart" settings are authoritative.
+            chunk_days = 90
+            cursor = start_utc
+            rates: list[Any] = []
+            chunks_requested = 0
+            while cursor < end_utc:
+                chunk_end = min(cursor + timedelta(days=chunk_days), end_utc)
+                chunk_rates = mt5.copy_rates_range(
+                    symbol, getattr(mt5, TIMEFRAMES[timeframe]), cursor, chunk_end
+                )
+                chunks_requested += 1
+                if chunk_rates is None:
+                    return {
+                        "status": "data_unavailable",
+                        "message": f"MT5 history retrieval failed for UTC range {cursor.isoformat()} to {chunk_end.isoformat()}: {mt5.last_error()}",
+                        "candles": [],
+                        "chunks_requested": chunks_requested,
+                        "chunks_succeeded": chunks_requested - 1,
+                    }
+                rates.extend(chunk_rates)
+                cursor = chunk_end
+
             by_time: dict[int, dict[str, Any]] = {}
             for row in rates:
                 stamp = int(row["time"])
@@ -258,6 +277,9 @@ def get_historical_candles(
                 "requested_start": start_utc.isoformat(), "requested_end": end_utc.isoformat(),
                 "first_candle_time": candles[0]["time"] if candles else None,
                 "last_candle_time": candles[-1]["time"] if candles else None,
+                "chunks_requested": chunks_requested,
+                "chunks_succeeded": chunks_requested,
+                "retrieval_note": "Chunked MT5 range retrieval completed; actual historical coverage is limited to bars supplied by the connected broker and terminal settings.",
                 "candles": candles,
             }
         except Exception as exc:
