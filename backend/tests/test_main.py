@@ -1044,3 +1044,17 @@ def test_market_data_diagnostics_rejects_unsupported_timeframe():
 
     assert response.status_code == 422
 
+
+
+
+def test_research_knowledge_endpoint_returns_xauusd_source_attributed_hypotheses():
+    response = client.get("/api/v1/research/knowledge")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["market_scope"] == ["XAUUSD"]
+    assert payload["concept_count"] >= 5
+    assert payload["policy"]["broker_execution"]["enabled"] is False
+    assert payload["policy"]["broker_execution"]["orders_enabled"] is False
+    assert any(item["category"] == "breakout" for item in payload["concepts"])
+    assert all(item["source_references"] for item in payload["concepts"])
