@@ -369,6 +369,9 @@ function AnalysisPage() {
  const [report,setReport]=useState(null)
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
+ const [lossAnalysis,setLossAnalysis]=useState(null)
+ const [lossAnalysisError,setLossAnalysisError]=useState('')
+ const [lossAnalysisLoading,setLossAnalysisLoading]=useState(true)
  const [smcReport,setSmcReport]=useState(null)
  const [smcError,setSmcError]=useState('')
  const apiBase=API_BASE_URL
@@ -549,6 +552,26 @@ function HistoryPage() {
   const timer=setInterval(load,30000)
   return ()=>{controller.abort();clearInterval(timer)}
  },[apiBase])
+ useEffect(()=>{
+  const controller=new AbortController()
+  const loadLossAnalysis=async()=>{
+   try{
+    setLossAnalysisLoading(true)
+    const params=new URLSearchParams()
+    if(asset!=='All')params.set('symbol',asset)
+    if(timeframe!=='All')params.set('timeframe',timeframe)
+    const suffix=params.toString()?('?'+params.toString()):''
+    const response=await fetch(apiBase+'/api/v1/signals/loss-analysis'+suffix,{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok)throw new Error(data.detail||'Loss analysis request failed.')
+    setLossAnalysis(data);setLossAnalysisError('')
+   }catch(err){if(err.name!=='AbortError')setLossAnalysisError(err.message||'Could not load loss analysis.')}
+   finally{if(!controller.signal.aborted)setLossAnalysisLoading(false)}
+  }
+  loadLossAnalysis()
+  const timer=setInterval(loadLossAnalysis,30000)
+  return ()=>{controller.abort();clearInterval(timer)}
+ },[apiBase,asset,timeframe])
  const openSignal=signal=>{
   setSelected(signal)
   setJournalNotes(signal.journal_notes||'')
@@ -613,6 +636,23 @@ function HistoryPage() {
  return <div className="workspace-page">
   <PageHeading eyebrow="SIGNAL AUDIT TRAIL" title="Signal History" description="Persisted rule-based assessments and TP1/SL outcomes from the backend" tag="SQLITE HISTORY"/>
   <Metrics items={[[ 'Filtered Assessments',String(filtered.length),'Matching saved records'],['TP1 Wins',String(wins),'Valid closed outcomes'],['SL Losses',String(losses),'Valid closed outcomes'],['Incomplete Outcomes',String(incompleteOutcomes),'Resolved status without valid P/L'],['Pending Setups',String(filtered.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL'],['Rated Setups',String(ratedItems.length),'Journal quality ratings'],['Average Setup Quality',averageSetupQuality===null?'—':averageSetupQuality.toFixed(2)+'/5','Rated signals only']]}/>
+  <Panel title="SMC Loss Analysis" icon={BarChart3}>
+   <p className="muted-paragraph">Descriptive audit of persisted losing outcomes. Groups show where losses occurred; they do not prove why a trade lost. {asset==='All'?'All assets':asset} · {timeframe==='All'?'All timeframes':timeframe}</p>
+   {lossAnalysisLoading?<div className="empty-state">Loading loss analysis…</div>:lossAnalysisError?<div className="risk-warning">{lossAnalysisError}</div>:<>
+    <div className="data-row"><span>Losing outcomes analyzed</span><b>{lossAnalysis?.losses_analyzed??0}</b></div>
+    {lossAnalysis?.sample_warning&&<div className="risk-warning">{lossAnalysis.sample_warning}</div>}
+    <div className="page-two-col">
+     <div><h4>Losses by direction</h4><DataTable headers={['Side','Trades','Net P/L']} rows={Object.entries(lossAnalysis?.by_direction||{}).map(([key,value])=>[key,String(value.trades),Number(value.net_points).toFixed(2)+' pts'])}/></div>
+     <div><h4>Losses by timeframe</h4><DataTable headers={['TF','Trades','Net P/L']} rows={Object.entries(lossAnalysis?.by_timeframe||{}).map(([key,value])=>[key,String(value.trades),Number(value.net_points).toFixed(2)+' pts'])}/></div>
+    </div>
+    <h4>Repeated recorded reasons</h4>
+    {(lossAnalysis?.repeated_reasons||[]).length?<DataTable headers={['Reason text','Count','Net P/L']} rows={lossAnalysis.repeated_reasons.map(item=>[item.reason,String(item.count),Number(item.net_points).toFixed(2)+' pts'])}/>:<div className="empty-state">No repeated reason text found in the selected losing records.</div>}
+    <div className="data-row"><span>Indicator fields available in saved records</span><b>{(lossAnalysis?.evidence_coverage?.indicator_keys_available||[]).join(', ')||'None recorded'}</b></div>
+    <p className="muted-paragraph">{lossAnalysis?.evidence_coverage?.note||''} {lossAnalysis?.interpretation||''}</p>
+    <h4>Most recent losing outcomes</h4>
+    {(lossAnalysis?.recent_losses||[]).length?<DataTable headers={['ID','Asset','TF','Side','P/L','R','Reason']} rows={lossAnalysis.recent_losses.slice(0,10).map(item=>[String(item.signal_id),item.symbol,item.timeframe,item.direction,Number(item.pnl_points).toFixed(2)+' pts',item.r_multiple==null?'—':Number(item.r_multiple).toFixed(2)+'R',item.reason||'—'])}/>:<div className="empty-state">No losing outcomes in this selection.</div>}
+   </>}
+  </Panel>
   <Panel title="Setup Quality Analysis" icon={BarChart3}>
    <p className="muted-paragraph">Compares manually rated setups with their recorded TP1/SL outcomes. Descriptive only; small samples can be misleading.</p>
    <div className="data-row"><span>Highest win-rate rating (closed outcomes)</span><b>{qualityBest}</b></div>
