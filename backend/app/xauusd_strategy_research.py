@@ -270,6 +270,38 @@ def _public_metrics(report: dict[str, Any]) -> dict[str, Any]:
     return dict(report["metrics"])
 
 
+def _validation_gate(metrics: dict[str, Any], positive_folds: int, fold_count: int,
+                     costs: tuple[float, float, float]) -> dict[str, Any]:
+    """Apply a conservative research gate; never equate a pass with profitability."""
+    cost_values = tuple(float(value) for value in costs)
+    costs_configured = any(value > 0 for value in cost_values)
+    expectancy = metrics.get("expectancy_r")
+    profit_factor = metrics.get("profit_factor")
+    closed_trades = int(metrics.get("closed_trades") or 0)
+    enough_folds = fold_count > 0 and positive_folds >= (fold_count * 4 + 4) // 5
+    checks = {
+        "minimum_100_closed_oos_trades": closed_trades >= 100,
+        "positive_oos_expectancy": isinstance(expectancy, (int, float)) and expectancy > 0,
+        "profit_factor_above_1": isinstance(profit_factor, (int, float)) and profit_factor > 1.0,
+        "at_least_80_percent_positive_walk_forward_folds": enough_folds,
+    }
+    passed = all(checks.values())
+    if not costs_configured:
+        status = "costs_not_configured"
+    elif passed:
+        status = "provisional_candidate_costs_unverified"
+    else:
+        status = "not_qualified"
+    return {
+        "status": status,
+        "checks": checks,
+        "positive_walk_forward_folds": positive_folds,
+        "walk_forward_fold_count": fold_count,
+        "cost_assumptions": "nonzero user-supplied values; broker-measured accuracy is not verified" if costs_configured else "zero-cost baseline; cannot qualify a strategy",
+        "warning": "Research gate only. A provisional candidate is not proof of future profitability and is not authorization for live trading.",
+    }
+
+
 def run_xauusd_strategy_validation(
     candles: list[dict[str, Any]], timeframe: str = "H1",
     spread_price: float = 0.0, slippage_price: float = 0.0,
@@ -341,19 +373,24 @@ def run_xauusd_strategy_validation(
                 "test_candles": fold_end - fold_start,
                 "metrics": _public_metrics(fold_report),
             })
+        positive_folds = sum(
+            1 for fold in folds if (fold["metrics"]["net_r"] or 0) > 0
+        )
+        holdout_metrics = _public_metrics(holdout)
         strategies.append({
             "strategy_id": strategy_id,
             "name": spec["name"],
             "family": spec["family"],
             "rules": spec["rules"],
             "train": _public_metrics(train),
-            "out_of_sample": _public_metrics(holdout),
+            "out_of_sample": holdout_metrics,
             "walk_forward_folds": folds,
-            "walk_forward_positive_folds": sum(
-                1 for fold in folds
-                if (fold["metrics"]["net_r"] or 0) > 0
-            ),
+            "walk_forward_positive_folds": positive_folds,
             "walk_forward_fold_count": len(folds),
+            "research_gate": _validation_gate(
+                holdout_metrics, positive_folds, len(folds),
+                (spread_price, slippage_price, commission_price),
+            ),
         })
 
     return {
