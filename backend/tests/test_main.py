@@ -706,6 +706,90 @@ def test_remote_access_requires_bearer_token_but_loopback_remains_local():
     assert _remote_access_allowed("203.0.113.10", "Bearer secret", "secret") is True
 
 
+def test_specialist_analysis_uses_historical_candles_without_live_tick(monkeypatch):
+    import app.main as main
+
+    candles = [
+        {
+            "time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": 2000.0 + index,
+            "high": 2001.0 + index,
+            "low": 1999.0 + index,
+            "close": 2000.5 + index,
+        }
+        for index in range(80)
+    ]
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "source": "test MT5 historical candles", "candles": candles,
+    })
+    monkeypatch.setattr(main, "get_tick", lambda symbol: (_ for _ in ()).throw(
+        AssertionError("specialist historical analysis must not require a live tick")
+    ))
+    monkeypatch.setattr(main, "generate_signal", lambda rows: {
+        "status": "no_trade", "direction": "WAIT",
+        "reason": "Historical candle checklist did not produce a setup.",
+        "candle_time": candles[-2]["time"],
+        "indicators": {"ema_9": 2070.0, "ema_21": 2065.0, "rsi_14": 51.0, "atr_14": 2.0},
+        "market_structure": {"status": "ok", "trend": "ranging", "high_structure": "LH", "low_structure": "HL"},
+        "support_resistance_liquidity": {"status": "ok", "support": [], "resistance": [], "equal_highs": [], "equal_lows": []},
+        "order_blocks_fvg": {"status": "ok", "bullish_order_blocks": [], "bearish_order_blocks": [], "bullish_fvgs": [], "bearish_fvgs": []},
+        "premium_discount": {"status": "ok", "zone": "discount"},
+    })
+    monkeypatch.setattr(main, "analyze_strategy_context", lambda rows, candle_time: {
+        "trend_strength": {"status": "ok", "label": "normal"},
+        "volatility_regime": {"status": "ok", "label": "normal", "atr_14": 2.0},
+        "news_risk": {"status": "unavailable", "risk": "unknown", "reason": "Calendar not connected."},
+    })
+    monkeypatch.setattr(main, "analyze_multi_timeframe", lambda *args, **kwargs: {
+        "status": "ok", "higher_timeframe_bias": "mixed", "lower_timeframe_bias": "mixed",
+        "alignment": "conflict", "timeframes": {},
+    })
+    monkeypatch.setattr(main, "build_confluence_analysis", lambda *args: {
+        "status": "ok", "scores": {"BUY": 1, "SELL": 0},
+    })
+    monkeypatch.setattr(main, "apply_master_decision", lambda signal, *args: signal)
+
+    response = client.get("/api/v1/agents/analysis?symbol=XAUUSD&timeframe=H1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["summary"]["total"] == 12
+    assert len(payload["agents"]) == 12
+    assert payload["data_source"] == "test MT5 historical candles"
+    assert payload["completed_candles"] == 79
+    assert payload["latest_completed_candle_time"] == candles[-2]["time"]
+    assert payload["historical_only"] is True
+    assert payload["trade_ready"] is False
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_specialist_analysis_requires_minimum_completed_candles(monkeypatch):
+    import app.main as main
+
+    candles = [
+        {"time": f"2026-12-01T00:{index:02d}:00+00:00",
+         "open": 2000, "high": 2001, "low": 1999, "close": 2000}
+        for index in range(20)
+    ]
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "source": "test MT5", "candles": candles,
+    })
+    monkeypatch.setattr(main, "get_tick", lambda symbol: (_ for _ in ()).throw(
+        AssertionError("historical specialist analysis must not require a live tick")
+    ))
+
+    response = client.get("/api/v1/agents/analysis?symbol=XAUUSD&timeframe=H1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "insufficient_data"
+    assert payload["completed_candles"] == 19
+    assert payload["agents"] == []
+    assert payload["trade_ready"] is False
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
 def test_specialist_analysis_endpoint_reports_unavailable_without_mt5(monkeypatch):
     import app.main as main
 
