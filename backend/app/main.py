@@ -31,6 +31,7 @@ from app.market_sessions import get_market_session
 from app.news_calendar import list_calendar_events
 from app.llm_provider import get_llm_status, generate_llm_answer
 from app.agents import build_agent_report
+from app.entry_confirmation import analyze_entry_confirmation
 from app.assistant import answer_market_question
 from app.btc_backtesting import run_btc_backtest
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
@@ -372,6 +373,47 @@ async def market_data_multi_timeframe(
 async def strategy_profiles() -> dict[str, Any]:
     """List transparent strategy presets and their thresholds; no execution."""
     return list_strategy_profiles()
+
+
+@app.get("/api/v1/setups/entry-confirmation", tags=["setups"])
+async def smc_entry_confirmation(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+) -> dict[str, Any]:
+    """Build a conservative H1 SMC setup from completed candles; never opens a trade."""
+    normalized_symbol = symbol.upper()
+    is_btc = normalized_symbol in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    timeframes = ("M5", "M15", "H1", "H4")
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    sources: dict[str, str | None] = {}
+    for tf in timeframes:
+        response = (
+            get_binance_candles(tf, 200) if is_btc
+            else get_candles(symbol, tf, count=200)
+        )
+        sources[tf] = response.get("source")
+        candles_by_timeframe[tf] = (
+            response.get("candles", []) if response.get("status") == "ok" else []
+        )
+    risk_state = get_risk_guard_state()
+    paper_account = get_paper_account()
+    result = analyze_entry_confirmation(candles_by_timeframe, risk_state, paper_account)
+    result.update({
+        "symbol": symbol,
+        "data_sources": sources,
+        "historical_only": True,
+        "trade_ready": False,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"},
+    })
+    if any(not candles_by_timeframe.get(tf) for tf in timeframes):
+        result["status"] = "unavailable"
+        result["direction"] = "WAIT"
+        result["paper_setup_eligible"] = False
+        result["reason"] = "One or more required timeframe candle feeds are unavailable."
+        result["plan"] = {
+            "entry_reference": None, "stop_loss": None, "take_profits": [],
+            "price_basis": "historical completed candles only",
+        }
+    return result
 
 
 @app.get("/api/v1/agents/analysis", tags=["agents"])
