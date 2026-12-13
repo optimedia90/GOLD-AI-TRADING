@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 const AISignalsPage = lazy(() => import('./AISignalsPage'))
 const AdditionalPages = lazy(() => import('./AdditionalPages'))
+const PaperTradingPage = lazy(() => import('./PaperTradingPage'))
 import './App.css'
 
 const navItems = [
@@ -17,6 +18,7 @@ const navItems = [
   { label: 'AI Intelligence', icon: Sparkles },
   { label: 'AI Bots Control', icon: Bot },
   { label: 'Signal History', icon: Clock3 },
+  { label: 'Paper Trading', icon: Wallet },
   { label: 'Performance', icon: Activity },
   { label: 'Backtesting', icon: BarChart3 },
   { label: 'News & Calendar', icon: CalendarDays },
@@ -719,7 +721,7 @@ function App() {
             </div>
           </section>
           </>
-          ) : activeNav === 'AI Signals' ? <AISignalsPage /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
+           ) : activeNav === 'AI Signals' ? <AISignalsPage /> : activeNav === 'Paper Trading' ? <PaperTradingPage /> : <AdditionalPages page={activeNav} timeframe={timeframe} setTimeframe={setTimeframe} />}
           </Suspense>
         </main>
       </div>
