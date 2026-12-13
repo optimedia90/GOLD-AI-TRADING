@@ -201,7 +201,7 @@ async def market_data_diagnostics(
         except (TypeError, ValueError, OverflowError):
             candle_status = "invalid_timestamp"
 
-    quote = get_binance_ticker(symbol) if is_btc else get_tick(symbol)
+    quote = get_binance_ticker() if is_btc else get_tick(symbol)
     quote_status = quote.get("status", "unavailable")
     return {
         "status": "ok",
