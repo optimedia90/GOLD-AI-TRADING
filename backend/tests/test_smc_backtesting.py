@@ -29,7 +29,7 @@ def test_smc_backtest_fails_closed_when_timeframe_history_is_missing():
 
 def test_smc_backtest_reports_historical_simulation_without_broker_execution():
     data = {
-        "M5": _rows(400, 5), "M15": _rows(200, 15),
+        "M5": _rows(1000, 5), "M15": _rows(400, 15),
         "H1": _rows(80, 60), "H4": _rows(100, 240),
     }
     result = run_smc_backtest(data, spread_price=0.1, slippage_price=0.02)
