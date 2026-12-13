@@ -46,6 +46,7 @@ def test_historical_loader_sorts_and_deduplicates_mt5_rates(monkeypatch):
 
     assert result["status"] == "ok"
     assert result["count"] == 2
+    assert result["duplicate_candles_removed"] == 1
     assert result["candles"][0]["close"] == 1.6
     assert result["candles"][0]["time"] < result["candles"][1]["time"]
     assert result["timezone"] == "UTC"
@@ -470,4 +471,61 @@ def test_historical_loader_fails_closed_when_any_chunk_fails(monkeypatch):
     assert result["candles"] == []
     assert result["chunks_requested"] == 2
     assert result["chunks_succeeded"] == 1
+    mt5_market_data._shutdown_mt5()
+
+
+
+def test_historical_loader_rejects_inconsistent_ohlc(monkeypatch):
+    rates = [{
+        "time": 1735689600, "open": 2.0, "high": 1.5, "low": 1.0,
+        "close": 2.5, "tick_volume": 10, "spread": 8, "real_volume": 0,
+    }]
+    fake = SimpleNamespace(
+        TIMEFRAME_H1=16385,
+        initialize=lambda: True,
+        shutdown=lambda: None,
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_range=lambda *args: rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_historical_candles(
+        "XAUUSD", "H1",
+        datetime(2025, 1, 1, tzinfo=timezone.utc),
+        datetime(2025, 1, 2, tzinfo=timezone.utc),
+    )
+
+    assert result["status"] == "invalid_data"
+    assert result["candles"] == []
+    mt5_market_data._shutdown_mt5()
+
+
+def test_historical_loader_rejects_non_finite_ohlc(monkeypatch):
+    rates = [{
+        "time": 1735689600, "open": 2.0, "high": float("inf"), "low": 1.0,
+        "close": 2.5, "tick_volume": 10, "spread": 8, "real_volume": 0,
+    }]
+    fake = SimpleNamespace(
+        TIMEFRAME_H1=16385,
+        initialize=lambda: True,
+        shutdown=lambda: None,
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_range=lambda *args: rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_historical_candles(
+        "XAUUSD", "H1",
+        datetime(2025, 1, 1, tzinfo=timezone.utc),
+        datetime(2025, 1, 2, tzinfo=timezone.utc),
+    )
+
+    assert result["status"] == "invalid_data"
+    assert result["candles"] == []
     mt5_market_data._shutdown_mt5()
