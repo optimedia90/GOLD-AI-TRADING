@@ -29,6 +29,82 @@ function DataTable({headers,rows}) {
 }
 function Switch({value,onChange,label}) { return <button type="button" role="switch" aria-checked={value} aria-label={label} className={'switch '+(value?'on':'')} onClick={()=>onChange(!value)}><i/></button> }
 
+
+function SMCStructurePanel({candles,asset,timeframe}) {
+ const bars=(candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));
+ const pivots=[]
+ const swing=2
+ for(let i=swing;i<bars.length-swing;i++){
+  const window=bars.slice(i-swing,i+swing+1)
+  const high=Number(bars[i].high),low=Number(bars[i].low)
+  if(window.every((c,j)=>j===swing||high>Number(c.high)))pivots.push({type:'high',index:i,time:bars[i].time,price:high})
+  if(window.every((c,j)=>j===swing||low<Number(c.low)))pivots.push({type:'low',index:i,time:bars[i].time,price:low})
+ }
+ const highs=pivots.filter(p=>p.type==='high'),lows=pivots.filter(p=>p.type==='low')
+ const last=bars[bars.length-1],prev=bars[bars.length-2]
+ const lastHigh=highs[highs.length-1],priorHigh=highs[highs.length-2]
+ const lastLow=lows[lows.length-1],priorLow=lows[lows.length-2]
+ const highStructure=lastHigh&&priorHigh?(lastHigh.price>priorHigh.price?'HH':lastHigh.price<priorHigh.price?'LH':'EQH'):'—'
+ const lowStructure=lastLow&&priorLow?(lastLow.price>priorLow.price?'HL':lastLow.price<priorLow.price?'LL':'EQL'):'—'
+ const trend=highStructure==='HH'&&lowStructure==='HL'?'Bullish':highStructure==='LH'&&lowStructure==='LL'?'Bearish':'Ranging / mixed'
+ const bos=last&&lastHigh&&Number(last.close)>lastHigh.price?{side:'Bullish',level:lastHigh.price}:last&&lastLow&&Number(last.close)<lastLow.price?{side:'Bearish',level:lastLow.price}:null
+ const choch=bos&&((bos.side==='Bullish'&&trend==='Bearish')||(bos.side==='Bearish'&&trend==='Bullish'))?bos:null
+ const tolerance=Math.max(asset==='XAUUSD'?0.15:0.001,(last?Number(last.close):1)*0.00015)
+ const equalHighs=[]
+ for(let i=0;i<highs.length;i++)for(let j=i+1;j<highs.length;j++)if(Math.abs(highs[i].price-highs[j].price)<=tolerance)equalHighs.push((highs[i].price+highs[j].price)/2)
+ const equalLows=[]
+ for(let i=0;i<lows.length;i++)for(let j=i+1;j<lows.length;j++)if(Math.abs(lows[i].price-lows[j].price)<=tolerance)equalLows.push((lows[i].price+lows[j].price)/2)
+ const sweep=last&&lastHigh&&Number(last.high)>lastHigh.price&&Number(last.close)<lastHigh.price?{name:'Buy-side liquidity swept',level:lastHigh.price}:last&&lastLow&&Number(last.low)<lastLow.price&&Number(last.close)>lastLow.price?{name:'Sell-side liquidity swept',level:lastLow.price}:null
+ const fvgs=[]
+ for(let i=Math.max(2,bars.length-30);i<bars.length;i++){
+  const a=bars[i-2],c=bars[i]
+  if(Number(c.low)>Number(a.high))fvgs.push({side:'Bullish FVG',low:Number(a.high),high:Number(c.low),time:c.time})
+  if(Number(c.high)<Number(a.low))fvgs.push({side:'Bearish FVG',low:Number(c.high),high:Number(a.low),time:c.time})
+ }
+ const atr=bars.length>15?bars.slice(-14).reduce((sum,c)=>sum+Number(c.high)-Number(c.low),0)/14:null
+ const obs=[]
+ if(atr)for(let i=Math.max(1,bars.length-25);i<bars.length-1;i++){
+  const p=bars[i],n=bars[i+1],body=Math.abs(Number(n.close)-Number(n.open))
+  if(body>=atr*.8&&Number(p.close)<Number(p.open)&&Number(n.close)>Number(n.open))obs.push({side:'Bullish OB candidate',low:Number(p.low),high:Number(p.open),time:p.time})
+  if(body>=atr*.8&&Number(p.close)>Number(p.open)&&Number(n.close)<Number(n.open))obs.push({side:'Bearish OB candidate',low:Number(p.open),high:Number(p.high),time:p.time})
+ }
+ const fmt=v=>Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+ const unavailable=bars.length<12
+ const rows=[
+  ['Market structure',trend,highStructure+' / '+lowStructure],
+  ['BOS',bos?bos.side+' · '+fmt(bos.level):'Not detected','Completed candle close beyond latest confirmed swing'],
+  ['CHoCH',choch?choch.side+' · '+fmt(choch.level):'Not detected','Opposite break against detected prior trend'],
+  ['Liquidity sweep',sweep?sweep.name+' · '+fmt(sweep.level):'Not detected','Wick crosses confirmed pivot and close returns inside'],
+  ['Equal highs / lows',equalHighs.length+' EQH · '+equalLows.length+' EQL','Potential buy-side / sell-side liquidity pools'],
+ ]
+ return <Panel title="Smart Money Concepts · Structure & Liquidity" icon={Target}>
+  <div className="data-row"><span>Data</span><b>{asset} · {timeframe} · {bars.length} candles · historical OHLC</b></div>
+  {unavailable?<div className="empty-state">Not enough candle history to calculate confirmed swing structure.</div>:<>
+   <DataTable headers={['Analysis','Current reading','Rule / context']} rows={rows}/>
+   <div className="page-two-col">
+    <div><b className="gold-text">Support / Resistance pivots</b>
+     {[...lows.slice(-3).map(p=>['Support',p.price]),...highs.slice(-3).map(p=>['Resistance',p.price])].map((p,i)=><div className="data-row" key={p[0]+i}><span>{p[0]}</span><b>{fmt(p[1])}</b></div>)}
+    </div>
+    <div><b className="gold-text">Equal liquidity levels</b>
+     {[...equalHighs.slice(-3).map(v=>['EQH',v]),...equalLows.slice(-3).map(v=>['EQL',v])].map((p,i)=><div className="data-row" key={p[0]+i}><span>{p[0]}</span><b>{fmt(p[1])}</b></div>)}
+     {!equalHighs.length&&!equalLows.length&&<p className="muted-paragraph">No equal-high / equal-low pairs within current tolerance.</p>}
+    </div>
+   </div>
+   <div className="page-two-col">
+    <div><b className="gold-text">Fair Value Gaps · latest 30 bars</b>
+     {fvgs.slice(-5).reverse().map((z,i)=><div className="zone-row" key={z.time+i}><span>{z.side}</span><b>{fmt(z.low)} – {fmt(z.high)}</b><small>{new Date(z.time).toLocaleString()}</small></div>)}
+     {!fvgs.length&&<p className="muted-paragraph">No three-candle gap detected in the latest 30 bars.</p>}
+    </div>
+    <div><b className="gold-text">Order Block candidates · heuristic</b>
+     {obs.slice(-5).reverse().map((z,i)=><div className="zone-row" key={z.time+i}><span>{z.side}</span><b>{fmt(z.low)} – {fmt(z.high)}</b><small>{new Date(z.time).toLocaleString()}</small></div>)}
+     {!obs.length&&<p className="muted-paragraph">No displacement-backed opposing candle candidate found in the latest 25 bars.</p>}
+    </div>
+   </div>
+  </>}
+  <Disclaimer>Chart-side research overlay is a transparent candle heuristic, not verified institutional order flow. BOS/CHoCH and liquidity are based on confirmed pivots; zones require review and are not trade instructions. Signals remain separately gated by fresh quote validation.</Disclaimer>
+ </Panel>
+}
+
 function LiveChartPage({timeframe,setTimeframe}) {
  const [asset,setAsset]=useState('XAUUSD')
  const assetLabel=asset==='BTCUSD.'?'BTCUSD':asset
@@ -119,6 +195,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
    {(indicators.ema||indicators.bb)&&<div className="chart-indicator-row"><span>Latest technical values</span><b>{indicatorStatus==='ok'?'MT5 calculated':'Indicators warming up'}</b><small>EMA 9: {Number.isFinite(latestIndicators?.ema_9)?price(latestIndicators.ema_9):'—'} · EMA 21: {Number.isFinite(latestIndicators?.ema_21)?price(latestIndicators.ema_21):'—'}</small><small>ATR 14: {Number.isFinite(latestIndicators?.atr_14)?price(latestIndicators.atr_14):'—'} · BB upper/lower: {Number.isFinite(latestIndicators?.bb_upper)?price(latestIndicators.bb_upper)+' / '+price(latestIndicators.bb_lower):'—'}</small></div>}
    {showSettings&&<div className="chart-settings-grid">{Object.entries({ema:'EMA 9 / EMA 21',volume:'Tick Volume',rsi:'RSI (14)',bb:'Bollinger Bands'}).map(([key,label])=><div className="setting-row" key={key}><strong>{label}</strong><Switch label={label} value={indicators[key]} onChange={v=>setIndicators(old=>({...old,[key]:v}))}/></div>)}</div>}
   </Panel>
+  <SMCStructurePanel candles={values} asset={asset} timeframe={timeframe}/>
   <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='live'?'MetaTrader 5':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='live'?'Connected':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 500 ms (polling target)</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
   <Disclaimer>Read-only MT5 historical candles. BTC uses the broker's exact symbol BTCUSD. (shown as BTCUSD in this selector). No broker orders are sent. The chart polls the latest MT5 candle every 500 ms when the terminal responds; actual price changes still depend on incoming broker ticks. Indicators are calculated on initial load only.</Disclaimer>
  </div>
@@ -177,8 +254,7 @@ function AnalysisPage() {
 }
 
 function BotsPage() {
- const [category,setCategory]=useState('All')
- const [timeframe,setTimeframe]=useState('M15')
+ const [category,setCategory]=useState('All') const [timeframe,setTimeframe]=useState('M15')
  const [report,setReport]=useState(null)
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
@@ -357,8 +433,7 @@ function HistoryPage() {
    {error&&<div className="risk-warning">{error} Check that the FastAPI backend is running.</div>}
    {!loading&&!error&&<><DataTable headers={['Signal ID','Candle Time','Asset','TF','Side','Entry','SL','TP1','Outcome','P/L','Score']} rows={rows.map((r,i)=>[<button key={filtered[i].id} className="table-link" onClick={()=>openSignal(filtered[i])}>{r[0]}</button>,...r.slice(1)])}/>{filtered.length===0&&<div className="empty-state"><Search/><strong>No saved signals match</strong><p>Generate a backend assessment or change your filters.</p></div>}</>}
   </section>
-  {selected&&<Panel title={'Signal details · #'+selected.id} icon={Target} action={<button className="text-action" onClick={()=>setSelected(null)}>Close</button>}><div className="detail-grid">{[['Asset',selected.symbol],['Direction',selected.direction],['Timeframe',selected.timeframe],['Candle time',new Date(selected.candle_time).toLocaleString()],['Entry',fmt(selected.entry)],['Stop Loss',fmt(selected.stop_loss)],['Take Profit 1',fmt(selected.take_profit_1)],['Exit price',fmt(selected.exit_price)],['Resolved candle',selected.resolved_candle_time?new Date(selected.resolved_candle_time).toLocaleString():'—'],['Outcome',selected.outcome],['P/L points',selected.pnl_points===null?'—':fmt(selected.pnl_points)],['R multiple',selected.entry!=null&&selected.stop_loss!=null&&Number(selected.entry)!==Number(selected.stop_loss)&&selected.pnl_points!=null?(Number(selected.pnl_points)/Math.abs(Number(selected.entry)-Number(selected.stop_loss))).toFixed(2)+'R':'—'],['Checklist score',selected.confidence+'%'],['Reason',selected.reason||'—'],['Method',selected.method||'—'],['Indicators',JSON.stringify(selected.indicators||{})]].map(x=><div key={x[0]}><span>{x[0]}</span><b>{x[1]}</b></div>)}</div></Panel>}
-  {selected&&<Panel title="Trade Journal · Personal Review" icon={Target}>
+  {selected&&<Panel title={'Signal details · #'+selected.id} icon={Target} action={<button className="text-action" onClick={()=>setSelected(null)}>Close</button>}><div className="detail-grid">{[['Asset',selected.symbol],['Direction',selected.direction],['Timeframe',selected.timeframe],['Candle time',new Date(selected.candle_time).toLocaleString()],['Entry',fmt(selected.entry)],['Stop Loss',fmt(selected.stop_loss)],['Take Profit 1',fmt(selected.take_profit_1)],['Exit price',fmt(selected.exit_price)],['Resolved candle',selected.resolved_candle_time?new Date(selected.resolved_candle_time).toLocaleString():'—'],['Outcome',selected.outcome],['P/L points',selected.pnl_points===null?'—':fmt(selected.pnl_points)],['R multiple',selected.entry!=null&&selected.stop_loss!=null&&Number(selected.entry)!==Number(selected.stop_loss)&&selected.pnl_points!=null?(Number(selected.pnl_points)/Math.abs(Number(selected.entry)-Number(selected.stop_loss))).toFixed(2)+'R':'—'],['Checklist score',selected.confidence+'%'],['Reason',selected.reason||'—'],['Method',selected.method||'—'],['Indicators',JSON.stringify(selected.indicators||{})]].map(x=><div key={x[0]}><span>{x[0]}</span><b>{x[1]}</b></div>)}</div></Panel>}  {selected&&<Panel title="Trade Journal · Personal Review" icon={Target}>
    <p className="muted-paragraph">Record your observations for this signal. These notes do not change the recorded TP1/SL outcome or place broker orders.</p>
    <div className="backtest-controls">
     <label className="field-label">Setup quality<select className="dark-select" value={setupQuality} onChange={e=>setSetupQuality(e.target.value)}><option value="">Not rated</option>{[1,2,3,4,5].map(value=><option key={value} value={value}>{value} / 5</option>)}</select></label>
@@ -537,8 +612,7 @@ function NewsPage() {
   </Panel>}
   {tab==='Market News'&&<Panel title="Market News Feed" icon={Newspaper}><div className="empty-state"><Newspaper size={28}/><strong>News provider not connected</strong><p>No headlines or sentiment scores are generated from sample data.</p></div></Panel>}
   {tab==='Event Risk Settings'&&<Panel title="Pre-event Risk Controls" icon={ShieldAlert}><SettingLine title="Flag high-impact USD events" detail="Preference only; no verified calendar feed is connected" initial={false}/><SettingLine title="Pause new signals before major releases" detail="Not enforced by the signal engine" initial={false}/><SettingLine title="Show post-event volatility warning" detail="Requires verified event times and live ATR monitoring" initial={false}/><SettingLine title="Require manual confirmation after news" detail="Preference only; no execution path exists" initial={false}/></Panel>}
-  <Disclaimer>Calendar events are only as complete and current as the configured local file. Stale or missing feeds mean event risk is unknown, not zero. Broker execution remains disabled.</Disclaimer>
- </div>
+  <Disclaimer>Calendar events are only as complete and current as the configured local file. Stale or missing feeds mean event risk is unknown, not zero. Broker execution remains disabled.</Disclaimer> </div>
 }
 
 function SettingLine({title,detail,initial=false,value,onChange}) {
@@ -717,8 +791,7 @@ function RiskPage() {
   </Panel>
   <Panel title="Open MT5 Positions · Stop-Loss Exposure" icon={Activity} action={<button className="signal-export" onClick={loadOpenPositions} disabled={positionsLoading}>{positionsLoading?'Refreshing…':'Refresh positions'}</button>}>
    {positionsError&&<p className="risk-warning">{positionsError}</p>}
-   {openPositions?<>
-    <Metrics items={[[ 'Open Positions',String(openPositions.count??0),'Live MT5 positions'],['Known SL Risk',openPositions.account_currency?openPositions.account_currency+' '+Number(openPositions.known_stop_loss_risk||0).toFixed(2):'—','Broker order_calc_profit estimate'],['Unknown Risk Positions',String(openPositions.unknown_risk_positions??0),'Missing SL or unavailable calculation'],['Account Currency',openPositions.account_currency||'—','MT5 account']]}/>
+   {openPositions?<>    <Metrics items={[[ 'Open Positions',String(openPositions.count??0),'Live MT5 positions'],['Known SL Risk',openPositions.account_currency?openPositions.account_currency+' '+Number(openPositions.known_stop_loss_risk||0).toFixed(2):'—','Broker order_calc_profit estimate'],['Unknown Risk Positions',String(openPositions.unknown_risk_positions??0),'Missing SL or unavailable calculation'],['Account Currency',openPositions.account_currency||'—','MT5 account']]}/>
     {openPositions.positions?.length?<DataTable headers={['Ticket','Symbol','Side','Volume','Entry','Stop Loss','Risk to SL','Floating P/L','Risk status']} rows={openPositions.positions.map(p=>[p.ticket??'—',p.symbol||'—',p.direction||'—',Number(p.volume_lots||0).toFixed(2),Number(p.entry_price||0).toFixed(3),p.stop_loss==null?'MISSING':Number(p.stop_loss).toFixed(3),p.risk_to_stop_loss==null?'UNKNOWN':(openPositions.account_currency||'')+' '+Number(p.risk_to_stop_loss).toFixed(2),(openPositions.account_currency||'')+' '+Number(p.floating_profit||0).toFixed(2),p.risk_status||'unknown'])}/> : <p className="muted-paragraph">No open MT5 positions reported.</p>}
     <p className="muted-paragraph">{openPositions.risk_note||'Stop-loss exposure is an estimate, not a guaranteed maximum loss.'}</p>
    </>:!positionsLoading&&!positionsError?<p className="muted-paragraph">Loading open positions…</p>:null}
@@ -897,8 +970,7 @@ function SettingsPage() {
    if(error.name!=='AbortError') setStatusError(error.message||'Could not connect to the backend API.')
   } finally {
    if(!signal?.aborted) setStatusLoading(false)
-  }
- }
+  } }
  const refreshSystemStatus=()=>{
   setStatusLoading(true)
   setStatusError('')
@@ -1077,8 +1149,7 @@ function BacktestingPage() {
  const runMonteCarlo=async()=>{
   setMonteCarloLoading(true);setError('');setMonteCarlo(null)
   try{
-   const query=new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage),commission_price:String(commissionPrice),simulations:'1000'})
-   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/monte-carlo?'+query.toString(),{headers:{Accept:'application/json'}})
+   const query=new URLSearchParams({symbol,timeframe,days:String(days),spread_price:String(spread),slippage_price:String(slippage),commission_price:String(commissionPrice),simulations:'1000'})   const response=await fetch(API_BASE_URL+'/api/v1/backtesting/monte-carlo?'+query.toString(),{headers:{Accept:'application/json'}})
    const data=await response.json()
    if(!response.ok) throw new Error(data.detail||data.message||'Monte Carlo request failed.')
    if(data.status!=='ok') throw new Error(data.monte_carlo?.message||data.message||'Not enough closed trades for Monte Carlo.')
@@ -1257,8 +1328,7 @@ function IntelligencePage() {
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [timeframe,setTimeframe]=useState('M15')
- const [profile,setProfile]=useState('balanced')
- const apiBaseRaw=import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000'
+ const [profile,setProfile]=useState('balanced') const apiBaseRaw=import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000'
  const apiBase=apiBaseRaw.endsWith('/')?apiBaseRaw.slice(0,-1):apiBaseRaw
  const load=async()=>{
   setLoading(true);setError('')
