@@ -1412,13 +1412,13 @@ function BacktestingPage() {
    {smcReport&&<>
     <Metrics items={[
      ['Qualified setups',smcReport.metrics?.total_setups??0,'H1 SMC entries'],
-     ['Win rate',pct(smcReport.metrics?.win_rate_percent),'Closed trades only'],
-     ['Net result',fmt(smcReport.metrics?.net_r)+'R','Closed trades only'],
+     ['Win rate',smcReport.metrics?.closed_trades? pct(smcReport.metrics?.win_rate_percent):'—','Closed trades only'],
+     ['Net result',smcReport.metrics?.closed_trades?fmt(smcReport.metrics?.net_r)+'R':'—','Closed trades only'],
      ['Profit factor',smcReport.metrics?.profit_factor_r??'—','R-based'],
-     ['Max drawdown',fmt(smcReport.metrics?.max_drawdown_r)+'R','Closed-trade equity curve']
+     ['Max drawdown',smcReport.metrics?.closed_trades?fmt(smcReport.metrics?.max_drawdown_r)+'R':'—','Closed-trade equity curve']
     ]}/>
     <div className="data-row"><span>Historical candles</span><b>{Object.entries(smcReport.candles_by_timeframe||{}).map(([tf,count])=>tf+' '+count).join(' · ')}</b></div>
-    <DataTable headers={['Signal time','Side','Entry','Stop','TP2 (2R)','Exit time','Outcome','P/L (points)','R']} rows={(smcReport.trades||[]).slice(-30).reverse().map(t=>[t.signal_time||'—',t.direction,fmt(t.entry,2),fmt(t.stop_loss,2),fmt(t.take_profit,2),t.exit_time||'Open',t.outcome,fmt(t.pnl_points,2),fmt(t.r_multiple,2)])}/>
+    <DataTable headers={['Signal time','Side','Entry','Stop','TP2 (2R)','Exit time','Outcome','P/L (points)','R']} rows={(smcReport.trades||[]).slice(-30).reverse().map(t=>[t.signal_time||'—',t.direction,fmt(t.entry,2),fmt(t.stop_loss,2),fmt(t.take_profit,2),t.exit_time||'Open',t.outcome,t.pnl_points==null?'—':fmt(t.pnl_points,2),t.r_multiple==null?'—':fmt(t.r_multiple,2)])}/>
     <p className="muted-paragraph">Strategy: completed H1 setup, next H1 open entry, full exit at 2R or stop loss. Open trades are excluded from win rate, expectancy, profit factor and drawdown.</p>
    </>}
    <Disclaimer>Historical SMC simulation only. Uses completed M5/M15/H1/H4 candles; same-candle stop/target collisions count as a stop. Spread and slippage are adverse price-unit costs. No live tick, paper trade or broker order is used.</Disclaimer>
