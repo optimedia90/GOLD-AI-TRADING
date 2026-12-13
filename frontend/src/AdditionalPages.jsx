@@ -109,7 +109,7 @@ function SMCChartOverlay({candles,min,max,enabled}) {
 }
 
 
-function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset,timeframe}) {
+function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAnalysis,asset,timeframe}) {
  const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef(''),zoomSpacingRef=useRef(9),rsiContainerRef=useRef(null),rsiChartRef=useRef(null),rsiSeriesRef=useRef(null),drawingModeRef=useRef(''),drawingPointsRef=useRef([]),manualDrawingsRef=useRef([]);
  const [chartReady,setChartReady]=useState(false),[lastCrosshair,setLastCrosshair]=useState(null),[drawingMode,setDrawingMode]=useState('');
  useEffect(()=>{drawingModeRef.current=drawingMode;drawingPointsRef.current=[]},[drawingMode]);
@@ -193,26 +193,39 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   api.bbMiddle.setData(indicators.bb?lineData('bb_middle'):[]);
   api.bbLower.setData(indicators.bb?lineData('bb_lower'):[]);
   if(rsiSeriesRef.current)rsiSeriesRef.current.setData(lineData('rsi_14'));
-  const pivots=[],radius=2;
-  for(let i=radius;i<unique.length-radius;i++){const w=unique.slice(i-radius,i+radius+1),c=unique[i];if(w.every((v,j)=>j===radius||c.high>v.high))pivots.push({type:'high',index:i,price:c.high,time:c.time});if(w.every((v,j)=>j===radius||c.low<v.low))pivots.push({type:'low',index:i,price:c.low,time:c.time})}
-  const highs=pivots.filter(p=>p.type==='high'),lows=pivots.filter(p=>p.type==='low'),last=unique[unique.length-1];
-  const highTrend=highs.length>=2?highs.at(-1).price>highs.at(-2).price?'HH':'LH':'',lowTrend=lows.length>=2?lows.at(-1).price>lows.at(-2).price?'HL':'LL':'';
-  const bias=highTrend==='HH'&&lowTrend==='HL'?'Bullish':highTrend==='LH'&&lowTrend==='LL'?'Bearish':'Mixed';
-  const lastHigh=highs.at(-1),lastLow=lows.at(-1);
-  const bos=lastHigh&&last.close>lastHigh.price?{side:'BOS ↑',price:lastHigh.price,time:last.time}:lastLow&&last.close<lastLow.price?{side:'BOS ↓',price:lastLow.price,time:last.time}:null;
-  const choch=bos&&((bos.side.includes('↑')&&bias==='Bearish')||(bos.side.includes('↓')&&bias==='Bullish'))?{...bos,side:bos.side.replace('BOS','CHoCH')}:null;
-  const tol=Math.max(asset==='XAUUSD'?.15:.001,last.close*.00015),eq=[];
-  for(const [list,kind] of [[highs.slice(-40),'BSL'],[lows.slice(-40),'SSL']])for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++)if(Math.abs(list[i].price-list[j].price)<=tol)eq.push({kind,price:(list[i].price+list[j].price)/2});
+  const structure=smcAnalysis?.structure||{},liquidity=smcAnalysis?.liquidity||{},zoneData=smcAnalysis?.zones||{},premiumDiscount=smcAnalysis?.premium_discount||{};
   const markers=[];
-  if(smcLayers.structure){if(bos)markers.push({time:bos.time,position:bos.side.includes('↑')?'belowBar':'aboveBar',color:'#f3c969',shape:bos.side.includes('↑')?'arrowUp':'arrowDown',text:bos.side+' '+bos.price.toFixed(2)});if(choch)markers.push({time:choch.time,position:'aboveBar',color:'#e98ba0',shape:'circle',text:choch.side});pivots.slice(-12).forEach(p=>markers.push({time:p.time,position:p.type==='high'?'aboveBar':'belowBar',color:p.type==='high'?'#f0aa61':'#45c7ad',shape:'circle',text:p.type==='high'?'SH':'SL'}))}
-  if(smcLayers.liquidity){eq.slice(-6).forEach(p=>{const line=api.candles.createPriceLine({price:p.price,color:'#b48cff',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:p.kind+' liquidity'});lineRefs.current.push(line)});const sweep=lastHigh&&last.high>lastHigh.price&&last.close<lastHigh.price?{price:lastHigh.price,text:'BSL swept'}:lastLow&&last.low<lastLow.price&&last.close>lastLow.price?{price:lastLow.price,text:'SSL swept'}:null;if(sweep)markers.push({time:last.time,position:'aboveBar',color:'#e7c56e',shape:'square',text:sweep.text})}
-  if(smcLayers.sr){pivots.slice(-8).forEach(p=>{const line=api.candles.createPriceLine({price:p.price,color:p.type==='high'?'rgba(240,166,90,.72)':'rgba(66,183,164,.72)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:p.type==='high'?'Resistance':'Support'});lineRefs.current.push(line)})}
-  const atr=unique.slice(-14).reduce((sum,c)=>sum+c.high-c.low,0)/Math.min(14,unique.length),zones=[];
-  for(let i=Math.max(2,unique.length-40);i<unique.length;i++){const a=unique[i-2],c=unique[i];if(smcLayers.fvg&&c.low>a.high)zones.push({price:(c.low+a.high)/2,title:'Bullish FVG'});if(smcLayers.fvg&&c.high<a.low)zones.push({price:(c.high+a.low)/2,title:'Bearish FVG'});if(smcLayers.ob&&i>0){const p=unique[i-1],body=Math.abs(c.close-c.open);if(body>=atr*.8&&p.close<p.open&&c.close>c.open)zones.push({price:(p.low+p.open)/2,title:'Bullish OB candidate'});if(body>=atr*.8&&p.close>p.open&&c.close<c.open)zones.push({price:(p.open+p.high)/2,title:'Bearish OB candidate'})}}
-  zones.slice(-10).forEach(z=>{const line=api.candles.createPriceLine({price:z.price,color:z.title.includes('Bullish')?'rgba(22,199,132,.7)':'rgba(234,89,102,.7)',lineWidth:1,lineStyle:3,axisLabelVisible:true,title:z.title});lineRefs.current.push(line)});
-  markerRef.current?.setMarkers(markers.sort((a,b)=>a.time-b.time));
+  const toMarkerTime=value=>toChartTime(value);
+  if(smcLayers.structure){
+   for(const p of structure.swing_highs||[]){const t=toMarkerTime(p.time);if(Number.isFinite(t))markers.push({time:t,position:'aboveBar',color:'#f0aa61',shape:'circle',text:'SH'});}
+   for(const p of structure.swing_lows||[]){const t=toMarkerTime(p.time);if(Number.isFinite(t))markers.push({time:t,position:'belowBar',color:'#45c7ad',shape:'circle',text:'SL'});}
+   const event=structure.choch||structure.bos;
+   if(event){const t=toMarkerTime(unique[unique.length-1]?.time);if(Number.isFinite(t))markers.push({time:t,position:event.direction==='bullish'?'belowBar':'aboveBar',color:structure.choch?'#e98ba0':'#f3c969',shape:structure.choch?'circle':event.direction==='bullish'?'arrowUp':'arrowDown',text:(structure.choch?'CHoCH ':'BOS ')+event.direction.toUpperCase()+' '+Number(event.level).toFixed(2)});}
+  }
+  if(smcLayers.liquidity){
+   for(const item of liquidity.equal_highs||[]){const line=api.candles.createPriceLine({price:Number(item.level),color:'#b48cff',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'BSL · equal highs'});lineRefs.current.push(line);}
+   for(const item of liquidity.equal_lows||[]){const line=api.candles.createPriceLine({price:Number(item.level),color:'#b48cff',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'SSL · equal lows'});lineRefs.current.push(line);}
+   const sweep=liquidity.liquidity_sweep;
+   if(sweep){const t=toMarkerTime(unique[unique.length-1]?.time);if(Number.isFinite(t))markers.push({time:t,position:sweep.type==='buy_side'?'aboveBar':'belowBar',color:'#e7c56e',shape:'square',text:(sweep.type==='buy_side'?'BSL':'SSL')+' sweep · '+sweep_validation_label(liquidity)});}
+  }
+  if(smcLayers.sr){
+   for(const item of liquidity.support||[]){const line=api.candles.createPriceLine({price:Number(item.price),color:'rgba(66,183,164,.75)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Support'});lineRefs.current.push(line);}
+   for(const item of liquidity.resistance||[]){const line=api.candles.createPriceLine({price:Number(item.price),color:'rgba(240,166,90,.75)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Resistance'});lineRefs.current.push(line);}
+  }
+  const addZoneLines=(items,label,color)=>{
+   for(const zone of items||[]){if(zone.invalidated||zone.mitigated)continue;const low=Number(zone.low),high=Number(zone.high);if(!Number.isFinite(low)||!Number.isFinite(high)||high<=low)continue;
+    for(const [priceValue,edge] of [[low,'low'],[high,'high']]){const line=api.candles.createPriceLine({price:priceValue,color,lineWidth:1,lineStyle:3,axisLabelVisible:true,title:label+' '+edge+' · '+(zone.fresh?'fresh':zone.partially_mitigated?'partial':'active')});lineRefs.current.push(line);}
+   }
+  };
+  if(smcLayers.fvg){addZoneLines(zoneData.bullish_fvgs,'Bullish FVG','#16c784');addZoneLines(zoneData.bearish_fvgs,'Bearish FVG','#ea5966');}
+  if(smcLayers.ob){addZoneLines(zoneData.bullish_order_blocks,'Bullish OB','#16c784');addZoneLines(zoneData.bearish_order_blocks,'Bearish OB','#ea5966');}
+  if(premiumDiscount.status==='ok'){
+   const eq=Number(premiumDiscount.equilibrium);
+   if(Number.isFinite(eq)){const line=api.candles.createPriceLine({price:eq,color:'#e6c36c',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Equilibrium · '+premiumDiscount.zone});lineRefs.current.push(line);}
+  }
+
   if(!hasFitRef.current){chartRef.current?.timeScale().fitContent();hasFitRef.current=true}
- },[chartReady,candles,indicatorRows,indicators,smcLayers,asset]);
+ },[chartReady,candles,indicatorRows,indicators,smcLayers,smcAnalysis,asset]);
  return <div className="tv-chart-shell">
   <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'':'horizontal')}>H-Line</button><button className={drawingMode==='trend'?'active':''} onClick={()=>setDrawingMode(v=>v==='trend'?'':'trend')}>Trend</button><button className={drawingMode==='fib'?'active':''} onClick={()=>setDrawingMode(v=>v==='fib'?'':'fib')}>Fib</button><button onClick={()=>{manualDrawingsRef.current.forEach(d=>d.type==='price'?seriesRef.current?.candles.removePriceLine(d.line):chartRef.current?.removeSeries(d.series));manualDrawingsRef.current=[];drawingPointsRef.current=[]}}>Clear</button><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>{zoomSpacingRef.current=Math.min(30,zoomSpacingRef.current+2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>+</button><button onClick={()=>{zoomSpacingRef.current=Math.max(2,zoomSpacingRef.current-2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>−</button></div></div>
   <div className="tv-chart-canvas" ref={containerRef}/>
@@ -233,6 +246,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
  const [indicatorStatus,setIndicatorStatus]=useState('loading')
  const [feedStatus,setFeedStatus]=useState('loading')
  const [feedMessage,setFeedMessage]=useState('Connecting to local MT5 bridge…')
+ const [smcAnalysis,setSmcAnalysis]=useState(null)
  const [lastUpdated,setLastUpdated]=useState(null)
  const [refreshNonce,setRefreshNonce]=useState(0)
  const apiBase=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
@@ -240,7 +254,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
   const controller=new AbortController()
   let requestInFlight=false
   let initialLoad=true
-  setCandles([]);setIndicatorRows([]);setIndicatorStatus('loading')
+  setCandles([]);setIndicatorRows([]);setSmcAnalysis(null);setIndicatorStatus('loading')
   const loadCandles=async()=>{
    if(requestInFlight||controller.signal.aborted)return
    requestInFlight=true
@@ -272,6 +286,10 @@ function LiveChartPage({timeframe,setTimeframe}) {
       setIndicatorRows([])
       setIndicatorStatus('unavailable')
      }
+     const structureParams=new URLSearchParams({symbol:asset,timeframe,count:'500'})
+     const structureResponse=await fetch(apiBase+'/api/v1/market-data/structure?'+structureParams.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
+     const structureData=await structureResponse.json()
+     setSmcAnalysis(structureResponse.ok&&structureData.status==='ok'?structureData:null)
      initialLoad=false
     }
     setFeedStatus('candles_only')
@@ -311,7 +329,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
    {(indicators.ema||indicators.bb)&&<div className="chart-indicator-row"><span>Latest technical values</span><b>{indicatorStatus==='ok'?'MT5 calculated':'Indicators warming up'}</b><small>EMA 9: {Number.isFinite(latestIndicators?.ema_9)?price(latestIndicators.ema_9):'—'} · EMA 21: {Number.isFinite(latestIndicators?.ema_21)?price(latestIndicators.ema_21):'—'}</small><small>ATR 14: {Number.isFinite(latestIndicators?.atr_14)?price(latestIndicators.atr_14):'—'} · BB upper/lower: {Number.isFinite(latestIndicators?.bb_upper)?price(latestIndicators.bb_upper)+' / '+price(latestIndicators.bb_lower):'—'}</small></div>}
    <div className="chart-settings-grid smc-layer-controls"><div className="setting-row"><strong>Structure · BOS / CHoCH</strong><Switch label="Structure overlays" value={smcLayers.structure} onChange={v=>setSmcLayers(s=>({...s,structure:v}))}/></div><div className="setting-row"><strong>Liquidity · BSL / SSL</strong><Switch label="Liquidity overlays" value={smcLayers.liquidity} onChange={v=>setSmcLayers(s=>({...s,liquidity:v}))}/></div><div className="setting-row"><strong>Fair Value Gaps</strong><Switch label="FVG overlays" value={smcLayers.fvg} onChange={v=>setSmcLayers(s=>({...s,fvg:v}))}/></div><div className="setting-row"><strong>Order Block candidates</strong><Switch label="Order block overlays" value={smcLayers.ob} onChange={v=>setSmcLayers(s=>({...s,ob:v}))}/></div><div className="setting-row"><strong>Support / Resistance</strong><Switch label="Support and resistance overlays" value={smcLayers.sr} onChange={v=>setSmcLayers(s=>({...s,sr:v}))}/></div></div>
    {showSettings&&<div className="chart-settings-grid">{Object.entries({ema:'EMA 9 / EMA 21',volume:'Tick Volume',rsi:'RSI (14)',bb:'Bollinger Bands'}).map(([key,label])=><div className="setting-row" key={key}><strong>{label}</strong><Switch label={label} value={indicators[key]} onChange={v=>setIndicators(old=>({...old,[key]:v}))}/></div>)}</div>}
-   <TradingViewStyleChart candles={values} indicators={indicators} indicatorRows={indicatorRows} smcLayers={smcLayers} asset={assetLabel} timeframe={timeframe}/>
+   <TradingViewStyleChart candles={values} indicators={indicators} indicatorRows={indicatorRows} smcLayers={smcLayers} smcAnalysis={smcAnalysis} asset={assetLabel} timeframe={timeframe}/>
   </Panel>
   <SMCStructurePanel candles={values} asset={asset} timeframe={timeframe}/>
   <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='candles_only'?'MetaTrader 5 historical data':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='candles_only'?'Terminal data available':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 500 ms (polling target)</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
