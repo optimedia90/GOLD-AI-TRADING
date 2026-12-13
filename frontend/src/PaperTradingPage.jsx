@@ -38,6 +38,8 @@ export default function PaperTradingPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [tab, setTab] = useState('open')
+  const [entryConfirmation, setEntryConfirmation] = useState(null)
+  const [entryConfirmationError, setEntryConfirmationError] = useState('')
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -67,6 +69,36 @@ export default function PaperTradingPage() {
       clearInterval(timer)
     }
   }, [loadData])
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const loadEntryConfirmation = async () => {
+      try {
+        const data = await request('/api/v1/setups/entry-confirmation?symbol=XAUUSD', { signal: controller.signal })
+        if (!cancelled) { setEntryConfirmation(data); setEntryConfirmationError('') }
+      } catch (err) {
+        if (!cancelled && err.name !== 'AbortError') setEntryConfirmationError(err.message || 'Entry confirmation unavailable.')
+      }
+    }
+    loadEntryConfirmation()
+    const timer = setInterval(loadEntryConfirmation, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [])
+
+  const useConfirmedSetup = () => {
+    if (!entryConfirmation?.paper_setup_eligible || entryConfirmation.direction === 'WAIT') return
+    setForm({
+      ...EMPTY_FORM,
+      symbol: entryConfirmation.symbol || 'XAUUSD',
+      direction: entryConfirmation.direction,
+      entry: String(entryConfirmation.plan?.entry_reference ?? ''),
+      stop_loss: String(entryConfirmation.plan?.stop_loss ?? ''),
+      take_profit: String(entryConfirmation.plan?.take_profits?.[0] ?? ''),
+      notes: 'Prefilled from SMC Entry Confirmation. Verify fresh quote and risk before manually opening this paper trade.',
+    })
+    setNotice('SMC plan copied into the paper form. Review all values; no trade has been opened.')
+  }
 
   const totalPnl = useMemo(() => closedTrades.reduce((sum, trade) => sum + number(trade.pnl), 0), [closedTrades])
   const winCount = useMemo(() => closedTrades.filter(trade => number(trade.pnl) > 0).length, [closedTrades])
@@ -175,6 +207,32 @@ export default function PaperTradingPage() {
             {monitorStatus?.last_error && <p className="paper-monitor-error">{monitorStatus.last_error}</p>}
             <p className="paper-monitor-note">{openTrades.length ? 'Open virtual positions are checked only against fresh, valid MT5 quotes.' : 'No open positions to monitor. A successful cycle does not mean a market quote was received.'}</p>
           </div>
+
+          <section className="paper-entry-assist">
+            <div className="paper-entry-assist-heading">
+              <div><span className="paper-section-kicker">SMC ENTRY CONFIRMATION · XAUUSD H1</span><strong>{entryConfirmation?.paper_setup_eligible ? entryConfirmation.direction + ' SETUP ELIGIBLE' : 'WAIT · NO CONFIRMED SETUP'}</strong></div>
+              <span className={entryConfirmation?.data_freshness?.status === 'fresh' ? 'fresh' : 'stale'}>{entryConfirmation?.data_freshness?.status === 'fresh' ? 'FRESH H1 DATA' : 'STALE / UNVERIFIED DATA'}</span>
+            </div>
+            <p>{entryConfirmation?.reason || entryConfirmationError || 'Loading SMC confirmation and paper risk checks…'}</p>
+            <div className="paper-entry-checks">
+              {Object.entries({
+                confirmed_bos: 'BOS', directional_liquidity_sweep: 'Liquidity sweep',
+                order_block_or_fvg_retest: 'OB / FVG retest',
+                multi_timeframe_alignment: 'MTF alignment',
+                risk_guard_clear: 'Risk guard',
+                risk_policy_within_limits: 'Risk limits',
+                paper_account_ready: 'Paper account',
+                fresh_h1_candle: 'Fresh H1 candle',
+              }).map(([key, label]) => {
+                const passed = entryConfirmation?.checks?.[key] === true
+                return <span key={key} className={passed ? 'passed' : 'blocked'}>{label}: {passed ? 'PASS' : 'WAIT'}</span>
+              })}
+            </div>
+            <div className="paper-entry-assist-footer">
+              <small>Risk cap 0.5% · Daily loss cap 2% · One open position · Broker orders disabled</small>
+              <button type="button" onClick={useConfirmedSetup} disabled={!entryConfirmation?.paper_setup_eligible || busy}>Prefill paper form</button>
+            </div>
+          </section>
 
           <div className="paper-layout">
             <section className="paper-card">
