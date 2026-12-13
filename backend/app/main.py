@@ -178,7 +178,11 @@ async def market_data_diagnostics(
 
     is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
     terminal = {"status": "connected", "provider": "Binance Spot"} if is_btc else connection_status()
-    market_data = get_binance_candles(normalized, 5) if is_btc else get_candles(symbol, normalized, 5)
+    diagnostics_candle_limit = 200
+    market_data = (
+        get_binance_candles(normalized, diagnostics_candle_limit)
+        if is_btc else get_candles(symbol, normalized, diagnostics_candle_limit)
+    )
     candles = market_data.get("candles", []) if market_data.get("status") == "ok" else []
     completed = get_completed_candles(candles, normalized) if candles else []
     latest = completed[-1] if completed else None
@@ -212,6 +216,10 @@ async def market_data_diagnostics(
             "status": "available" if latest else market_data.get("status", "unavailable"),
             "provider": market_data.get("source", "Binance Spot" if is_btc else "MetaTrader 5 terminal"),
             "count": len(completed),
+            "requested_count": diagnostics_candle_limit,
+            "returned_candle_count": len(candles),
+            "completed_candle_count": len(completed),
+            "forming_candle_excluded": len(candles) > len(completed),
             "latest_completed_candle_time": latest.get("time") if latest else None,
             "age_seconds": candle_age_seconds,
             "freshness": candle_status,
