@@ -412,6 +412,31 @@ function SignalCard({ timeframe, symbol }) {
   )
 }
 
+function formatAgentEvidence(value) {
+  if (value === null || value === undefined || value === '') return 'Not available'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (typeof value === 'number') return Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 3 }) : 'Not available'
+  if (typeof value === 'string') return value.replaceAll('_', ' ')
+  if (Array.isArray(value)) {
+    if (!value.length) return 'None detected'
+    if (value.every(item => item && typeof item === 'object')) {
+      return value.slice(-4).map(item => {
+        const price = item.price ?? item.level ?? null
+        const low = item.low ?? null
+        const high = item.high ?? null
+        if (price !== null) return Number(price).toLocaleString('en-US', { maximumFractionDigits: 2 })
+        if (low !== null || high !== null) return (low ?? '—') + ' – ' + (high ?? '—')
+        return Object.entries(item).slice(0, 3).map(([key, entry]) => key + ': ' + formatAgentEvidence(entry)).join(' · ')
+      }).join(' | ')
+    }
+    return value.map(item => formatAgentEvidence(item)).join(', ')
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value).slice(0, 8).map(([key, entry]) => key.replaceAll('_', ' ') + ': ' + formatAgentEvidence(entry)).join(' · ')
+  }
+  return String(value)
+}
+
 function BotsPanel({ timeframe, symbol }) {
   const agentNames = ['Trend Analysis', 'Price Action', 'SMC Analysis', 'Liquidity', 'Support & Resistance', 'Indicator Analysis', 'Multi-Timeframe', 'News Intelligence', 'Volatility', 'Entry & Exit Planning', 'Risk Management', 'Signal Validation']
   const [report, setReport] = useState(null)
@@ -435,7 +460,7 @@ function BotsPanel({ timeframe, symbol }) {
     const timer = setInterval(load, 30000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [timeframe, symbol])
-  const activeReport = report?.timeframe === timeframe ? report : null
+  const activeReport = report?.timeframe === timeframe && report?.symbol === symbol ? report : null
   const loading = !activeReport && !error
   const agents = Array.isArray(activeReport?.agents) ? activeReport.agents : []
   const statusLabel = status => ({ ok: 'Evaluated', planned: 'Plan ready', no_setup: 'No setup', advisory: 'Advisory', unknown: 'Unknown', unavailable: 'Unavailable' }[status] || 'Not evaluated')
@@ -446,16 +471,30 @@ function BotsPanel({ timeframe, symbol }) {
   return (
     <section className="panel bots-panel">
       <div className="panel-heading"><div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> Specialist Analysis</div><span className="muted">{summary ? summary.evaluated + '/' + summary.total + ' evaluated' : '12 modules'}</span></div>
+      {activeReport && <div className="agent-report-meta">{activeReport.symbol} · {activeReport.timeframe} · {activeReport.completed_candles ?? '—'} completed candles · {activeReport.historical_only ? 'Historical analysis only' : 'Source not verified'} · {activeReport.candle_time || activeReport.latest_completed_candle_time || 'Candle time unavailable'}</div>}
       <div className="bot-list">
         {agentNames.map((name, index) => {
           const agent = agents.find(item => item.name === name)
           const status = agent?.status || (loading ? 'checking' : 'unavailable')
           const label = agent ? statusLabel(status) : loading ? 'Checking' : 'Waiting for market data'
-          return <div className="bot-row" key={name} title={agent?.summary || error || ''}><span className="bot-number">{index + 1}</span><span className="bot-name">{name}</span><span className={'bot-state ' + statusClass(status)}><i /> {label}</span></div>
+          const evidence = agent?.evidence && typeof agent.evidence === 'object' ? Object.entries(agent.evidence) : []
+          return (
+            <details className="agent-detail" key={name}>
+              <summary className="bot-row" title={agent?.summary || error || ''}>
+                <span className="bot-number">{index + 1}</span><span className="bot-name">{name}</span><span className={'bot-state ' + statusClass(status)}><i /> {label}</span>
+              </summary>
+              {agent && <div className="agent-evidence">
+                <p>{agent.summary}</p>
+                {evidence.length > 0 && <dl>{evidence.map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{formatAgentEvidence(value)}</dd></div>)}</dl>}
+              </div>}
+            </details>
+          )
         })}
       </div>
       <div className="master-controller"><div className="master-icon"><Bot size={25} /></div><div><strong>Deterministic Analysis Pipeline</strong><small>{master?.type || error || 'Runs on verified MT5 candles; not autonomous AI workers.'}</small></div><span className="running"><i /> {masterLabel}</span></div>
-      {activeReport?.limitations?.[0] && <p className="demo-note">{activeReport.limitations[0]}</p>}
+      {activeReport?.limitations?.map((limitation, index) => <p className="demo-note" key={index}>{limitation}</p>)}
+      {activeReport?.broker_execution && <p className="demo-note">Broker execution: {activeReport.broker_execution.enabled ? 'Enabled' : 'Disabled'} · Orders: {activeReport.broker_execution.orders_enabled ? 'Enabled' : 'Disabled'} · {activeReport.trade_ready ? 'Trade-ready' : 'Analysis only'}</p>}
+      {error && <p className="demo-note">{error}</p>}
     </section>
   )
 }
