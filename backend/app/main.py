@@ -32,6 +32,8 @@ from app.news_calendar import list_calendar_events
 from app.llm_provider import get_llm_status, generate_llm_answer
 from app.agents import build_agent_report
 from app.entry_confirmation import analyze_entry_confirmation
+from app.candle_utils import get_completed_candles
+from app.smc_backtesting import run_smc_backtest
 from app.assistant import answer_market_question
 from app.btc_backtesting import run_btc_backtest
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
@@ -269,14 +271,18 @@ async def market_data_indicators(
             "indicators": [],
         }
 
-    calculated = calculate_indicators(market_data["candles"])
+    completed = get_completed_candles(market_data["candles"], normalized_timeframe)
+    calculated = calculate_indicators(completed)
     return {
         **calculated,
         "symbol": symbol,
         "timeframe": normalized_timeframe,
         "source": market_data.get("source", "MetaTrader 5 terminal"),
-        "latest_candle": market_data["candles"][-1],
+        "latest_candle": completed[-1] if completed else None,
         "latest": calculated["indicators"][-1] if calculated["indicators"] else None,
+        "latest_completed_candle_time": completed[-1].get("time") if completed else None,
+        "completed_candle_count": len(completed),
+        "forming_candle_excluded": len(completed) < len(market_data["candles"]),
     }
 
 
@@ -313,7 +319,7 @@ async def market_data_structure(
         }
 
     all_candles = market_data.get("candles", [])
-    completed = all_candles[:-1] if len(all_candles) > 1 else []
+    completed = get_completed_candles(all_candles, normalized_timeframe)
     if len(completed) < 10:
         return {
             "status": "insufficient_data",
@@ -456,7 +462,7 @@ async def specialist_agent_analysis(
         }
 
     candles = primary.get("candles", [])
-    completed = candles[:-1] if len(candles) > 1 else []
+    completed = get_completed_candles(candles, normalized)
     if len(completed) < 30:
         return {
             "status": "insufficient_data",
@@ -477,7 +483,7 @@ async def specialist_agent_analysis(
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
         }
 
-    signal = generate_btc_signal(candles) if is_btc else generate_signal(candles)
+    signal = generate_btc_signal(candles) if is_btc else generate_signal(completed, forming_candle_present=False)
     signal["symbol"] = symbol
     signal["timeframe"] = normalized
     context = analyze_strategy_context(completed, signal.get("candle_time"))
@@ -962,6 +968,45 @@ async def historical_backtest_run(
     return _run_historical_backtest(symbol, normalized, days, spread_price, slippage_price)
 
 
+
+
+@app.get("/api/v1/backtesting/smc", tags=["backtesting"])
+async def historical_smc_backtest(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    days: int = Query(default=90, ge=1, le=365),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+) -> dict[str, Any]:
+    """Run H1 SMC entry-confirmation simulation using completed M5/M15/H1/H4 candles only."""
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    sources: dict[str, Any] = {}
+    for timeframe in ("M5", "M15", "H1", "H4"):
+        market_data = get_historical_candles(symbol, timeframe, start, end)
+        if market_data.get("status") != "ok":
+            return {
+                "status": market_data.get("status", "unavailable"),
+                "message": market_data.get("message", f"Historical {timeframe} candles are unavailable."),
+                "symbol": symbol, "timeframe": "H1", "days_requested": days,
+                "data_source": sources,
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_smc_simulation_only"},
+            }
+        candles_by_timeframe[timeframe] = get_completed_candles(market_data.get("candles", []), timeframe)
+        sources[timeframe] = {
+            "provider": market_data.get("source"),
+            "timezone": market_data.get("timezone"),
+            "candles_received": market_data.get("count", len(market_data.get("candles", []))),
+            "first_candle_time": market_data.get("first_candle_time"),
+            "last_candle_time": candles_by_timeframe[timeframe][-1].get("time") if candles_by_timeframe[timeframe] else None,
+        }
+    report = run_smc_backtest(
+        candles_by_timeframe, symbol=symbol,
+        spread_price=spread_price, slippage_price=slippage_price,
+    )
+    report["days_requested"] = days
+    report["data_source"] = sources
+    return report
 
 
 @app.get("/api/v1/backtesting/v2", tags=["backtesting"])
