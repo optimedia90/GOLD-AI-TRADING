@@ -1,11 +1,39 @@
 """Central rule-based decision gate shared by Gold and BTC signal routes."""
 from __future__ import annotations
+
+import math
 from typing import Any
+
+
+def _valid_price(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(number) and number > 0
+
+
+def _risk_levels_valid(signal: dict[str, Any], direction: str) -> bool:
+    entry, stop = signal.get("entry"), signal.get("stop_loss")
+    targets = signal.get("take_profits") or []
+    if direction not in {"BUY", "SELL"} or not _valid_price(entry) or not _valid_price(stop):
+        return False
+    if not isinstance(targets, list) or not targets or not isinstance(targets[0], dict):
+        return False
+    target = targets[0].get("price")
+    if not _valid_price(target):
+        return False
+    entry_value, stop_value, target_value = float(entry), float(stop), float(target)
+    risk = entry_value - stop_value if direction == "BUY" else stop_value - entry_value
+    reward = target_value - entry_value if direction == "BUY" else entry_value - target_value
+    return risk > 0 and reward > 0 and reward / risk >= 1.0
 
 
 def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any],
                           confluence: dict[str, Any]) -> dict[str, Any]:
-    """Approve a baseline setup only when timeframe and specialist evidence agree."""
+    """Approve a setup only when MTF, SMC quality, risk levels and specialist evidence agree."""
     result = dict(signal)
     candidate = str(result.get("direction", "WAIT")).upper()
     opposing = "SELL" if candidate == "BUY" else "BUY"
@@ -13,13 +41,37 @@ def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any
     context = result.get("strategy_context") or {}
     news = context.get("news_risk") or {}
     volatility = context.get("volatility_regime") or {}
+    structure = result.get("market_structure") or {}
+    liquidity = result.get("support_resistance_liquidity") or {}
     expected_bias = "bullish" if candidate == "BUY" else "bearish"
+
+    timeframe_rows = multi_timeframe.get("timeframes") or {}
+    required_timeframes = ("M5", "M15", "H1", "H4")
+    timeframe_data_complete = (
+        multi_timeframe.get("status") == "ok"
+        and all(
+            isinstance(timeframe_rows.get(tf), dict)
+            and timeframe_rows[tf].get("status") == "ok"
+            and timeframe_rows[tf].get("trend") in {"bullish", "bearish", "mixed", "ranging"}
+            and bool(timeframe_rows[tf].get("last_completed_candle_time"))
+            for tf in required_timeframes
+        )
+    )
+    bos_validation = structure.get("bos_validation") or {}
+    sweep_validation = liquidity.get("sweep_validation") or {}
+    smc_events_not_weak = (
+        bos_validation.get("status") != "weak"
+        and sweep_validation.get("status") != "weak"
+    )
     checks = {
         "baseline_setup": candidate in {"BUY", "SELL"},
+        "timeframe_data_complete": timeframe_data_complete,
         "multi_timeframe_aligned": multi_timeframe.get("alignment") == "aligned",
         "multi_timeframe_direction": candidate in {"BUY", "SELL"} and multi_timeframe.get("higher_timeframe_bias") == expected_bias,
         "confluence_direction": candidate in {"BUY", "SELL"} and confluence.get("direction") == candidate,
         "confluence_score": candidate in {"BUY", "SELL"} and int(scores.get(candidate, 0)) >= 5 and int(scores.get(candidate, 0)) - int(scores.get(opposing, 0)) >= 2,
+        "smc_events_not_weak": smc_events_not_weak,
+        "risk_levels_valid_minimum_1r": _risk_levels_valid(result, candidate),
         "news_feed_verified": news.get("status") == "ok" and str(news.get("risk", "")).lower() not in {"unknown", "high", "critical"},
         "volatility_not_extreme": not (volatility.get("status") == "ok" and str(volatility.get("label", "")).lower() == "extreme"),
     }
@@ -29,9 +81,14 @@ def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any
         "status": "approved" if approved else "blocked" if candidate in {"BUY", "SELL"} else "no_setup",
         "candidate_direction": candidate, "final_direction": direction,
         "checks": checks, "passed": sum(checks.values()), "total": len(checks),
-        "rules": {"minimum_confluence_score": 5, "minimum_score_margin": 2,
-                  "require_higher_lower_timeframe_alignment": True,
-                  "block_high_or_critical_news_risk": True, "block_extreme_volatility": True},
+        "rules": {
+            "minimum_confluence_score": 5, "minimum_score_margin": 2,
+            "require_complete_m5_m15_h1_h4_data": True,
+            "require_higher_lower_timeframe_alignment": True,
+            "reject_weak_bos_or_liquidity_sweep": True,
+            "minimum_tp1_risk_reward": 1.0,
+            "block_high_or_critical_news_risk": True, "block_extreme_volatility": True,
+        },
         "score_is_probability": False, "broker_execution": False,
     }
     result["direction"] = direction
