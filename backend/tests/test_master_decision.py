@@ -2,17 +2,31 @@ from app.master_decision import apply_master_decision
 
 
 def _signal(direction="BUY"):
-    return {"status": "setup", "direction": direction, "entry": 100.0,
-            "stop_loss": 98.0, "take_profits": [{"level": "TP1", "price": 102.0}],
-            "confidence": 75, "risk_reward": "1:1",
-            "strategy_context": {"news_risk": {"status": "ok", "risk": "low"},
-                                 "volatility_regime": {"status": "ok", "label": "normal"}}}
+    return {
+        "status": "setup", "direction": direction, "entry": 100.0,
+        "stop_loss": 98.0,
+        "take_profits": [{"level": "TP1", "price": 102.0}],
+        "confidence": 75, "risk_reward": "1:1",
+        "market_structure": {"status": "ok", "bos_validation": {"status": "not_present"}},
+        "support_resistance_liquidity": {"status": "ok", "sweep_validation": {"status": "not_present"}},
+        "strategy_context": {
+            "news_risk": {"status": "ok", "risk": "low"},
+            "volatility_regime": {"status": "ok", "label": "normal"},
+        },
+    }
 
 
 def _evidence():
-    return ({"alignment": "aligned", "higher_timeframe_bias": "bullish",
-             "lower_timeframe_bias": "bullish"},
-            {"direction": "BUY", "scores": {"BUY": 7, "SELL": 2}})
+    timeframe_rows = {
+        tf: {"status": "ok", "trend": "bullish", "last_completed_candle_time": "2026-12-10T10:00:00+00:00"}
+        for tf in ("M5", "M15", "H1", "H4")
+    }
+    return (
+        {"status": "ok", "timeframes": timeframe_rows,
+         "alignment": "aligned", "higher_timeframe_bias": "bullish",
+         "lower_timeframe_bias": "bullish"},
+        {"direction": "BUY", "scores": {"BUY": 7, "SELL": 2}},
+    )
 
 
 def test_master_approves_aligned_candidate():
@@ -62,3 +76,45 @@ def test_master_fails_closed_when_news_calendar_is_unavailable():
     assert result["direction"] == "WAIT"
     assert result["master_decision"]["checks"]["news_feed_verified"] is False
     assert result["entry"] is None
+
+
+def test_master_blocks_incomplete_timeframe_data():
+    mtf, confluence = _evidence()
+    mtf["timeframes"]["H4"]["status"] = "insufficient_data"
+    result = apply_master_decision(_signal(), mtf, confluence)
+    assert result["direction"] == "WAIT"
+    assert result["master_decision"]["checks"]["timeframe_data_complete"] is False
+
+
+def test_master_blocks_weak_bos_confirmation():
+    mtf, confluence = _evidence()
+    signal = _signal()
+    signal["market_structure"]["bos_validation"] = {"status": "weak"}
+    result = apply_master_decision(signal, mtf, confluence)
+    assert result["direction"] == "WAIT"
+    assert result["master_decision"]["checks"]["smc_events_not_weak"] is False
+
+
+def test_master_blocks_weak_liquidity_sweep():
+    mtf, confluence = _evidence()
+    signal = _signal()
+    signal["support_resistance_liquidity"]["sweep_validation"] = {"status": "weak"}
+    result = apply_master_decision(signal, mtf, confluence)
+    assert result["direction"] == "WAIT"
+
+
+def test_master_blocks_invalid_stop_or_target():
+    mtf, confluence = _evidence()
+    signal = _signal()
+    signal["stop_loss"] = 101.0
+    result = apply_master_decision(signal, mtf, confluence)
+    assert result["direction"] == "WAIT"
+    assert result["master_decision"]["checks"]["risk_levels_valid_minimum_1r"] is False
+
+
+def test_master_blocks_less_than_one_r_reward():
+    mtf, confluence = _evidence()
+    signal = _signal()
+    signal["take_profits"][0]["price"] = 101.5
+    result = apply_master_decision(signal, mtf, confluence)
+    assert result["direction"] == "WAIT"
