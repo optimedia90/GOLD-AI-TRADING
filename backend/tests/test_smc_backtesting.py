@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.smc_backtesting import run_smc_backtest
 
 
@@ -41,3 +43,24 @@ def test_smc_backtest_reports_historical_simulation_without_broker_execution():
     assert result["broker_execution"]["enabled"] is False
     assert result["broker_execution"]["orders_enabled"] is False
     assert result["cost_model"] == {"spread_price": 0.1, "slippage_price": 0.02}
+
+
+
+@pytest.mark.parametrize(
+    ("spread_price", "slippage_price"),
+    [
+        (float("nan"), 0.0),
+        (float("inf"), 0.0),
+        (0.0, float("nan")),
+        (0.0, float("inf")),
+        (-0.01, 0.0),
+        (0.0, -0.01),
+    ],
+)
+def test_smc_backtest_rejects_non_finite_or_negative_costs(spread_price, slippage_price):
+    with pytest.raises(ValueError, match="finite, non-negative"):
+        run_smc_backtest(
+            {},
+            spread_price=spread_price,
+            slippage_price=slippage_price,
+        )
