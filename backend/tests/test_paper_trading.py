@@ -21,7 +21,7 @@ def test_position_sizing_and_spread_slippage_fill(isolated_paper_db):
     trade = result["trade"]
     assert trade["entry"] == pytest.approx(2001.5)
     assert trade["risk_amount"] == pytest.approx(50)
-    assert trade["units"] == pytest.approx(5)
+    assert trade["units"] == pytest.approx(50 / 11.5)
     assert result["risk_reward"] > 1
 
 
@@ -39,8 +39,8 @@ def test_close_trade_updates_balance_and_journal(isolated_paper_db):
     opened = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
     closed = paper.close_trade(opened["trade"]["id"], 2020, spread_price=2)
     assert closed["trade"]["status"] == "closed"
-    assert closed["trade"]["pnl"] == pytest.approx(90)
-    assert closed["account"]["balance"] == pytest.approx(10090)
+    assert closed["trade"]["pnl"] == pytest.approx(95)
+    assert closed["account"]["balance"] == pytest.approx(10095)
 
 
 def test_cannot_close_trade_twice(isolated_paper_db):
@@ -64,3 +64,9 @@ def test_daily_loss_limit_blocks_new_trades(isolated_paper_db):
     paper.close_trade(opened["trade"]["id"], 1900)
     with pytest.raises(ValueError, match="Daily paper loss limit"):
         paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+
+
+def test_rejects_reward_below_one_r(isolated_paper_db):
+    paper.create_account(10000)
+    with pytest.raises(ValueError, match="at least 1:1"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2005)
