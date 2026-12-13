@@ -327,6 +327,110 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
     }
 
 
+
+def loss_analysis_stats(symbol: str | None = None, timeframe: str | None = None) -> dict[str, Any]:
+    """Describe recorded losing assessments and repeated patterns without claiming causation."""
+    clauses, params = ["outcome='loss'", "pnl_points IS NOT NULL"], []
+    if symbol:
+        clauses.append("symbol=?")
+        params.append(symbol)
+    if timeframe:
+        clauses.append("timeframe=?")
+        params.append(timeframe)
+    where = " WHERE " + " AND ".join(clauses)
+    with _database() as connection:
+        rows = connection.execute("""
+            SELECT id, symbol, timeframe, candle_time, resolved_candle_time,
+                   direction, entry, stop_loss, take_profit_1, pnl_points,
+                   reason, method, indicators_json
+            FROM signal_history
+        """ + where + " ORDER BY COALESCE(resolved_candle_time,candle_time) ASC,id ASC", params).fetchall()
+
+    losses = [dict(row) for row in rows]
+    by_direction: dict[str, dict[str, Any]] = {}
+    by_timeframe: dict[str, dict[str, Any]] = {}
+    by_method: dict[str, dict[str, Any]] = {}
+    reason_groups: dict[str, dict[str, Any]] = {}
+    indicator_keys: set[str] = set()
+    enriched = []
+    current_streak = max_streak = 0
+
+    def add_group(groups: dict[str, dict[str, Any]], key: str, pnl: float) -> None:
+        item = groups.setdefault(key, {"trades": 0, "net_points": 0.0, "average_loss_points": 0.0})
+        item["trades"] += 1
+        item["net_points"] += pnl
+
+    for row in losses:
+        pnl = float(row["pnl_points"])
+        direction = str(row["direction"] or "UNKNOWN")
+        timeframe_value = str(row["timeframe"] or "UNKNOWN")
+        method = str(row["method"] or "unspecified")
+        add_group(by_direction, direction, pnl)
+        add_group(by_timeframe, timeframe_value, pnl)
+        add_group(by_method, method, pnl)
+        reason = " ".join(str(row["reason"] or "").lower().split())
+        if reason:
+            group = reason_groups.setdefault(reason[:240], {"count": 0, "net_points": 0.0})
+            group["count"] += 1
+            group["net_points"] += pnl
+        try:
+            indicators = json.loads(row["indicators_json"] or "{}")
+        except (TypeError, ValueError):
+            indicators = {}
+        if isinstance(indicators, dict):
+            indicator_keys.update(str(key) for key in indicators)
+        current_streak += 1
+        max_streak = max(max_streak, current_streak)
+        try:
+            risk = abs(float(row["entry"]) - float(row["stop_loss"]))
+            r_multiple = pnl / risk if math.isfinite(risk) and risk > 0 else None
+        except (TypeError, ValueError, OverflowError):
+            r_multiple = None
+        enriched.append({
+            "signal_id": int(row["id"]), "symbol": row["symbol"],
+            "timeframe": timeframe_value, "direction": direction,
+            "candle_time": row["candle_time"],
+            "resolved_candle_time": row["resolved_candle_time"],
+            "pnl_points": round(pnl, 5),
+            "r_multiple": round(r_multiple, 4) if r_multiple is not None and math.isfinite(r_multiple) else None,
+            "method": method, "reason": str(row["reason"] or "")[:240],
+            "indicator_keys": sorted(indicators) if isinstance(indicators, dict) else [],
+        })
+
+    def finalize(groups: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        for item in groups.values():
+            item["net_points"] = round(item["net_points"], 5)
+            item["average_loss_points"] = round(item["net_points"] / item["trades"], 5)
+        return groups
+
+    repeated_reasons = [
+        {"reason": key, "count": value["count"], "net_points": round(value["net_points"], 5)}
+        for key, value in reason_groups.items() if value["count"] > 1
+    ]
+    repeated_reasons.sort(key=lambda item: (-item["count"], item["net_points"]))
+    recent = list(reversed(enriched[-20:]))
+    return {
+        "status": "ok",
+        "basis": "persisted_sqlite_tp1_sl_loss_records",
+        "losses_analyzed": len(losses),
+        "sample_warning": "Fewer than 30 losing outcomes; descriptive only." if len(losses) < 30 else None,
+        "by_direction": finalize(by_direction),
+        "by_timeframe": finalize(by_timeframe),
+        "by_method": finalize(by_method),
+        "repeated_reasons": repeated_reasons[:10],
+        "loss_streak": {"current": current_streak, "maximum_in_loaded_history": max_streak,
+                        "note": "All selected records are losses; this is not a mixed win/loss streak metric."},
+        "evidence_coverage": {
+            "records_with_indicator_data": sum(bool(item["indicator_keys"]) for item in enriched),
+            "indicator_keys_available": sorted(indicator_keys),
+            "note": "Only fields actually persisted with each signal are reported; missing BOS/CHoCH, liquidity, OB/FVG or session context is not inferred."
+        },
+        "recent_losses": recent,
+        "interpretation": "Descriptive correlations only. Repeated reason text or grouping does not prove a cause; validate hypotheses on separate historical data.",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
+    }
+
+
 def init_shadow_db() -> None:
     """Create isolated shadow-strategy ledger; it never shares execution/order tables."""
     with _database() as connection:
