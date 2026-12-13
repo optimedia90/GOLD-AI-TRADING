@@ -412,3 +412,92 @@ def run_xauusd_strategy_validation(
         ],
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
     }
+
+COST_STRESS_SCENARIOS = (
+    {"id": "zero_cost_baseline", "spread_price": 0.0, "slippage_price": 0.0},
+    {"id": "low_cost_stress", "spread_price": 0.10, "slippage_price": 0.03},
+    {"id": "moderate_cost_stress", "spread_price": 0.20, "slippage_price": 0.05},
+    {"id": "high_cost_stress", "spread_price": 0.30, "slippage_price": 0.10},
+)
+
+
+def run_xauusd_strategy_cost_sensitivity(
+    candles: list[dict[str, Any]], timeframe: str = "H1",
+    commission_price: float = 0.0, train_fraction: float = 0.70,
+    fold_count: int = 5,
+) -> dict[str, Any]:
+    """Compare fixed XAUUSD strategies across explicit illustrative cost stresses.
+
+    Spread/slippage levels are price-unit scenarios, not broker quotes. Commission
+    is a separate round-trip price-equivalent input and defaults to zero only
+    because broker contract conversion is account-specific.
+    """
+    if not isfinite(float(commission_price)) or float(commission_price) < 0:
+        raise ValueError("Commission must be finite and non-negative.")
+    scenario_reports = []
+    for scenario in COST_STRESS_SCENARIOS:
+        report = run_xauusd_strategy_validation(
+            candles, timeframe=timeframe,
+            spread_price=scenario["spread_price"],
+            slippage_price=scenario["slippage_price"],
+            commission_price=commission_price,
+            train_fraction=train_fraction, fold_count=fold_count,
+        )
+        if report.get("status") != "ok":
+            return {
+                "status": report.get("status", "unavailable"),
+                "symbol": "XAUUSD", "timeframe": timeframe,
+                "candle_count": len(candles),
+                "message": report.get("message", "Insufficient history for cost sensitivity."),
+                "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "research_only"},
+            }
+        scenario_reports.append({
+            "scenario_id": scenario["id"],
+            "cost_model": {
+                "spread_price": scenario["spread_price"],
+                "slippage_price": scenario["slippage_price"],
+                "commission_price_round_trip": commission_price,
+            },
+            "strategies": [{
+                "strategy_id": strategy["strategy_id"],
+                "name": strategy["name"],
+                "out_of_sample": strategy["out_of_sample"],
+                "walk_forward_positive_folds": strategy["walk_forward_positive_folds"],
+                "walk_forward_fold_count": strategy["walk_forward_fold_count"],
+                "research_gate": strategy["research_gate"],
+            } for strategy in report["strategies"]],
+        })
+
+    by_strategy = []
+    for spec in STRATEGY_SPECS:
+        rows = []
+        for scenario in scenario_reports:
+            result = next(item for item in scenario["strategies"] if item["strategy_id"] == spec["id"])
+            rows.append({
+                "scenario_id": scenario["scenario_id"],
+                "cost_model": scenario["cost_model"],
+                "out_of_sample": result["out_of_sample"],
+                "walk_forward_positive_folds": result["walk_forward_positive_folds"],
+                "walk_forward_fold_count": result["walk_forward_fold_count"],
+                "research_gate_status": result["research_gate"]["status"],
+            })
+        by_strategy.append({
+            "strategy_id": spec["id"], "name": spec["name"],
+            "family": spec["family"], "scenarios": rows,
+        })
+
+    return {
+        "status": "ok", "symbol": "XAUUSD", "timeframe": timeframe,
+        "candle_count": len(candles),
+        "scenario_count": len(scenario_reports),
+        "scenarios": scenario_reports,
+        "strategy_sensitivity": by_strategy,
+        "scenario_note": (
+            "Spread and slippage are illustrative price-unit stress assumptions, "
+            "not measured broker costs or estimates. Commission is a separate "
+            "round-trip price-equivalent input; zero means commission is not modeled. "
+            "Replace all assumptions with broker-measured values before judging an edge."
+        ),
+        "selection_policy": "No automatic strategy selection; compare out-of-sample expectancy, profit factor, drawdown and walk-forward stability across all cost scenarios.",
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
+    }
