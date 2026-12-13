@@ -3,7 +3,7 @@ import { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeri
 import {
  Activity, AlertTriangle, ArrowUpRight, BarChart3, BellRing,
  Bot, Brain, CalendarDays, CheckCircle2, Download,
- Gauge, LineChart, Newspaper, Play, RefreshCw, Search, Settings2,
+ Gauge, Layers3, LineChart, Newspaper, Play, RefreshCw, Search, Settings2,
  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target,
  TrendingUp, Zap
 } from 'lucide-react'
