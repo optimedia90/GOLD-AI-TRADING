@@ -110,7 +110,7 @@ function SMCChartOverlay({candles,min,max,enabled}) {
 
 
 function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset,timeframe}) {
- const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]);
+ const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false);
  const [chartReady,setChartReady]=useState(false),[lastCrosshair,setLastCrosshair]=useState(null);
  useEffect(()=>{
   if(!containerRef.current)return;
@@ -143,6 +143,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
  },[]);
  useEffect(()=>{
   if(!chartReady||!seriesRef.current||!candles?.length)return;
+  lineRefs.current.forEach(line=>api.candles.removePriceLine(line));lineRefs.current=[];
   const clean=candles.filter(c=>Number.isFinite(Number(c.time))&&[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v)))).map(c=>({time:Math.floor(Number(c.time)),open:Number(c.open),high:Number(c.high),low:Number(c.low),close:Number(c.close)})).sort((a,b)=>a.time-b.time);
   if(!clean.length)return;
   const unique=clean.filter((c,i)=>!i||c.time!==clean[i-1].time);
@@ -174,7 +175,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   for(let i=Math.max(2,unique.length-40);i<unique.length;i++){const a=unique[i-2],c=unique[i];if(smcLayers.fvg&&c.low>a.high)zones.push({price:(c.low+a.high)/2,title:'Bullish FVG'});if(smcLayers.fvg&&c.high<a.low)zones.push({price:(c.high+a.low)/2,title:'Bearish FVG'});if(smcLayers.ob&&i>0){const p=unique[i-1],body=Math.abs(c.close-c.open);if(body>=atr*.8&&p.close<p.open&&c.close>c.open)zones.push({price:(p.low+p.open)/2,title:'Bullish OB candidate'});if(body>=atr*.8&&p.close>p.open&&c.close<c.open)zones.push({price:(p.open+p.high)/2,title:'Bearish OB candidate'})}}
   zones.slice(-10).forEach(z=>{const line=api.candles.createPriceLine({price:z.price,color:z.title.includes('Bullish')?'rgba(22,199,132,.7)':'rgba(234,89,102,.7)',lineWidth:1,lineStyle:3,axisLabelVisible:true,title:z.title});lineRefs.current.push(line)});
   markerRef.current?.setMarkers(markers.sort((a,b)=>a.time-b.time));
-  chartRef.current?.timeScale().fitContent();
+  if(!hasFitRef.current){chartRef.current?.timeScale().fitContent();hasFitRef.current=true}
  },[chartReady,candles,indicatorRows,indicators,smcLayers,asset]);
  return <div className="tv-chart-shell">
   <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>chartRef.current?.timeScale().zoomIn()}>+</button><button onClick={()=>chartRef.current?.timeScale().zoomOut()}>−</button></div></div>
