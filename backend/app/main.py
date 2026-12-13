@@ -20,7 +20,7 @@ from app.btc_strategy import generate_btc_signal
 from app.master_decision import apply_master_decision
 from app.risk_guard import get_risk_guard_state, set_kill_switch, evaluate_signal_risk
 from app.binance_market_data import get_binance_candles, get_binance_ticker
-from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
+from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, loss_analysis_stats
 from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
 from app.paper_monitor import monitor_open_trades
 from app.paper_monitor_worker import run_paper_monitor_worker, get_paper_monitor_status, paper_monitor_enabled
@@ -963,6 +963,21 @@ async def update_signal_journal(signal_id: int, payload: dict[str, Any]) -> dict
         "item": item,
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "signal_only"},
     }
+
+@app.get("/api/v1/signals/loss-analysis", tags=["signals"])
+async def signals_loss_analysis(
+    symbol: str | None = Query(default=None, min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Describe recorded losing outcomes and evidence coverage; no causal claims or orders."""
+    normalized_timeframe = timeframe.upper() if timeframe else None
+    if normalized_timeframe and normalized_timeframe not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+    return loss_analysis_stats(symbol=symbol, timeframe=normalized_timeframe)
+
 
 
 @app.get("/api/v1/signals/stats", tags=["signals"])
