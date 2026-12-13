@@ -1,4 +1,6 @@
 import os
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import csv
 import ipaddress
 import secrets
@@ -21,6 +23,7 @@ from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
 from app.paper_monitor import monitor_open_trades
+from app.paper_monitor_worker import run_paper_monitor_worker
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
@@ -41,6 +44,24 @@ def _cors_origins() -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
+@asynccontextmanager
+async def app_lifespan(application: FastAPI):
+    """Run the virtual SL/TP monitor while the API process is alive."""
+    enabled = os.getenv("PAPER_MONITOR_ENABLED", "true").strip().lower() not in {
+        "0", "false", "no", "off",
+    }
+    monitor_task = None
+    if enabled:
+        monitor_task = asyncio.create_task(run_paper_monitor_worker())
+    try:
+        yield
+    finally:
+        if monitor_task is not None:
+            monitor_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await monitor_task
+
+
 app = FastAPI(
     title="Gold AI Trading API",
     version="0.1.0",
@@ -50,6 +71,7 @@ app = FastAPI(
     ),
     docs_url="/docs",
     redoc_url=None,
+    lifespan=app_lifespan,
 )
 
 init_db()
