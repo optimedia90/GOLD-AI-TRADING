@@ -39,6 +39,7 @@ from app.btc_backtesting import run_btc_backtest
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
 from app.research_knowledge import list_research_knowledge
 from app.historical_data_audit import audit_historical_candles
+from app.xauusd_strategy_research import run_xauusd_strategy_research
 
 
 def _cors_origins() -> list[str]:
@@ -1564,3 +1565,49 @@ async def root() -> JSONResponse:
             "api_docs": "/docs",
         }
     )
+
+@app.get("/api/v1/research/strategy-comparison", tags=["research"])
+async def xauusd_research_strategy_comparison(
+    timeframe: str = Query(default="H1"),
+    years: int = Query(default=10, ge=1, le=10),
+    spread_price: float = Query(default=0.0, ge=0),
+    slippage_price: float = Query(default=0.0, ge=0),
+    commission_price: float = Query(default=0.0, ge=0),
+) -> dict[str, Any]:
+    """Run independent XAUUSD strategy hypotheses on broker history; never submits orders."""
+    normalized = timeframe.upper()
+    if normalized not in {"H1", "H4"}:
+        raise HTTPException(status_code=422, detail="Strategy research supports H1 and H4 only.")
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=365.25 * years)
+    market_data = get_historical_candles("XAUUSD", normalized, start, end)
+    if market_data.get("status") != "ok":
+        return {
+            "status": market_data.get("status", "unavailable"),
+            "symbol": "XAUUSD", "timeframe": normalized, "years_requested": years,
+            "message": market_data.get("message", "MT5 historical data is unavailable."),
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
+        }
+    try:
+        report = run_xauusd_strategy_research(
+            market_data.get("candles", []), timeframe=normalized, years_requested=years,
+            spread_price=spread_price, slippage_price=slippage_price,
+            commission_price=commission_price,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for strategy in report.get("strategies", []):
+        strategy["trade_count_including_open"] = len(strategy.pop("trades", []))
+    report["data_source"] = {
+        "provider": market_data.get("source"),
+        "count": market_data.get("count", len(market_data.get("candles", []))),
+        "first_candle_time": market_data.get("first_candle_time"),
+        "last_candle_time": market_data.get("last_candle_time"),
+        "chunks_requested": market_data.get("chunks_requested"),
+        "chunks_succeeded": market_data.get("chunks_succeeded"),
+    }
+    report["broker_execution"] = {
+        "enabled": False, "orders_enabled": False, "mode": "historical_research_only"
+    }
+    return report
+
