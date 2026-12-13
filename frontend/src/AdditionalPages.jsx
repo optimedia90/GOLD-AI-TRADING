@@ -110,7 +110,7 @@ function SMCChartOverlay({candles,min,max,enabled}) {
 
 
 function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset,timeframe}) {
- const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef(''),zoomSpacingRef=useRef(9);
+ const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef(''),zoomSpacingRef=useRef(9),rsiContainerRef=useRef(null),rsiChartRef=useRef(null),rsiSeriesRef=useRef(null);
  const [chartReady,setChartReady]=useState(false),[lastCrosshair,setLastCrosshair]=useState(null);
  useEffect(()=>{
   if(!containerRef.current)return;
@@ -142,6 +142,15 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   return ()=>{setChartReady(false);chart.remove();chartRef.current=null;seriesRef.current=null;volumeRef.current=null;markerRef.current=null;lineRefs.current=[]};
  },[]);
  useEffect(()=>{
+  if(!indicators.rsi||!rsiContainerRef.current){rsiChartRef.current?.remove();rsiChartRef.current=null;rsiSeriesRef.current=null;return}
+  const chart=createChart(rsiContainerRef.current,{autoSize:true,height:145,layout:{background:{color:'#07111d'},textColor:'#91a4b8',fontSize:10},grid:{vertLines:{color:'rgba(117,145,174,.1)'},horzLines:{color:'rgba(117,145,174,.1)'}},rightPriceScale:{borderColor:'rgba(139,160,184,.2)',scaleMargins:{top:.08,bottom:.08}},timeScale:{visible:false},crosshair:{mode:1},handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
+  const series=chart.addSeries(LineSeries,{color:'#b48cff',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
+  series.createPriceLine({price:70,color:'rgba(234,89,102,.7)',lineStyle:2,lineWidth:1,axisLabelVisible:true,title:'Overbought 70'});
+  series.createPriceLine({price:30,color:'rgba(22,199,132,.7)',lineStyle:2,lineWidth:1,axisLabelVisible:true,title:'Oversold 30'});
+  rsiChartRef.current=chart;rsiSeriesRef.current=series;
+  return ()=>{chart.remove();rsiChartRef.current=null;rsiSeriesRef.current=null}
+ },[indicators.rsi]);
+ useEffect(()=>{
   if(!chartReady||!seriesRef.current||!candles?.length)return;
   const api=seriesRef.current;
   const selection=asset+'|'+timeframe;if(selectionRef.current!==selection){selectionRef.current=selection;hasFitRef.current=false}
@@ -160,6 +169,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   api.bbUpper.setData(indicators.bb?lineData('bb_upper'):[]);
   api.bbMiddle.setData(indicators.bb?lineData('bb_middle'):[]);
   api.bbLower.setData(indicators.bb?lineData('bb_lower'):[]);
+  if(rsiSeriesRef.current)rsiSeriesRef.current.setData(lineData('rsi_14'));
   const pivots=[],radius=2;
   for(let i=radius;i<unique.length-radius;i++){const w=unique.slice(i-radius,i+radius+1),c=unique[i];if(w.every((v,j)=>j===radius||c.high>v.high))pivots.push({type:'high',index:i,price:c.high,time:c.time});if(w.every((v,j)=>j===radius||c.low<v.low))pivots.push({type:'low',index:i,price:c.low,time:c.time})}
   const highs=pivots.filter(p=>p.type==='high'),lows=pivots.filter(p=>p.type==='low'),last=unique[unique.length-1];
@@ -183,6 +193,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
  return <div className="tv-chart-shell">
   <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>{zoomSpacingRef.current=Math.min(30,zoomSpacingRef.current+2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>+</button><button onClick={()=>{zoomSpacingRef.current=Math.max(2,zoomSpacingRef.current-2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>−</button></div></div>
   <div className="tv-chart-canvas" ref={containerRef}/>
+  {indicators.rsi&&<div className="tv-rsi-pane"><span>RSI 14 · 70 / 30</span><div className="tv-rsi-canvas" ref={rsiContainerRef}/></div>}
   <div className="tv-chart-footer"><span>Scroll = zoom · Drag = pan · Drag price scale = adjust · Crosshair = inspect</span><span>{candles?.length||0} candles · MT5 historical data</span></div>
  </div>
 }
