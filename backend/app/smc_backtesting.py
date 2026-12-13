@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
+import math
 from typing import Any
 
 from app.candle_utils import TIMEFRAME_SECONDS
@@ -31,7 +32,7 @@ def _valid_history(candles: list[dict[str, Any]]) -> bool:
             values = [float(candle[key]) for key in ("open", "high", "low", "close")]
         except (KeyError, TypeError, ValueError):
             return False
-        if stamp is None or any(not __import__("math").isfinite(value) for value in values):
+        if stamp is None or any(not math.isfinite(value) for value in values):
             return False
         open_price, high, low, close = values
         if low > min(open_price, close) or high < max(open_price, close) or low > high:
@@ -62,11 +63,11 @@ def run_smc_backtest(
     if any(not _valid_history(rows) for rows in histories.values() if rows):
         return {"status": "invalid_data", "message": "Historical candle rows must have ordered UTC timestamps and valid OHLC values.",
                 "symbol": symbol, "timeframe": "H1", "trades": [], "metrics": {},
-                "historical_only": True, "broker_execution": broker}
+                "historical_only": True, "trade_ready": False, "broker_execution": broker}
     if any(len(histories[tf]) < 30 for tf in TIMEFRAMES) or len(h1) < 42:
         return {"status": "insufficient_data", "message": "At least 30 candles per timeframe and 42 H1 candles are required.",
                 "symbol": symbol, "timeframe": "H1", "candles_by_timeframe": {tf: len(rows) for tf, rows in histories.items()},
-                "trades": [], "metrics": {}, "historical_only": True, "broker_execution": broker}
+                "trades": [], "metrics": {}, "historical_only": True, "trade_ready": False, "broker_execution": broker}
 
     stamps = {tf: [_utc(row["time"]) for row in rows] for tf, rows in histories.items()}
     paper_account = {
