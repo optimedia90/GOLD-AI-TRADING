@@ -269,7 +269,7 @@ def get_historical_candles(
                 if not all(math.isfinite(value) for value in ohlc.values()):
                     return {"status": "invalid_data", "message": "MT5 historical data contains non-finite OHLC values.", "candles": []}
                 if (
-                    ohlc["low"] <= 0
+                    ohlc["low"] < 0
                     or ohlc["high"] < max(ohlc["open"], ohlc["close"], ohlc["low"])
                     or ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"])
                 ):
