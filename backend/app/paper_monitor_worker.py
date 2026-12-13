@@ -66,8 +66,14 @@ async def run_paper_monitor_worker() -> None:
     _monitor_state.update({
         "running": True,
         "started_at": _utc_now(),
+        "last_cycle_started_at": None,
+        "last_cycle_completed_at": None,
         "last_status": "waiting_for_first_cycle",
         "last_error": None,
+        "last_checked_positions": 0,
+        "last_closed_positions": 0,
+        "last_skipped_positions": 0,
+        "last_quote_status": "unknown",
     })
     logger.info("Paper SL/TP monitor worker enabled (interval=%ss)", interval)
     try:
