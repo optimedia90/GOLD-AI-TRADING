@@ -121,8 +121,10 @@ def get_account() -> dict[str, Any]:
                     "broker_execution": {"enabled": False, "orders_enabled": False}}
         open_count = conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='open'").fetchone()[0]
         closed = conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='closed'").fetchone()[0]
+        daily_loss_percent = _daily_loss_percent(conn, float(row["balance"]))
     result = dict(row)
     result.update(status="ok", open_positions=int(open_count), closed_trades=int(closed),
+                  daily_loss_percent=round(daily_loss_percent, 4),
                   mode="paper_only", broker_execution={"enabled": False, "orders_enabled": False})
     return result
 
