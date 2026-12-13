@@ -87,7 +87,7 @@ export default function PaperTradingPage() {
         spread_price: Number(form.spread_price || 0),
         slippage_price: Number(form.slippage_price || 0),
       }
-      const result = await request('/api/v1/paper/trades', { method: 'POST', body: JSON.stringify(payload) })
+      await request('/api/v1/paper/trades', { method: 'POST', body: JSON.stringify(payload) })
       setNotice('Paper position opened. Automatic SL/TP monitoring checks open positions while the backend is running.')
       setForm(EMPTY_FORM)
       setTab('open')
