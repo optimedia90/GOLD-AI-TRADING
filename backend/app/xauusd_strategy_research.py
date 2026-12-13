@@ -1,0 +1,263 @@
+"""Independent, deterministic XAUUSD strategy research simulator.
+
+Research-only: completed candles, next-bar-open entries, ATR stops, fixed-R targets,
+adverse costs, conservative same-bar stop priority, and no broker execution.
+"""
+from __future__ import annotations
+
+from math import isfinite, sqrt
+from typing import Any
+
+STRATEGY_SPECS = (
+    {
+        "id": "ema_pullback_v1",
+        "name": "EMA trend pullback",
+        "family": "trend_following",
+        "rules": "BUY when EMA20 > EMA50 and close crosses above EMA20; SELL is inverse. Stop 2x ATR(14), target 2R.",
+        "status": "research_candidate",
+    },
+    {
+        "id": "donchian_breakout_v1",
+        "name": "Donchian 20-bar breakout",
+        "family": "breakout",
+        "rules": "BUY on close above the prior 20-bar high; SELL below prior 20-bar low. Current candle excluded. Stop 2x ATR(14), target 2R.",
+        "status": "research_candidate",
+    },
+    {
+        "id": "bollinger_rsi_reversion_v1",
+        "name": "Bollinger + RSI mean reversion",
+        "family": "mean_reversion",
+        "rules": "BUY below lower 20-bar, 2-standard-deviation band with RSI(14) < 30; SELL above upper band with RSI(14) > 70. Stop 2x ATR(14), target 2R. No regime filter in v1.",
+        "status": "exploratory_no_regime_filter",
+    },
+)
+
+def _ema(values: list[float], period: int) -> list[float]:
+    alpha = 2.0 / (period + 1.0)
+    result: list[float] = []
+    current = values[0] if values else 0.0
+    for value in values:
+        current = alpha * value + (1.0 - alpha) * current
+        result.append(current)
+    return result
+
+def _indicators(candles: list[dict[str, Any]]) -> dict[str, list[float | None]]:
+    closes = [float(c["close"]) for c in candles]
+    highs = [float(c["high"]) for c in candles]
+    lows = [float(c["low"]) for c in candles]
+    ema20, ema50 = _ema(closes, 20), _ema(closes, 50)
+    tr: list[float] = []
+    for i, candle in enumerate(candles):
+        prev = closes[i - 1] if i else closes[i]
+        tr.append(max(highs[i] - lows[i], abs(highs[i] - prev), abs(lows[i] - prev)))
+    atr: list[float | None] = [None] * len(candles)
+    for i in range(13, len(candles)):
+        atr[i] = sum(tr[i - 13:i + 1]) / 14.0
+    rsi: list[float | None] = [None] * len(candles)
+    for i in range(14, len(candles)):
+        changes = [closes[j] - closes[j - 1] for j in range(i - 13, i + 1)]
+        gains = sum(max(v, 0.0) for v in changes) / 14.0
+        losses = sum(max(-v, 0.0) for v in changes) / 14.0
+        rsi[i] = 100.0 if losses == 0 else 100.0 - 100.0 / (1.0 + gains / losses)
+    bb_mid: list[float | None] = [None] * len(candles)
+    bb_upper: list[float | None] = [None] * len(candles)
+    bb_lower: list[float | None] = [None] * len(candles)
+    for i in range(19, len(candles)):
+        window = closes[i - 19:i + 1]
+        mean = sum(window) / 20.0
+        variance = sum((v - mean) ** 2 for v in window) / 20.0
+        deviation = sqrt(variance)
+        bb_mid[i], bb_upper[i], bb_lower[i] = mean, mean + 2 * deviation, mean - 2 * deviation
+    return {"ema20": ema20, "ema50": ema50, "atr14": atr, "rsi14": rsi,
+            "bb_upper": bb_upper, "bb_lower": bb_lower,
+            "highs": highs, "lows": lows, "closes": closes}
+
+def _direction(strategy_id: str, i: int, data: dict[str, list[Any]]) -> str | None:
+    close = data["closes"][i]
+    if strategy_id == "ema_pullback_v1":
+        if data["ema20"][i] > data["ema50"][i] and close > data["ema20"][i] and data["closes"][i - 1] <= data["ema20"][i - 1]:
+            return "BUY"
+        if data["ema20"][i] < data["ema50"][i] and close < data["ema20"][i] and data["closes"][i - 1] >= data["ema20"][i - 1]:
+            return "SELL"
+    elif strategy_id == "donchian_breakout_v1" and i >= 20:
+        prior_high = max(data["highs"][i - 20:i])
+        prior_low = min(data["lows"][i - 20:i])
+        if close > prior_high:
+            return "BUY"
+        if close < prior_low:
+            return "SELL"
+    elif strategy_id == "bollinger_rsi_reversion_v1":
+        rsi = data["rsi14"][i]
+        if rsi is not None and close < data["bb_lower"][i] and rsi < 30:
+            return "BUY"
+        if rsi is not None and close > data["bb_upper"][i] and rsi > 70:
+            return "SELL"
+    return None
+
+def _simulate(
+    candles: list[dict[str, Any]], strategy_id: str, symbol: str, timeframe: str,
+    spread_price: float, slippage_price: float, commission_price: float,
+) -> dict[str, Any]:
+    data = _indicators(candles)
+    trades: list[dict[str, Any]] = []
+    next_entry_index = 51
+    i = 51
+    while i < len(candles) - 1:
+        if i < next_entry_index:
+            i += 1
+            continue
+        direction = _direction(strategy_id, i, data)
+        atr = data["atr14"][i]
+        if direction is None or atr is None or not isfinite(atr) or atr <= 0:
+            i += 1
+            continue
+        sign = 1.0 if direction == "BUY" else -1.0
+        entry_raw = float(candles[i + 1]["open"])
+        entry = entry_raw + sign * (spread_price / 2.0 + slippage_price)
+        risk = 2.0 * atr
+        stop = entry - sign * risk
+        target = entry + sign * 2.0 * risk
+        exit_price = None
+        exit_time = None
+        outcome = "open"
+        exit_index = len(candles) - 1
+        for j in range(i + 1, len(candles)):
+            high, low = float(candles[j]["high"]), float(candles[j]["low"])
+            hit_stop = low <= stop if direction == "BUY" else high >= stop
+            hit_target = high >= target if direction == "BUY" else low <= target
+            if hit_stop:
+                exit_price = stop - sign * (spread_price / 2.0 + slippage_price)
+                outcome, exit_time, exit_index = "loss", candles[j].get("time"), j
+                break
+            if hit_target:
+                exit_price = target - sign * (spread_price / 2.0 + slippage_price)
+                outcome, exit_time, exit_index = "win", candles[j].get("time"), j
+                break
+        pnl = ((exit_price - entry) * sign - commission_price) if exit_price is not None else None
+        trades.append({
+            "strategy_id": strategy_id, "symbol": symbol, "timeframe": timeframe,
+            "direction": direction, "signal_time": candles[i].get("time"),
+            "entry_time": candles[i + 1].get("time"), "exit_time": exit_time,
+            "entry": round(entry, 5), "stop_loss": round(stop, 5),
+            "take_profit": round(target, 5), "exit_price": round(exit_price, 5) if exit_price is not None else None,
+            "outcome": outcome, "pnl_price": round(pnl, 5) if pnl is not None else None,
+            "risk_price": round(risk, 5),
+            "r_multiple": round(pnl / risk, 5) if pnl is not None else None,
+        })
+        next_entry_index = exit_index + 1
+        i = next_entry_index
+
+    closed = [t for t in trades if t["outcome"] in {"win", "loss"}]
+    r_values = [float(t["r_multiple"]) for t in closed]
+    wins = sum(r > 0 for r in r_values)
+    gross_win = sum(r for r in r_values if r > 0)
+    gross_loss = abs(sum(r for r in r_values if r < 0))
+    equity = peak = max_dd = 0.0
+    losing_streak = max_losing_streak = 0
+    monthly: dict[str, dict[str, float | int]] = {}
+    for trade, r in zip(closed, r_values):
+        equity += r
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+        if r < 0:
+            losing_streak += 1
+            max_losing_streak = max(max_losing_streak, losing_streak)
+        else:
+            losing_streak = 0
+        month = str(trade["exit_time"] or "")[:7] or "unknown"
+        bucket = monthly.setdefault(month, {"trades": 0, "net_r": 0.0})
+        bucket["trades"] += 1
+        bucket["net_r"] += r
+    metrics = {
+        "signals": len(trades), "closed_trades": len(closed),
+        "open_trades": len(trades) - len(closed), "wins": wins,
+        "losses": len(closed) - wins,
+        "win_rate_percent": round(wins / len(closed) * 100, 2) if closed else None,
+        "expectancy_r": round(sum(r_values) / len(r_values), 5) if r_values else None,
+        "profit_factor": round(gross_win / gross_loss, 5) if gross_loss else ("infinite" if gross_win else None),
+        "net_r": round(sum(r_values), 5),
+        "max_drawdown_r": round(max_dd, 5),
+        "max_consecutive_losses": max_losing_streak,
+        "sample_warning": "Fewer than 30 closed trades; statistics are descriptive only." if len(closed) < 30 else None,
+    }
+    return {
+        "strategy_id": strategy_id, "status": "ok", "metrics": metrics,
+        "monthly": [{"month": month, "trades": values["trades"], "net_r": round(float(values["net_r"]), 5)}
+                    for month, values in sorted(monthly.items())],
+        "trades": trades,
+    }
+
+def run_xauusd_strategy_research(
+    candles: list[dict[str, Any]], timeframe: str = "H1", years_requested: int = 10,
+    spread_price: float = 0.0, slippage_price: float = 0.0, commission_price: float = 0.0,
+) -> dict[str, Any]:
+    """Run predeclared strategies independently on one chronological XAUUSD dataset."""
+    if timeframe not in {"H1", "H4"}:
+        raise ValueError("Research timeframe must be H1 or H4.")
+    costs = (spread_price, slippage_price, commission_price)
+    if any(not isfinite(float(v)) or float(v) < 0 for v in costs):
+        raise ValueError("Research costs must be finite and non-negative.")
+    normalized: list[dict[str, Any]] = []
+    previous_time = None
+    for candle in candles:
+        stamp = candle.get("time")
+        if not isinstance(stamp, str):
+            raise ValueError("Every candle must have a timestamp.")
+        values = [float(candle[k]) for k in ("open", "high", "low", "close")]
+        if not all(isfinite(v) for v in values):
+            raise ValueError("Candle OHLC must be finite.")
+        o, h, l, c = values
+        if l <= 0 or h < max(o, c, l) or l > min(o, c, h):
+            raise ValueError("Candle OHLC is inconsistent.")
+        if previous_time is not None and stamp <= previous_time:
+            raise ValueError("Candles must be strictly chronological and unique.")
+        previous_time = stamp
+        normalized.append(candle)
+    if len(normalized) < 100:
+        return {
+            "status": "insufficient_data", "symbol": "XAUUSD", "timeframe": timeframe,
+            "candle_count": len(normalized), "strategies": [],
+            "message": "At least 100 valid chronological candles are required.",
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "research_only"},
+        }
+    reports = [
+        _simulate(normalized, spec["id"], "XAUUSD", timeframe,
+                  spread_price, slippage_price, commission_price)
+        for spec in STRATEGY_SPECS
+    ]
+    ranked = sorted(
+        reports,
+        key=lambda item: (
+            item["metrics"]["expectancy_r"] is not None,
+            item["metrics"]["expectancy_r"] if item["metrics"]["expectancy_r"] is not None else float("-inf"),
+        ),
+        reverse=True,
+    )
+    rank_by_id = {item["strategy_id"]: index + 1 for index, item in enumerate(ranked)}
+    specs = {item["id"]: item for item in STRATEGY_SPECS}
+    for report in reports:
+        report["name"] = specs[report["strategy_id"]]["name"]
+        report["family"] = specs[report["strategy_id"]]["family"]
+        report["rules"] = specs[report["strategy_id"]]["rules"]
+        report["status"] = specs[report["strategy_id"]]["status"]
+        report["rank_by_in_sample_expectancy"] = rank_by_id[report["strategy_id"]]
+    return {
+        "status": "ok", "symbol": "XAUUSD", "timeframe": timeframe,
+        "years_requested": years_requested, "candle_count": len(normalized),
+        "first_candle_time": normalized[0].get("time"),
+        "last_candle_time": normalized[-1].get("time"),
+        "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price,
+                       "commission_price_round_trip": commission_price},
+        "entry_model": "signal on completed candle; entry at next candle open with adverse spread/slippage",
+        "exit_model": "ATR(14) x 2 stop; fixed 2R target; same-candle stop has priority; open trades excluded from closed-trade metrics",
+        "ranking_basis": "in-sample expectancy R only; not a recommendation or proof of edge",
+        "strategies": reports,
+        "limitations": [
+            "The three strategies are explicit research hypotheses, not proven profitable systems.",
+            "The Bollinger/RSI v1 has no range-regime filter and is exploratory.",
+            "This first version reports full-sample results; chronological out-of-sample and walk-forward validation are separate required gates before any strategy selection.",
+            "Costs are user-supplied price-unit assumptions; defaults are zero and must be replaced with measured broker costs.",
+            "Broker history coverage and unclassified gaps remain inherited limitations; no bars are synthesized.",
+        ],
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
+    }
