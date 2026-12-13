@@ -20,6 +20,7 @@ from app.risk_guard import get_risk_guard_state, set_kill_switch, evaluate_signa
 from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
+from app.paper_monitor import monitor_open_trades
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
@@ -1251,6 +1252,19 @@ async def paper_trade_close(trade_id: int, payload: dict[str, Any]) -> dict[str,
         return close_paper_trade(
             trade_id, payload.get("exit_price"),
             payload.get("spread_price", 0.0), payload.get("slippage_price", 0.0),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/paper/monitor", tags=["paper-trading"])
+async def paper_trade_monitor(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run one fresh-quote SL/TP monitoring cycle for open virtual positions only."""
+    data = payload or {}
+    try:
+        return monitor_open_trades(
+            symbol=data.get("symbol"),
+            slippage_price=data.get("slippage_price", 0.0),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
