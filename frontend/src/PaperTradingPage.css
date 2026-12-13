@@ -72,3 +72,22 @@
 .paper-monitor-note,.paper-monitor-error{margin:0;font-size:9px;line-height:1.5;color:#8295a9}
 .paper-monitor-error{color:#f18a91}
 @media(max-width:700px){.paper-monitor-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+.paper-entry-assist{margin:12px 0;padding:13px 15px;border:1px solid rgba(218,177,80,.22);border-radius:10px;background:linear-gradient(120deg,rgba(218,177,80,.055),rgba(8,20,32,.65));display:flex;flex-direction:column;gap:10px}
+.paper-entry-assist-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.paper-entry-assist-heading>div{display:flex;flex-direction:column;gap:5px}
+.paper-entry-assist-heading strong{font-size:12px;color:#e3c36e}
+.paper-entry-assist-heading>span{font-size:8px;font-weight:800;letter-spacing:.5px;padding:5px 8px;border-radius:20px}
+.paper-entry-assist-heading>span.fresh{color:#35d99a;background:rgba(53,217,154,.09)}
+.paper-entry-assist-heading>span.stale{color:#e3c36e;background:rgba(227,195,110,.09)}
+.paper-entry-assist>p{margin:0;color:#9aabbd;font-size:10px;line-height:1.55}
+.paper-entry-checks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.paper-entry-checks span{padding:7px 8px;border:1px solid rgba(126,153,180,.14);border-radius:6px;background:rgba(7,17,29,.45);font-size:8px;color:#e3c36e}
+.paper-entry-checks span.passed{color:#35d99a;border-color:rgba(53,217,154,.2)}
+.paper-entry-checks span.blocked{color:#d5b66e}
+.paper-entry-assist-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.paper-entry-assist-footer small{font-size:8px;color:#8496a9}
+.paper-entry-assist-footer button{border:1px solid rgba(218,177,80,.35);border-radius:6px;padding:8px 11px;background:rgba(218,177,80,.1);color:#e7c977;font-size:9px;font-weight:800;cursor:pointer}
+.paper-entry-assist-footer button:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:700px){.paper-entry-checks{grid-template-columns:repeat(2,minmax(0,1fr))}.paper-entry-assist-footer{align-items:flex-start;flex-direction:column}}
