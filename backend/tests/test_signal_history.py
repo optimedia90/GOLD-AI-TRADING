@@ -378,6 +378,8 @@ def test_loss_analysis_groups_recorded_losses_and_reports_evidence_limits(tmp_pa
     store.init_db()
     buy_id = store.record_signal("XAUUSD", "M5", _signal("BUY", "2026-12-01T10:00:00+00:00"))
     sell_id = store.record_signal("XAUUSD", "M15", _signal("SELL", "2026-12-01T10:15:00+00:00"))
+    win_id = store.record_signal("XAUUSD", "M5", _signal("BUY", "2026-12-01T10:30:00+00:00"))
+    last_loss_id = store.record_signal("XAUUSD", "M5", _signal("BUY", "2026-12-01T10:45:00+00:00"))
     with store._database() as connection:
         connection.execute(
             "UPDATE signal_history SET outcome='loss', pnl_points=-2, resolved_candle_time=?, "
@@ -391,13 +393,23 @@ def test_loss_analysis_groups_recorded_losses_and_reports_evidence_limits(tmp_pa
             ("2026-12-01T10:20:00+00:00", "BOS failed after retest", "smc_rules",
              '{"rsi_14":68}', sell_id),
         )
+        connection.execute(
+            "UPDATE signal_history SET outcome='win', pnl_points=2, resolved_candle_time=? WHERE id=?",
+            ("2026-12-01T10:35:00+00:00", win_id),
+        )
+        connection.execute(
+            "UPDATE signal_history SET outcome='loss', pnl_points=-1, resolved_candle_time=? WHERE id=?",
+            ("2026-12-01T10:50:00+00:00", last_loss_id),
+        )
 
     report = store.loss_analysis_stats("XAUUSD")
-    assert report["losses_analyzed"] == 2
+    assert report["losses_analyzed"] == 3
     assert report["by_direction"]["BUY"]["trades"] == 1
     assert report["by_timeframe"]["M15"]["net_points"] == -3.0
     assert report["by_method"]["smc_rules"]["trades"] == 2
     assert report["repeated_reasons"][0]["count"] == 2
+    assert report["loss_streak"]["current"] == 1
+    assert report["loss_streak"]["maximum_in_loaded_history"] == 2
     assert report["evidence_coverage"]["records_with_indicator_data"] == 2
     assert report["sample_warning"].startswith("Fewer than 30")
     assert report["broker_execution"]["orders_enabled"] is False
