@@ -6,6 +6,7 @@ P/L is stored in XAUUSD price points, not account-currency money.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -246,14 +247,15 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
         row = connection.execute("""
             SELECT
                 COUNT(*) AS total,
-                SUM(CASE WHEN outcome='win' THEN 1 ELSE 0 END) AS wins,
-                SUM(CASE WHEN outcome='loss' THEN 1 ELSE 0 END) AS losses,
+                SUM(CASE WHEN outcome='win' AND pnl_points IS NOT NULL THEN 1 ELSE 0 END) AS wins,
+                SUM(CASE WHEN outcome='loss' AND pnl_points IS NOT NULL THEN 1 ELSE 0 END) AS losses,
+                SUM(CASE WHEN outcome IN ('win','loss') AND pnl_points IS NULL THEN 1 ELSE 0 END) AS incomplete_outcomes,
                 SUM(CASE WHEN outcome='pending' THEN 1 ELSE 0 END) AS pending,
                 SUM(CASE WHEN outcome='no_trade' THEN 1 ELSE 0 END) AS no_trade,
-                COALESCE(SUM(CASE WHEN outcome IN ('win','loss') THEN pnl_points ELSE 0 END), 0) AS net_points
+                COALESCE(SUM(CASE WHEN outcome IN ('win','loss') AND pnl_points IS NOT NULL THEN pnl_points ELSE 0 END), 0) AS net_points
             FROM signal_history
         """ + where, params).fetchone()
-        trade_filter = where + (" AND " if where else " WHERE ") + "outcome IN ('win','loss')"
+        trade_filter = where + (" AND " if where else " WHERE ") + "outcome IN ('win','loss') AND pnl_points IS NOT NULL"
         trades = connection.execute("""
             SELECT direction, entry, stop_loss, pnl_points, candle_time
             FROM signal_history
@@ -263,10 +265,14 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
     r_values: list[float] = []
     r_by_direction = {"BUY": [], "SELL": []}
     for trade in trades:
-        risk = abs(float(trade["entry"]) - float(trade["stop_loss"]))
-        if risk <= 0 or trade["pnl_points"] is None:
+        try:
+            risk = abs(float(trade["entry"]) - float(trade["stop_loss"]))
+            pnl_points = float(trade["pnl_points"])
+        except (TypeError, ValueError, OverflowError):
             continue
-        r_multiple = float(trade["pnl_points"]) / risk
+        if not math.isfinite(risk) or not math.isfinite(pnl_points) or risk <= 0:
+            continue
+        r_multiple = pnl_points / risk
         r_values.append(r_multiple)
         if trade["direction"] in r_by_direction:
             r_by_direction[trade["direction"]].append(r_multiple)
@@ -303,6 +309,7 @@ def history_stats(symbol: str | None = None, timeframe: str | None = None) -> di
         "pending": int(row["pending"] or 0),
         "no_trade": int(row["no_trade"] or 0),
         "closed_trades": closed,
+        "incomplete_outcomes": int(row["incomplete_outcomes"] or 0),
         "win_rate_percent": round(wins / closed * 100, 2) if closed else None,
         "net_points": round(float(row["net_points"] or 0), 5),
         "pnl_unit": "price_points_not_account_currency",
