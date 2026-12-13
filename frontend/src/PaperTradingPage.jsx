@@ -58,7 +58,7 @@ export default function PaperTradingPage() {
   }, [])
 
   useEffect(() => {
-    loadData()
+    loadData(true)
     const timer = setInterval(() => loadData(true), 10000)
     return () => clearInterval(timer)
   }, [loadData])
