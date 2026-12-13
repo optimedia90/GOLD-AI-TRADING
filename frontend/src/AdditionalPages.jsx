@@ -145,6 +145,14 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
    }
    const points=[...drawingPointsRef.current,{time,price}];drawingPointsRef.current=points;
    if(points.length<2)return;
+   if(mode==='fib'){
+    const high=Math.max(points[0].price,points[1].price),low=Math.min(points[0].price,points[1].price),range=high-low;
+    [0,.236,.382,.5,.618,.786,1].forEach(level=>{
+     const value=high-range*level,line=candlesSeries.createPriceLine({price:value,color:level===.618?'#e6c36c':'rgba(180,195,215,.7)',lineWidth:level===.618?2:1,lineStyle:2,axisLabelVisible:true,title:'Fib '+(level*100).toFixed(1)+'%'});
+     manualDrawingsRef.current.push({type:'price',line});
+    });
+    setDrawingMode('');return;
+   }
    const ordered=points.sort((a,b)=>a.time-b.time),trend=chart.addSeries(LineSeries,{color:'#e6c36c',lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:true});
    trend.setData(ordered.map(p=>({time:p.time,value:p.price})));
    manualDrawingsRef.current.push({type:'series',series:trend});setDrawingMode('');
@@ -206,10 +214,10 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   if(!hasFitRef.current){chartRef.current?.timeScale().fitContent();hasFitRef.current=true}
  },[chartReady,candles,indicatorRows,indicators,smcLayers,asset]);
  return <div className="tv-chart-shell">
-  <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'':'horizontal')}>H-Line</button><button className={drawingMode==='trend'?'active':''} onClick={()=>setDrawingMode(v=>v==='trend'?'':'trend')}>Trend</button><button onClick={()=>{manualDrawingsRef.current.forEach(d=>d.type==='price'?seriesRef.current?.candles.removePriceLine(d.line):chartRef.current?.removeSeries(d.series));manualDrawingsRef.current=[];drawingPointsRef.current=[]}}>Clear</button><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>{zoomSpacingRef.current=Math.min(30,zoomSpacingRef.current+2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>+</button><button onClick={()=>{zoomSpacingRef.current=Math.max(2,zoomSpacingRef.current-2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>−</button></div></div>
+  <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'':'horizontal')}>H-Line</button><button className={drawingMode==='trend'?'active':''} onClick={()=>setDrawingMode(v=>v==='trend'?'':'trend')}>Trend</button><button className={drawingMode==='fib'?'active':''} onClick={()=>setDrawingMode(v=>v==='fib'?'':'fib')}>Fib</button><button onClick={()=>{manualDrawingsRef.current.forEach(d=>d.type==='price'?seriesRef.current?.candles.removePriceLine(d.line):chartRef.current?.removeSeries(d.series));manualDrawingsRef.current=[];drawingPointsRef.current=[]}}>Clear</button><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>{zoomSpacingRef.current=Math.min(30,zoomSpacingRef.current+2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>+</button><button onClick={()=>{zoomSpacingRef.current=Math.max(2,zoomSpacingRef.current-2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>−</button></div></div>
   <div className="tv-chart-canvas" ref={containerRef}/>
   {indicators.rsi&&<div className="tv-rsi-pane"><span>RSI 14 · 70 / 30</span><div className="tv-rsi-canvas" ref={rsiContainerRef}/></div>}
-  <div className="tv-chart-footer"><span>{drawingMode==='trend'?'Trendline: click two chart points':drawingMode==='horizontal'?'Horizontal level: click chart once':'Scroll = zoom · Drag = pan · Crosshair = inspect'}</span><span>{candles?.length||0} candles · MT5 historical data</span></div>
+  <div className="tv-chart-footer"><span>{drawingMode==='trend'?'Trendline: click two chart points':drawingMode==='fib'?'Fibonacci: click swing high and low':drawingMode==='horizontal'?'Horizontal level: click chart once':'Scroll = zoom · Drag = pan · Crosshair = inspect'}</span><span>{candles?.length||0} candles · MT5 historical data</span></div>
  </div>
 }
 
