@@ -369,6 +369,8 @@ function AnalysisPage() {
  const [report,setReport]=useState(null)
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
+ const [smcReport,setSmcReport]=useState(null)
+ const [smcError,setSmcError]=useState('')
  const apiBase=API_BASE_URL
  useEffect(()=>{
   const controller=new AbortController()
@@ -379,6 +381,21 @@ function AnalysisPage() {
    .finally(()=>{if(active)setLoading(false)})
   return ()=>{active=false;controller.abort()}
  },[apiBase,tf,profile])
+ useEffect(()=>{
+  const controller=new AbortController()
+  let active=true
+  const load=async()=>{
+   try{
+    const response=await fetch(apiBase+'/api/v1/setups/entry-confirmation?symbol=XAUUSD',{signal:controller.signal,headers:{Accept:'application/json'}})
+    const data=await response.json()
+    if(!response.ok)throw new Error(data.detail||'SMC entry confirmation unavailable.')
+    if(active){setSmcReport(data);setSmcError('')}
+   }catch(err){if(active&&err.name!=='AbortError')setSmcError(err.message||'SMC entry confirmation unavailable.')}
+  }
+  load()
+  const timer=setInterval(load,30000)
+  return ()=>{active=false;controller.abort();clearInterval(timer)}
+ },[apiBase])
  const assessment=report?.current_assessment
  return <div className="workspace-page">
   <PageHeading eyebrow="LIVE RULE-BASED MARKET ANALYSIS" title="Market Analysis" description="Current completed-candle assessment and transparent rule checks from the backend." tag="RULE BASED"/>
@@ -391,6 +408,24 @@ function AnalysisPage() {
   </section>
   {loading&&<div className="empty-state">Loading completed-candle market assessment from MT5…</div>}
   {error&&<div className="risk-warning">{error}</div>}
+  <section className="panel page-panel entry-confirmation-panel">
+   <div className="panel-heading"><b><Crosshair size={15} className="gold-text"/> SMC Entry Confirmation · XAUUSD H1</b><span className="entry-status">{smcReport?.paper_setup_eligible?'PAPER SETUP ELIGIBLE':'WAIT · NO SETUP'}</span></div>
+   <div className="entry-summary">
+    <div><small>COMPLETED-CANDLE SETUP</small><strong className={smcReport?.direction==='BUY'?'green':smcReport?.direction==='SELL'?'red':'wait'}>{smcReport?.direction||'CHECKING'}</strong><span>{smcReport?.reason||smcError||'Checking SMC and risk confirmations…'}</span></div>
+    <div className="entry-freshness"><small>H1 DATA FRESHNESS</small><b className={smcReport?.data_freshness?.status==='fresh'?'green':'wait'}>{smcReport?.data_freshness?.status==='fresh'?'FRESH':'STALE / UNVERIFIED'}</b><span>{Number.isFinite(smcReport?.data_freshness?.age_seconds)?Math.round(smcReport.data_freshness.age_seconds/3600)+'h old':'—'}</span></div>
+   </div>
+   <div className="entry-check-grid">{Object.entries({
+    confirmed_bos:'Confirmed BOS',
+    directional_liquidity_sweep:'Liquidity sweep',
+    order_block_or_fvg_retest:'OB / FVG retest',
+    multi_timeframe_alignment:'MTF alignment',
+    risk_guard_clear:'Risk guard',
+    risk_policy_within_limits:'Risk policy',
+    paper_account_ready:'Paper account',
+    fresh_h1_candle:'Fresh H1 candle'
+   }).map(([key,label])=>{const pass=smcReport?.checks?.[key]===true;return <div key={key}><i className={pass?'passed':'blocked'}/><span>{label}</span><b>{pass?'PASS':'WAIT'}</b></div>})}</div>
+   <p className="entry-disclaimer">Analysis only. Checklist scores are not probabilities. No paper trade is opened and broker orders remain disabled.</p>
+  </section>
   {assessment&&<>
    <Metrics items={[
     ['Current direction',assessment.direction||'WAIT','Rule-based assessment'],
