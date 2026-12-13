@@ -38,6 +38,18 @@ def _positive(value: Any, label: str) -> float:
     return number
 
 
+def _nonnegative(value: Any, label: str) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a non-negative number.")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} must be a non-negative number.") from None
+    if not math.isfinite(number) or number < 0:
+        raise ValueError(f"{label} must be a non-negative number.")
+    return number
+
+
 def init_paper_db() -> None:
     with _connect() as conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS paper_account (
@@ -115,10 +127,8 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
     raw_entry = _positive(entry, "entry")
     sl = _positive(stop_loss, "stop_loss")
     tp = _positive(take_profit, "take_profit")
-    spread = float(spread_price)
-    slippage = float(slippage_price)
-    if not math.isfinite(spread) or not math.isfinite(slippage) or spread < 0 or slippage < 0:
-        raise ValueError("spread and slippage must be finite non-negative price values.")
+    spread = _nonnegative(spread_price, "spread_price")
+    slippage = _nonnegative(slippage_price, "slippage_price")
     if not isinstance(notes, str) or len(notes) > 1000:
         raise ValueError("notes must be text of 1000 characters or fewer.")
     # Simulated market fill: half-spread plus adverse slippage.
@@ -160,9 +170,8 @@ def get_trade(trade_id: int) -> dict[str, Any] | None:
 def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
                 slippage_price: Any = 0.0) -> dict[str, Any]:
     raw_exit = _positive(exit_price, "exit_price")
-    spread, slippage = float(spread_price), float(slippage_price)
-    if not math.isfinite(spread) or not math.isfinite(slippage) or spread < 0 or slippage < 0:
-        raise ValueError("spread and slippage must be finite non-negative price values.")
+    spread = _nonnegative(spread_price, "spread_price")
+    slippage = _nonnegative(slippage_price, "slippage_price")
     with _connect() as conn:
         trade = conn.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
         if trade is None:
