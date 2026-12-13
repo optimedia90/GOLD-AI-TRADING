@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app.xauusd_strategy_research import STRATEGY_SPECS, run_xauusd_strategy_research, run_xauusd_strategy_validation
+from app.xauusd_strategy_research import STRATEGY_SPECS, run_xauusd_strategy_research, run_xauusd_strategy_validation, run_xauusd_strategy_cost_sensitivity
 from app.main import app
 
 
@@ -188,3 +188,50 @@ def test_validation_endpoint_loads_xauusd_history_and_returns_only_aggregate_met
     assert all("trades" not in strategy["out_of_sample"] for strategy in payload["strategies"])
     assert payload["broker_execution"]["orders_enabled"] is False
     assert client.get("/api/v1/research/strategy-validation?timeframe=M15").status_code == 422
+
+
+def test_cost_sensitivity_compares_four_explicit_scenarios_without_auto_selection():
+    report = run_xauusd_strategy_cost_sensitivity(_candles(500), timeframe="H1", fold_count=2)
+    assert report["status"] == "ok"
+    assert report["scenario_count"] == 4
+    assert [item["scenario_id"] for item in report["scenarios"]] == [
+        "zero_cost_baseline", "low_cost_stress", "moderate_cost_stress", "high_cost_stress"
+    ]
+    assert len(report["strategy_sensitivity"]) == 3
+    for strategy in report["strategy_sensitivity"]:
+        assert len(strategy["scenarios"]) == 4
+        assert strategy["scenarios"][0]["research_gate_status"] == "costs_not_configured"
+    assert report["broker_execution"]["orders_enabled"] is False
+    assert "not measured broker costs" in report["scenario_note"]
+
+
+def test_cost_sensitivity_endpoint_loads_xauusd_history_and_returns_aggregates(monkeypatch):
+    import app.main as main
+
+    captured = {}
+
+    def fake_history(symbol, timeframe, start, end):
+        data = _candles(500)
+        captured.update(symbol=symbol, timeframe=timeframe, start=start, end=end)
+        return {
+            "status": "ok", "symbol": symbol, "source": "test MT5",
+            "count": len(data), "candles": data,
+            "first_candle_time": data[0]["time"], "last_candle_time": data[-1]["time"],
+            "chunks_requested": 1, "chunks_succeeded": 1,
+        }
+
+    monkeypatch.setattr(main, "get_historical_candles", fake_history)
+    response = client.get("/api/v1/research/strategy-cost-sensitivity?timeframe=H4&years=10&folds=2")
+    assert response.status_code == 200
+    payload = response.json()
+    assert captured["symbol"] == "XAUUSD"
+    assert captured["timeframe"] == "H4"
+    assert payload["data_source"]["provider"] == "test MT5"
+    assert payload["scenario_count"] == 4
+    assert all("trades" not in strategy for scenario in payload["scenarios"] for strategy in scenario["strategies"])
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_cost_sensitivity_endpoint_rejects_bad_timeframe_and_commission():
+    assert client.get("/api/v1/research/strategy-cost-sensitivity?timeframe=M15").status_code == 422
+    assert client.get("/api/v1/research/strategy-cost-sensitivity?commission_price=-0.1").status_code == 422
