@@ -345,3 +345,29 @@ def test_init_db_migrates_existing_signal_history_table(tmp_path, monkeypatch):
     store.init_db()
     columns = {row["name"] for row in store._connect().execute("PRAGMA table_info(signal_history)")}
     assert {"journal_notes", "setup_quality", "entry_review", "exit_review"} <= columns
+
+def test_history_stats_excludes_resolved_records_without_pnl(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "incomplete-outcomes.db"))
+    store.init_db()
+    first_id = store.record_signal("XAUUSD", "M15", _signal("BUY", "2026-12-01T10:00:00+00:00"))
+    second_id = store.record_signal("XAUUSD", "M15", _signal("SELL", "2026-12-01T10:15:00+00:00"))
+
+    with store._database() as connection:
+        connection.execute(
+            "UPDATE signal_history SET outcome='win', pnl_points=NULL WHERE id=?",
+            (first_id,),
+        )
+        connection.execute(
+            "UPDATE signal_history SET outcome='loss', pnl_points=-2.0 WHERE id=?",
+            (second_id,),
+        )
+
+    stats = store.history_stats("XAUUSD", "M15")
+
+    assert stats["wins"] == 0
+    assert stats["losses"] == 1
+    assert stats["closed_trades"] == 1
+    assert stats["incomplete_outcomes"] == 1
+    assert stats["win_rate_percent"] == 0.0
+    assert stats["net_points"] == -2.0
+    assert stats["r_metrics"]["valid_closed_trades"] == 1
