@@ -23,7 +23,7 @@ from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
 from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
 from app.paper_monitor import monitor_open_trades
-from app.paper_monitor_worker import run_paper_monitor_worker
+from app.paper_monitor_worker import run_paper_monitor_worker, get_paper_monitor_status, paper_monitor_enabled
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
@@ -47,9 +47,7 @@ def _cors_origins() -> list[str]:
 @asynccontextmanager
 async def app_lifespan(application: FastAPI):
     """Run the virtual SL/TP monitor while the API process is alive."""
-    enabled = os.getenv("PAPER_MONITOR_ENABLED", "true").strip().lower() not in {
-        "0", "false", "no", "off",
-    }
+    enabled = paper_monitor_enabled()
     monitor_task = None
     if enabled:
         monitor_task = asyncio.create_task(run_paper_monitor_worker())
@@ -1216,6 +1214,12 @@ async def historical_backtest_export(
     writer.writerows(report["trades"])
     filename = f"backtest_{symbol}_{normalized}_{days}d.csv"
     return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/v1/paper/monitor/status", tags=["paper-trading"])
+async def paper_monitor_status() -> dict[str, Any]:
+    """Report background paper-monitor health without running a monitoring cycle."""
+    return get_paper_monitor_status()
 
 
 @app.get("/api/v1/paper/account", tags=["paper-trading"])
