@@ -151,6 +151,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   if(!clean.length)return;
   const unique=clean.filter((c,i)=>!i||c.time!==clean[i-1].time);
   api.candles.setData(unique);
+  volumeRef.current.applyOptions({visible:indicators.volume});
   volumeRef.current.setData(candles.filter(c=>Number.isFinite(toChartTime(c.time))).map(c=>({time:toChartTime(c.time),value:Number(c.tick_volume||0),color:Number(c.close)>=Number(c.open)?'rgba(22,199,132,.48)':'rgba(234,89,102,.48)'})).sort((a,b)=>a.time-b.time).filter((c,i,a)=>!i||c.time!==a[i-1].time));
   const rows=(indicatorRows||[]).filter(r=>Number.isFinite(toChartTime(r.time))).map(r=>({time:toChartTime(r.time),...r}));
   const lineData=(key)=>rows.filter(r=>Number.isFinite(Number(r[key]))).map(r=>({time:r.time,value:Number(r[key])}));
@@ -168,7 +169,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
   const bos=lastHigh&&last.close>lastHigh.price?{side:'BOS ↑',price:lastHigh.price,time:last.time}:lastLow&&last.close<lastLow.price?{side:'BOS ↓',price:lastLow.price,time:last.time}:null;
   const choch=bos&&((bos.side.includes('↑')&&bias==='Bearish')||(bos.side.includes('↓')&&bias==='Bullish'))?{...bos,side:bos.side.replace('BOS','CHoCH')}:null;
   const tol=Math.max(asset==='XAUUSD'?.15:.001,last.close*.00015),eq=[];
-  for(const [list,kind] of [[highs,'BSL'],[lows,'SSL']])for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++)if(Math.abs(list[i].price-list[j].price)<=tol)eq.push({kind,price:(list[i].price+list[j].price)/2});
+  for(const [list,kind] of [[highs.slice(-40),'BSL'],[lows.slice(-40),'SSL']])for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++)if(Math.abs(list[i].price-list[j].price)<=tol)eq.push({kind,price:(list[i].price+list[j].price)/2});
   const markers=[];
   if(smcLayers.structure){if(bos)markers.push({time:bos.time,position:bos.side.includes('↑')?'belowBar':'aboveBar',color:'#f3c969',shape:bos.side.includes('↑')?'arrowUp':'arrowDown',text:bos.side+' '+bos.price.toFixed(2)});if(choch)markers.push({time:choch.time,position:'aboveBar',color:'#e98ba0',shape:'circle',text:choch.side});pivots.slice(-12).forEach(p=>markers.push({time:p.time,position:p.type==='high'?'aboveBar':'belowBar',color:p.type==='high'?'#f0aa61':'#45c7ad',shape:'circle',text:p.type==='high'?'SH':'SL'}))}
   if(smcLayers.liquidity){eq.slice(-6).forEach(p=>{const line=api.candles.createPriceLine({price:p.price,color:'#b48cff',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:p.kind+' liquidity'});lineRefs.current.push(line)});const sweep=lastHigh&&last.high>lastHigh.price&&last.close<lastHigh.price?{price:lastHigh.price,text:'BSL swept'}:lastLow&&last.low<lastLow.price&&last.close>lastLow.price?{price:lastLow.price,text:'SSL swept'}:null;if(sweep)markers.push({time:last.time,position:'aboveBar',color:'#e7c56e',shape:'square',text:sweep.text})}
@@ -219,7 +220,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
      if(initialLoad||!previous.length)return data.candles
      const latest=data.candles[data.candles.length-1]
      const oldLast=previous[previous.length-1]
-     if(!oldLast||latest.time>oldLast.time)return [...previous.slice(-59),latest]
+     if(!oldLast||latest.time>oldLast.time)return [...previous.slice(-499),latest]
      if(latest.time===oldLast.time){
       if(latest.close===oldLast.close&&latest.high===oldLast.high&&latest.low===oldLast.low&&latest.tick_volume===oldLast.tick_volume)return previous
       return [...previous.slice(0,-1),latest]
