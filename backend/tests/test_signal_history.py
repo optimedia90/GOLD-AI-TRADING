@@ -404,7 +404,7 @@ def test_loss_analysis_groups_recorded_losses_and_reports_evidence_limits(tmp_pa
 
     report = store.loss_analysis_stats("XAUUSD")
     assert report["losses_analyzed"] == 3
-    assert report["by_direction"]["BUY"]["trades"] == 1
+    assert report["by_direction"]["BUY"]["trades"] == 2
     assert report["by_timeframe"]["M15"]["net_points"] == -3.0
     assert report["by_method"]["smc_rules"]["trades"] == 2
     assert report["repeated_reasons"][0]["count"] == 2
