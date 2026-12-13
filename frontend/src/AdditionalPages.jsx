@@ -156,8 +156,8 @@ function LiveChartPage({timeframe,setTimeframe}) {
      }
      initialLoad=false
     }
-    setFeedStatus('live')
-    setFeedMessage('Live forming candles from '+(data.source||'MetaTrader 5 terminal'))
+    setFeedStatus('candles_only')
+    setFeedMessage('Historical MT5 candle snapshot; a fresh tick is verified separately.')
     setLastUpdated(new Date().toLocaleTimeString())
    }catch(error){
     if(error.name!=='AbortError'&&initialLoad){
@@ -177,18 +177,17 @@ function LiveChartPage({timeframe,setTimeframe}) {
  const values=candles.length?candles:[]
  const max=values.length?Math.max(...values.map(x=>x.high)):1
  const min=values.length?Math.min(...values.map(x=>x.low)):0
- const range=Math.max(max-min,0.00001)
- const latest=values[values.length-1]
+ const range=Math.max(max-min,0.00001) const latest=values[values.length-1]
  const latestIndicators=indicatorRows[indicatorRows.length-1]
  const indicatorPath=key=>indicatorRows.map((row,index)=>({value:row[key],index})).filter(point=>Number.isFinite(point.value)&&values[point.index]).map(point=>{const step=840/Math.max(values.length,1);return (30+point.index*step+step/2)+','+(300-(point.value-min)/range*260)}).join(' ')
  const y=v=>300-(v-min)/range*260
  const price=v=>Number(v).toFixed(2)
  return <div className="workspace-page live-chart-page">
-  <PageHeading eyebrow="MARKET CHART TERMINAL" title="Live Chart" description="Read-only market candles streamed from your local MetaTrader 5 terminal" tag="MT5 DATA"/>
-  <Metrics items={[[ 'Instrument',assetLabel,assetDescription],['Market Feed',feedStatus==='live'?'MT5 LIVE':feedStatus.toUpperCase(),feedStatus==='live'?'Real terminal candles':'Waiting for terminal data'],['Timeframe',timeframe,'Selected interval'],['Candles',values.length,'Historical bars loaded']]}/>
+  <PageHeading eyebrow="MARKET CHART TERMINAL" title="Live Chart" description="Historical MT5 candles with a separate verified live-tick status" tag="MT5 DATA"/>
+  <Metrics items={[[ 'Instrument',assetLabel,assetDescription],['Market Feed',feedStatus==='candles_only'?'CANDLES ONLY':feedStatus.toUpperCase(),feedStatus==='candles_only'?'Historical terminal candles':'Waiting for terminal data'],['Timeframe',timeframe,'Selected interval'],['Candles',values.length,'Historical bars loaded']]}/>
   <Panel title="Advanced Chart Workspace" icon={LineChart} action={<button className="signal-filter-reset" onClick={()=>setShowSettings(v=>!v)}><SlidersHorizontal size={14}/> Chart settings</button>}>
    <div className="chart-page-toolbar"><div className="signal-assets"><span>SYMBOL</span>{[{value:'XAUUSD',label:'XAUUSD'},{value:'XAGUSD',label:'XAGUSD'},{value:'BTCUSD.',label:'BTCUSD'},{value:'USOIL',label:'USOIL'}].map(item=><button key={item.value} className={asset===item.value?'active':''} onClick={()=>setAsset(item.value)}>{item.label}</button>)}</div><div className="timeframes">{MT5_SUPPORTED_TIMEFRAMES.map(t=><button key={t} className={timeframe===t?'selected':''} onClick={()=>setTimeframe(t)}>{t}</button>)}</div><span className="feed-state"><i/> {feedStatus==='live'?'MT5 LIVE':feedStatus==='loading'?'CONNECTING':'MT5 OFFLINE'}</span></div>
-   <div className="chart-caption"><strong>{assetLabel} · {timeframe} · {feedStatus==='live'?'LIVE MT5':'NO LIVE FEED'}</strong><span>{feedMessage}{lastUpdated?' · Updated '+lastUpdated:''}</span></div>
+   <div className="chart-caption"><strong>{assetLabel} · {timeframe} · {feedStatus==='candles_only'?'MT5 HISTORICAL CANDLES':'NO CANDLE DATA'}</strong><span>{feedMessage}{lastUpdated?' · Updated '+lastUpdated:''}</span></div>
    <div className="chart-placeholder"><div className="chart-y-axis">{values.length? <><span>{price(max)}</span><span>{price((max+min)/2)}</span><span>{price(min)}</span></>:<span>Waiting for MT5 data</span>}</div><svg viewBox="0 0 900 330" preserveAspectRatio="none" role="img" aria-label={feedStatus==='live'?'Live MetaTrader 5 candlestick chart':'No live market data available'}><defs><pattern id="chartGridLive" width="90" height="55" patternUnits="userSpaceOnUse"><path d="M 90 0 L 0 0 0 55" fill="none" stroke="rgba(128,153,178,.17)" strokeWidth="1"/></pattern></defs><rect width="900" height="330" fill="url(#chartGridLive)"/>{values.map((c,i)=>{const step=840/Math.max(values.length,1);const x=30+i*step;const up=c.close>=c.open;return <g key={c.time} stroke={up?'#20ce8a':'#f16d76'}><line x1={x+step/2} x2={x+step/2} y1={y(c.high)} y2={y(c.low)} strokeWidth="1.5"/><rect x={x+step*.2} y={Math.min(y(c.open),y(c.close))} width={Math.max(3,step*.6)} height={Math.max(2,Math.abs(y(c.open)-y(c.close)))} fill={up?'#20ce8a':'#f16d76'} opacity=".9"/></g>})}{indicators.ema&&<><polyline points={indicatorPath('ema_9')} fill="none" stroke="#f3c969" strokeWidth="2"/><polyline points={indicatorPath('ema_21')} fill="none" stroke="#61b9ff" strokeWidth="2"/></>}{indicators.bb&&<><polyline points={indicatorPath('bb_upper')} fill="none" stroke="#ad8bdb" strokeWidth="1.3" strokeDasharray="4 3"/><polyline points={indicatorPath('bb_middle')} fill="none" stroke="#ad8bdb" strokeWidth="1" opacity=".65"/><polyline points={indicatorPath('bb_lower')} fill="none" stroke="#ad8bdb" strokeWidth="1.3" strokeDasharray="4 3"/></>}</svg><div className="chart-x-axis">{values.length? [values[0],values[Math.floor(values.length*.25)],values[Math.floor(values.length*.5)],values[Math.floor(values.length*.75)],values[values.length-1]].filter(Boolean).map((c,i)=><span key={c.time+'-'+i}>{new Date(c.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>):<span>Chart will appear when MT5 data is available</span>}</div></div>
    {indicators.volume&&values.length>0&&<div className="volume-bars"><span>TICK VOLUME · MT5</span>{values.slice(-40).map(c=><i key={c.time} style={{height:(12+Math.min(58,c.tick_volume/Math.max(...values.slice(-40).map(x=>x.tick_volume),1)*58))+'px',background:c.close>=c.open?'#20b982':'#b75c65'}}/>)}</div>}
    {indicators.rsi&&<div className="chart-indicator-row"><span>RSI (14)</span><b>{Number.isFinite(latestIndicators?.rsi_14)?latestIndicators.rsi_14.toFixed(2):'Warming up / unavailable'}</b><div><i style={{width:(Number.isFinite(latestIndicators?.rsi_14)?latestIndicators.rsi_14:0)+'%'}}/></div><small>{indicatorStatus==='ok'?'Calculated from MT5 candles · Wilder RSI':'Waiting for sufficient MT5 history'}</small></div>}
@@ -196,7 +195,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
    {showSettings&&<div className="chart-settings-grid">{Object.entries({ema:'EMA 9 / EMA 21',volume:'Tick Volume',rsi:'RSI (14)',bb:'Bollinger Bands'}).map(([key,label])=><div className="setting-row" key={key}><strong>{label}</strong><Switch label={label} value={indicators[key]} onChange={v=>setIndicators(old=>({...old,[key]:v}))}/></div>)}</div>}
   </Panel>
   <SMCStructurePanel candles={values} asset={asset} timeframe={timeframe}/>
-  <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='live'?'MetaTrader 5':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='live'?'Connected':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 500 ms (polling target)</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
+  <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='candles_only'?'MetaTrader 5 historical data':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='candles_only'?'Terminal data available':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 500 ms (polling target)</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
   <Disclaimer>Read-only MT5 historical candles. BTC uses the broker's exact symbol BTCUSD. (shown as BTCUSD in this selector). No broker orders are sent. The chart polls the latest MT5 candle every 500 ms when the terminal responds; actual price changes still depend on incoming broker ticks. Indicators are calculated on initial load only.</Disclaimer>
  </div>
 }
@@ -357,8 +356,7 @@ function HistoryPage() {
   setSetupQuality(signal.setup_quality==null?'':String(signal.setup_quality))
   setEntryReview(signal.entry_review||'')
   setExitReview(signal.exit_review||'')
-  setJournalMessage('')
-  setJournalError('')
+  setJournalMessage('')  setJournalError('')
  }
  const saveJournal=async()=>{
   if(!selected)return
@@ -537,8 +535,7 @@ function PerformancePage() {
   return [direction,String(outcomes.length),outcomes.length?(sideWins/outcomes.length*100).toFixed(1)+'%':'—',trades.length?(sideR/trades.length).toFixed(2)+'R':'—',fmt(sideNet)]
  })
  const chartValues=[0,...equity]
- const minValue=Math.min(...chartValues),maxValue=Math.max(...chartValues)
- const span=Math.max(1,maxValue-minValue)
+ const minValue=Math.min(...chartValues),maxValue=Math.max(...chartValues) const span=Math.max(1,maxValue-minValue)
  const path=chartValues.map((v,i)=>(i?'L':'M')+(i*600/Math.max(1,chartValues.length-1))+' '+(165-((v-minValue)/span)*130)).join(' ')
  const assetRows=['XAUUSD','XAGUSD','USOIL'].filter(x=>asset==='All Assets'||asset===x).map(symbol=>{
   const rows=filtered.filter(s=>s.symbol===symbol)
@@ -717,8 +714,7 @@ function RiskPage() {
   void loadInitial()
   return ()=>{active=false}
  },[apiBase])
- const loadAccountSnapshot=async()=>{
-  setAccountLoading(true);setAccountError('')
+ const loadAccountSnapshot=async()=>{  setAccountLoading(true);setAccountError('')
   try{
    const base=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
    const response=await fetch(base+'/api/v1/account/snapshot',{headers:{Accept:'application/json'}})
@@ -897,8 +893,7 @@ function AssistantPage({timeframe='M15'}) {
     const response=await fetch(API_BASE_URL+'/api/v1/system/status',{signal:controller.signal,headers:{Accept:'application/json'}})
     const data=await response.json()
     if(!response.ok)throw new Error('System status unavailable.')
-    if(active){
-     setAiStatus(data.ai_inference?.status||'not_configured')
+    if(active){     setAiStatus(data.ai_inference?.status||'not_configured')
      setAiModel(data.ai_inference?.model||null)
     }
    }catch(error){if(active&&error.name!=='AbortError')setAiStatus('unavailable')}
@@ -1077,8 +1072,7 @@ function BacktestingPage() {
    if(!response.ok||data.status!=='ok') throw new Error(data.detail||data.message||'Cost sensitivity test failed.')
    setCostReport(data)
   }catch(e){setError(e.message||'Could not run cost sensitivity test.')}
-  finally{setCostLoading(false)}
- }
+  finally{setCostLoading(false)} }
  const runWalkForward=async()=>{
   setWalkForwardLoading(true);setError('');setWalkForward(null)
   try{
@@ -1257,8 +1251,7 @@ function BacktestingPage() {
     <DataTable headers={['Fold','Scenario','Closed','Win rate','Net R','Expectancy R','PF (R)']} rows={(walkComparison.folds||[]).flatMap(f=>(f.scenarios||[]).map(x=>['Fold '+f.fold,x.label,x.closed_trades,pct(x.win_rate_percent),fmt(x.net_r)+'R',fmt(x.expectancy_r)+'R',x.profit_factor_r??'—']))}/>
     <p className="muted-paragraph">Only the historical out-of-sample windows are included in combined results. Minimum 30 trades is a basic sample warning, not statistical proof. Use measured broker costs; commission is supplied in XAUUSD price-unit equivalent.</p>
    </>}
-  </Panel>
-  <Panel title="Strategy Diagnostics · Market Behaviour Breakdown" icon={Activity}>
+  </Panel>  <Panel title="Strategy Diagnostics · Market Behaviour Breakdown" icon={Activity}>
    <div className="backtest-validation-controls">
     <label className="field-label">Timeframe<select value={diagnosticsTimeframe} onChange={e=>setDiagnosticsTimeframe(e.target.value)}>{['M5','M15','H1','H4'].map(tf=><option key={tf} value={tf}>{tf}</option>)}</select></label>
     <label className="field-label">Period<select value={validationDays} onChange={e=>setValidationDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">365 days</option></select></label>
