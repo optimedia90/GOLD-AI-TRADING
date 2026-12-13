@@ -163,6 +163,72 @@ async def system_status() -> dict[str, Any]:
     }
 
 
+@app.get("/api/v1/market-data/diagnostics", tags=["market-data"])
+async def market_data_diagnostics(
+    symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
+    timeframe: str = Query(default="H1"),
+) -> dict[str, Any]:
+    """Separate terminal connectivity, historical candle availability and fresh quote validation."""
+    normalized = timeframe.upper()
+    if normalized not in TIMEFRAMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframe. Allowed values: {', '.join(TIMEFRAMES)}",
+        )
+
+    is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
+    terminal = {"status": "connected", "provider": "Binance Spot"} if is_btc else connection_status()
+    market_data = get_binance_candles(normalized, 5) if is_btc else get_candles(symbol, normalized, 5)
+    candles = market_data.get("candles", []) if market_data.get("status") == "ok" else []
+    completed = get_completed_candles(candles, normalized) if candles else []
+    latest = completed[-1] if completed else None
+    candle_age_seconds = None
+    candle_status = "unavailable"
+    if latest and latest.get("time"):
+        try:
+            candle_time = datetime.fromisoformat(str(latest["time"]).replace("Z", "+00:00"))
+            if candle_time.tzinfo is None:
+                raise ValueError("Candle timestamp has no timezone.")
+            candle_age_seconds = round((datetime.now(timezone.utc) - candle_time.astimezone(timezone.utc)).total_seconds(), 2)
+            interval_seconds = {
+                "M1": 60, "M2": 120, "M3": 180, "M4": 240, "M5": 300,
+                "M6": 360, "M10": 600, "M12": 720, "M15": 900, "M20": 1200,
+                "M30": 1800, "H1": 3600, "H2": 7200, "H3": 10800,
+                "H4": 14400, "H6": 21600, "H8": 28800, "H12": 43200, "D1": 86400,
+                "W1": 604800, "MN1": 2592000,
+            }[normalized]
+            candle_status = "fresh" if 0 <= candle_age_seconds <= interval_seconds * 2 else "stale"
+        except (TypeError, ValueError, OverflowError):
+            candle_status = "invalid_timestamp"
+
+    quote = get_binance_ticker(symbol) if is_btc else get_tick(symbol)
+    quote_status = quote.get("status", "unavailable")
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "timeframe": normalized,
+        "terminal": terminal,
+        "historical_candles": {
+            "status": "available" if latest else market_data.get("status", "unavailable"),
+            "provider": market_data.get("source", "Binance Spot" if is_btc else "MetaTrader 5 terminal"),
+            "count": len(completed),
+            "latest_completed_candle_time": latest.get("time") if latest else None,
+            "age_seconds": candle_age_seconds,
+            "freshness": candle_status,
+            "message": market_data.get("message"),
+        },
+        "live_quote": {
+            "status": quote_status,
+            "price": quote.get("price"),
+            "bid": quote.get("bid"),
+            "ask": quote.get("ask"),
+            "age_seconds": quote.get("age_seconds"),
+            "message": quote.get("message"),
+        },
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    }
+
+
 @app.get("/api/v1/market-data/session", tags=["market-data"])
 async def market_data_session() -> dict[str, Any]:
     """Return indicative DST-aware FX sessions; not broker-specific gold hours."""
