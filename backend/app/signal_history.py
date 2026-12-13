@@ -345,6 +345,14 @@ def loss_analysis_stats(symbol: str | None = None, timeframe: str | None = None)
                    reason, method, indicators_json
             FROM signal_history
         """ + where + " ORDER BY COALESCE(resolved_candle_time,candle_time) ASC,id ASC", params).fetchall()
+        sequence_rows = connection.execute("""
+            SELECT outcome FROM signal_history
+        """ + " WHERE " + " AND ".join(
+            [clause for clause in clauses if clause != "outcome='loss'"]
+            + ["outcome IN ('win','loss')", "pnl_points IS NOT NULL"]
+        ) + " ORDER BY COALESCE(resolved_candle_time,candle_time) ASC,id ASC",
+            params,
+        ).fetchall()
 
     losses = [dict(row) for row in rows]
     by_direction: dict[str, dict[str, Any]] = {}
@@ -354,6 +362,12 @@ def loss_analysis_stats(symbol: str | None = None, timeframe: str | None = None)
     indicator_keys: set[str] = set()
     enriched = []
     current_streak = max_streak = 0
+    for sequence_row in sequence_rows:
+        if sequence_row["outcome"] == "loss":
+            current_streak += 1
+            max_streak = max(max_streak, current_streak)
+        else:
+            current_streak = 0
 
     def add_group(groups: dict[str, dict[str, Any]], key: str, pnl: float) -> None:
         item = groups.setdefault(key, {"trades": 0, "net_points": 0.0, "average_loss_points": 0.0})
@@ -379,8 +393,6 @@ def loss_analysis_stats(symbol: str | None = None, timeframe: str | None = None)
             indicators = {}
         if isinstance(indicators, dict):
             indicator_keys.update(str(key) for key in indicators)
-        current_streak += 1
-        max_streak = max(max_streak, current_streak)
         try:
             risk = abs(float(row["entry"]) - float(row["stop_loss"]))
             r_multiple = pnl / risk if math.isfinite(risk) and risk > 0 else None
@@ -419,7 +431,7 @@ def loss_analysis_stats(symbol: str | None = None, timeframe: str | None = None)
         "by_method": finalize(by_method),
         "repeated_reasons": repeated_reasons[:10],
         "loss_streak": {"current": current_streak, "maximum_in_loaded_history": max_streak,
-                        "note": "All selected records are losses; this is not a mixed win/loss streak metric."},
+                        "note": "Calculated from the chronological sequence of all valid closed outcomes in the selected history."},
         "evidence_coverage": {
             "records_with_indicator_data": sum(bool(item["indicator_keys"]) for item in enriched),
             "indicator_keys_available": sorted(indicator_keys),
