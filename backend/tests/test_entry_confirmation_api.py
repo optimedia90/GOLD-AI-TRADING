@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -10,10 +12,11 @@ def test_entry_confirmation_endpoint_uses_candles_only_and_never_requests_live_t
     import app.main as main
 
     candles = []
+    start = datetime(2026, 12, 1, tzinfo=timezone.utc)
     for index in range(90):
         base = 2300 + (index % 9) * 0.15
         candles.append({
-            "time": f"2026-12-01T{index:02d}:00:00+00:00",
+            "time": (start + timedelta(hours=index)).isoformat(),
             "open": base, "high": base + 1.0, "low": base - 1.0,
             "close": base + 0.1,
         })
@@ -43,6 +46,8 @@ def test_entry_confirmation_endpoint_uses_candles_only_and_never_requests_live_t
     assert payload["historical_only"] is True
     assert payload["trade_ready"] is False
     assert payload["direction"] == "WAIT"
+    assert payload["data_freshness"]["status"] == "stale_or_invalid"
+    assert payload["checks"]["fresh_h1_candle"] is False
     assert payload["paper_trade_created"] is False
     assert payload["risk"]["risk_per_trade_percent"] == 0.5
     assert payload["risk"]["daily_loss_limit_percent"] == 2.0
