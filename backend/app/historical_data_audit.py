@@ -89,8 +89,8 @@ def audit_historical_candles(
     start_utc = requested_start.astimezone(timezone.utc)
     end_utc = requested_end.astimezone(timezone.utc)
     edge_tolerance = interval * 2
-    start_edge_observed = bool(first and (first - start_utc).total_seconds() <= edge_tolerance)
-    end_edge_observed = bool(last and (end_utc - last).total_seconds() <= edge_tolerance)
+    start_edge_observed = bool(first and abs((first - start_utc).total_seconds()) <= edge_tolerance)
+    end_edge_observed = bool(last and abs((end_utc - last).total_seconds()) <= edge_tolerance)
     invalid_count = invalid_timestamps + invalid_ohlc + out_of_order + duplicate_timestamps
     if not candles:
         quality_status = "no_data"
