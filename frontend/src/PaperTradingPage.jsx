@@ -58,9 +58,12 @@ export default function PaperTradingPage() {
   }, [])
 
   useEffect(() => {
-    loadData(true)
+    const initialLoad = setTimeout(() => loadData(true), 0)
     const timer = setInterval(() => loadData(true), 10000)
-    return () => clearInterval(timer)
+    return () => {
+      clearTimeout(initialLoad)
+      clearInterval(timer)
+    }
   }, [loadData])
 
   const totalPnl = useMemo(() => closedTrades.reduce((sum, trade) => sum + number(trade.pnl), 0), [closedTrades])
