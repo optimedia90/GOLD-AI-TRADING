@@ -220,13 +220,6 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
    for(const item of liquidity.support||[]){const line=api.candles.createPriceLine({price:Number(item.price),color:'rgba(66,183,164,.75)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Support'});lineRefs.current.push(line);}
    for(const item of liquidity.resistance||[]){const line=api.candles.createPriceLine({price:Number(item.price),color:'rgba(240,166,90,.75)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Resistance'});lineRefs.current.push(line);}
   }
-  const addZoneLines=(items,label,color)=>{
-   for(const zone of items||[]){if(zone.invalidated||zone.mitigated)continue;const low=Number(zone.low),high=Number(zone.high);if(!Number.isFinite(low)||!Number.isFinite(high)||high<=low)continue;
-    for(const [priceValue,edge] of [[low,'low'],[high,'high']]){const line=api.candles.createPriceLine({price:priceValue,color,lineWidth:1,lineStyle:3,axisLabelVisible:true,title:label+' '+edge+' · '+(zone.fresh?'fresh':zone.partially_mitigated?'partial':'active')});lineRefs.current.push(line);}
-   }
-  };
-  if(smcLayers.fvg){addZoneLines(zoneData.bullish_fvgs,'Bullish FVG','#16c784');addZoneLines(zoneData.bearish_fvgs,'Bearish FVG','#ea5966');}
-  if(smcLayers.ob){addZoneLines(zoneData.bullish_order_blocks,'Bullish OB','#16c784');addZoneLines(zoneData.bearish_order_blocks,'Bearish OB','#ea5966');}
   if(premiumDiscount.status==='ok'){
    const eq=Number(premiumDiscount.equilibrium);
    if(Number.isFinite(eq)){const line=api.candles.createPriceLine({price:eq,color:'#e6c36c',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Equilibrium · '+premiumDiscount.zone});lineRefs.current.push(line);}
