@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any
 
 from app.signals import (
@@ -202,7 +203,33 @@ def analyze_entry_confirmation(
     primary = completed_by_tf.get("H1", [])
     mtf = analyze_multi_timeframe(candles_by_timeframe, timeframes)
     result = build_entry_confirmation(primary, mtf, risk_guard, paper_account)
+    latest_time = primary[-1].get("time") if primary else None
+    age_seconds = None
+    fresh = False
+    try:
+        parsed = datetime.fromisoformat(str(latest_time).replace("Z", "+00:00"))
+        if parsed.tzinfo is not None:
+            age_seconds = (datetime.now(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
+            fresh = 0 <= age_seconds <= 2 * 60 * 60
+    except (TypeError, ValueError):
+        pass
+    result["checks"]["fresh_h1_candle"] = fresh
+    if not fresh:
+        result["direction"] = "WAIT"
+        result["paper_setup_eligible"] = False
+        result["plan"] = {
+            "entry_reference": None, "stop_loss": None, "take_profits": [],
+            "risk_reward_targets": [],
+            "price_basis": "latest completed candle close; not a live quote or executable price",
+        }
+        result["reason"] = "Latest completed H1 candle is stale, future-dated or has no timezone. Wait for fresh completed market data."
+    result["data_freshness"] = {
+        "status": "fresh" if fresh else "stale_or_invalid",
+        "age_seconds": round(age_seconds, 1) if age_seconds is not None else None,
+        "max_age_seconds": 7200,
+        "basis": "latest completed H1 candle timestamp compared with UTC clock",
+    }
     result["timeframe"] = "H1"
     result["completed_candles"] = len(primary)
-    result["latest_completed_candle_time"] = primary[-1].get("time") if primary else None
+    result["latest_completed_candle_time"] = latest_time
     return result
