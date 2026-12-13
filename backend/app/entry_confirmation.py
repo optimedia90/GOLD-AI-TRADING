@@ -5,6 +5,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any
 
+from app.candle_utils import get_completed_candles
 from app.signals import (
     analyze_multi_timeframe,
     detect_market_structure,
@@ -202,7 +203,7 @@ def analyze_entry_confirmation(
     """Use only completed candle rows supplied by the caller."""
     timeframes = ("M5", "M15", "H1", "H4")
     completed_by_tf = {
-        tf: rows[:-1] if len(rows) > 1 else []
+        tf: get_completed_candles(rows, tf)
         for tf, rows in candles_by_timeframe.items()
     }
     primary = completed_by_tf.get("H1", [])
