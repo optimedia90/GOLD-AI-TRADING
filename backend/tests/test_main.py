@@ -133,7 +133,7 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
         previous = close
         close += 0.8
         candles.append({
-            "time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "time": f"2026-12-{1 + index // 24:02d}T{index % 24:02d}:00:00+00:00",
             "open": previous,
             "high": close + 0.2,
             "low": previous - 0.2,
@@ -725,10 +725,10 @@ def test_specialist_analysis_uses_historical_candles_without_live_tick(monkeypat
     monkeypatch.setattr(main, "get_tick", lambda symbol: (_ for _ in ()).throw(
         AssertionError("specialist historical analysis must not require a live tick")
     ))
-    monkeypatch.setattr(main, "generate_signal", lambda rows: {
+    monkeypatch.setattr(main, "generate_signal", lambda rows, forming_candle_present=True: {
         "status": "no_trade", "direction": "WAIT",
         "reason": "Historical candle checklist did not produce a setup.",
-        "candle_time": candles[-2]["time"],
+        "candle_time": candles[-1]["time"],
         "indicators": {"ema_9": 2070.0, "ema_21": 2065.0, "rsi_14": 51.0, "atr_14": 2.0},
         "market_structure": {"status": "ok", "trend": "ranging", "high_structure": "LH", "low_structure": "HL"},
         "support_resistance_liquidity": {"status": "ok", "support": [], "resistance": [], "equal_highs": [], "equal_lows": []},
@@ -757,8 +757,8 @@ def test_specialist_analysis_uses_historical_candles_without_live_tick(monkeypat
     assert payload["summary"]["total"] == 12
     assert len(payload["agents"]) == 12
     assert payload["data_source"] == "test MT5 historical candles"
-    assert payload["completed_candles"] == 79
-    assert payload["latest_completed_candle_time"] == candles[-2]["time"]
+    assert payload["completed_candles"] == 80
+    assert payload["latest_completed_candle_time"] == candles[-1]["time"]
     assert payload["historical_only"] is True
     assert payload["trade_ready"] is False
     assert payload["broker_execution"]["orders_enabled"] is False
@@ -768,7 +768,7 @@ def test_specialist_analysis_requires_minimum_completed_candles(monkeypatch):
     import app.main as main
 
     candles = [
-        {"time": f"2026-12-01T00:{index:02d}:00+00:00",
+        {"time": f"2026-12-01T{index:02d}:00:00+00:00",
          "open": 2000, "high": 2001, "low": 1999, "close": 2000}
         for index in range(20)
     ]
@@ -784,7 +784,7 @@ def test_specialist_analysis_requires_minimum_completed_candles(monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "insufficient_data"
-    assert payload["completed_candles"] == 19
+    assert payload["completed_candles"] == 20
     assert payload["agents"] == []
     assert payload["trade_ready"] is False
     assert payload["broker_execution"]["orders_enabled"] is False
