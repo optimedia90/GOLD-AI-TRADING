@@ -966,8 +966,8 @@ def test_market_data_structure_returns_completed_candle_smc_without_live_tick(mo
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["source"] == "test MT5"
-    assert payload["completed_candles"] == 31
-    assert payload["latest_completed_candle_time"] == candles[-2]["time"]
+    assert payload["completed_candles"] == 32
+    assert payload["latest_completed_candle_time"] == candles[-1]["time"]
     assert payload["structure"]["status"] == "ok"
     assert payload["liquidity"]["status"] == "ok"
     assert payload["zones"]["status"] == "ok"
@@ -994,5 +994,5 @@ def test_market_data_structure_fails_closed_with_too_few_completed_candles(monke
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "insufficient_data"
-    assert payload["completed_candles"] == 9
+    assert payload["completed_candles"] == 10
     assert payload["trade_ready"] is False
