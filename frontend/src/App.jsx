@@ -471,7 +471,7 @@ function BotsPanel({ timeframe, symbol }) {
   return (
     <section className="panel bots-panel">
       <div className="panel-heading"><div className="heading-label"><span className="gold-icon"><Bot size={18} /></span> Specialist Analysis</div><span className="muted">{summary ? summary.evaluated + '/' + summary.total + ' evaluated' : '12 modules'}</span></div>
-      {activeReport && <div className="agent-report-meta">{activeReport.symbol} · {activeReport.timeframe} · {activeReport.completed_candles ?? '—'} completed candles · {activeReport.historical_only ? 'Historical analysis only' : 'Source not verified'} · {activeReport.candle_time || activeReport.latest_completed_candle_time || 'Candle time unavailable'}</div>}
+      {activeReport && <div className="agent-report-meta">{activeReport.symbol} · {activeReport.timeframe} · {activeReport.completed_candles ?? '—'} completed candles · {activeReport.historical_only ? 'Historical analysis only' : 'Source not verified'} · {(activeReport.candle_time || activeReport.latest_completed_candle_time) ? new Date(activeReport.candle_time || activeReport.latest_completed_candle_time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : 'Candle time unavailable'}</div>}
       <div className="bot-list">
         {agentNames.map((name, index) => {
           const agent = agents.find(item => item.name === name)
@@ -830,7 +830,7 @@ function App() {
               </div>
               <div className="chart-caption"><strong>{symbolLabel} · {timeframe} · {hasVerifiedCandlePrice ? dataProviderLabel.toUpperCase() + ' CANDLE DATA' : 'FEED UNAVAILABLE'}</strong><span>{hasVerifiedCandlePrice ? 'Last candle close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || dataProviderLabel) + (marketFeed.status === 'connected' ? ' · Live tick verified' : ' · Live tick not currently verified') : 'Waiting for verified market candle data'}</span></div>
               <GoldChart timeframe={timeframe} symbol={selectedSymbol} onFeedUpdate={handleFeedUpdate} />
-              <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <strong>{dashboardAnalysis.rsi !== null ? dashboardAnalysis.rsi.toFixed(2) : dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not available'}</strong></div><small>{dashboardAnalysis.rsi !== null ? 'Calculated from ' + dataProviderLabel + ' historical candles for ' + timeframe + (dashboardAnalysis.timestamp ? ' · Candle: ' + new Date(dashboardAnalysis.timestamp).toLocaleString() : '') : dashboardAnalysis.message || 'RSI requires sufficient verified candle history. No simulated value is displayed.'}</small></div>
+              <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <strong>{dashboardAnalysis.rsi !== null ? dashboardAnalysis.rsi.toFixed(2) : dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not available'}</strong></div><small>{dashboardAnalysis.rsi !== null ? 'Calculated from ' + dataProviderLabel + ' historical candles for ' + timeframe + (dashboardAnalysis.timestamp ? ' · Candle: ' + new Date(dashboardAnalysis.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : '') : dashboardAnalysis.message || 'RSI requires sufficient verified candle history. No simulated value is displayed.'}</small></div>
             </div>
             <SignalCard timeframe={timeframe} symbol={selectedSymbol} />
             <BotsPanel timeframe={timeframe} symbol={selectedSymbol} />
