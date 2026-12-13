@@ -262,10 +262,21 @@ def get_historical_candles(
             by_time: dict[int, dict[str, Any]] = {}
             for row in rates:
                 stamp = int(row["time"])
-                by_time[stamp] = {
-                    "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
+                ohlc = {
                     "open": float(row["open"]), "high": float(row["high"]),
                     "low": float(row["low"]), "close": float(row["close"]),
+                }
+                if not all(math.isfinite(value) for value in ohlc.values()):
+                    return {"status": "invalid_data", "message": "MT5 historical data contains non-finite OHLC values.", "candles": []}
+                if (
+                    ohlc["low"] <= 0
+                    or ohlc["high"] < max(ohlc["open"], ohlc["close"], ohlc["low"])
+                    or ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"])
+                ):
+                    return {"status": "invalid_data", "message": "MT5 historical data contains inconsistent OHLC values.", "candles": []}
+                by_time[stamp] = {
+                    "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
+                    **ohlc,
                     "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
                     "real_volume": int(row["real_volume"]),
                 }
@@ -273,6 +284,7 @@ def get_historical_candles(
             return {
                 "status": "ok" if candles else "empty",
                 "symbol": symbol, "timeframe": timeframe, "count": len(candles),
+                "duplicate_candles_removed": len(rates) - len(candles),
                 "source": "MetaTrader 5 terminal", "timezone": "UTC",
                 "requested_start": start_utc.isoformat(), "requested_end": end_utc.isoformat(),
                 "first_candle_time": candles[0]["time"] if candles else None,
