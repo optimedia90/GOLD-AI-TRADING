@@ -807,7 +807,8 @@ function NewsPage() {
     <label className="history-search"><span>SEARCH EVENTS</span><div><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Event name..."/></div></label>
    </div>
    {calendarStatus==='not_configured'&&<div className="empty-state"><CalendarDays size={28}/><strong>No calendar provider configured</strong><p>{calendarProvider==='FMP'?'Set FMP_API_KEY and ECONOMIC_CALENDAR_PROVIDER=fmp. Confirm that your FMP subscription includes the Economic Data Releases Calendar endpoint.':'Configure ECONOMIC_CALENDAR_JSON with a trusted, regularly refreshed event file, or select an available provider. Missing events must not be interpreted as event-free.'}</p></div>}
-   {calendarStatus==='error'&&<div className="risk-warning">{calendarMessage}</div>}
+   {!['ok','stale','loading','not_configured'].includes(calendarStatus)&&<div className="risk-warning">{calendarMessage}</div>}
+   {calendarStatus==='ok'&&calendarProvider==='FMP'&&events.length===0&&<div className="risk-warning">FMP returned no events for this period. An empty response does not verify event-free conditions; news risk remains unknown until feed coverage is confirmed.</div>}
    {calendarStatus==='stale'&&<div className="risk-warning">Calendar data is stale. Verify the selected provider and refresh the feed before relying on event-risk information.</div>}
    {(calendarStatus==='ok'||calendarStatus==='stale')&&<><DataTable headers={['Time (local)','Currency','Event','Impact','Actual','Forecast','Previous']} rows={filtered.map(event=>[new Date(event.time).toLocaleString(),event.currency,event.title,<span className={'impact-tag '+event.impact}>{event.impact}</span>,event.actual??'—',event.forecast??'—',event.previous??'—'])}/>{filtered.length===0&&<div className="empty-state">No configured events match these filters in the selected horizon.</div>}</>}
   </Panel>}
