@@ -581,6 +581,37 @@ function App() {
     ? "$" + Number(marketFeed.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : "—"
   const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, trend: null, rsi: null, atr: null, message: null, timestamp: null })
+  const [dashboardStructure, setDashboardStructure] = useState({ status: 'loading', structure: null, liquidity: null, message: null, completedCandles: 0, timestamp: null })
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '')
+    const refreshStructure = async () => {
+      try {
+        const params = new URLSearchParams({ symbol: selectedSymbol, timeframe, count: '200' })
+        const response = await fetch(apiBase + '/api/v1/market-data/structure?' + params, {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Market structure request failed.')
+        if (cancelled) return
+        setDashboardStructure({
+          status: data.status === 'ok' ? 'connected' : data.status || 'unavailable',
+          structure: data.structure || null, liquidity: data.liquidity || null,
+          message: data.message || null, completedCandles: Number(data.completed_candles) || 0,
+          timestamp: data.latest_completed_candle_time || null,
+        })
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') setDashboardStructure({
+          status: 'offline', structure: null, liquidity: null, message: error.message,
+          completedCandles: 0, timestamp: null,
+        })
+      }
+    }
+    refreshStructure()
+    const timer = setInterval(refreshStructure, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [timeframe, selectedSymbol])
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
@@ -704,8 +735,10 @@ function App() {
               <div className="data-row"><span>EMA trend</span><b className={dashboardAnalysis.trend === 'BULLISH' ? 'green' : dashboardAnalysis.trend === 'BEARISH' ? 'red' : 'wait'}>{dashboardAnalysis.trend || 'Not available'}</b></div>
               <div className="data-row"><span>RSI (14)</span><b>{dashboardAnalysis.rsi !== null ? dashboardAnalysis.rsi.toFixed(2) : 'Not available'}</b></div>
               <div className="data-row"><span>ATR (14)</span><b>{dashboardAnalysis.atr !== null ? dashboardAnalysis.atr.toFixed(2) : 'Not available'}</b></div>
-              <div className="data-row"><span>Market structure</span><b>Not calculated</b></div>
-              <div className="data-row"><span>Support / Resistance</span><b>Not calculated</b></div>
+              <div className="data-row"><span>Market structure</span><b className={dashboardStructure.structure?.trend === 'bullish' ? 'green' : dashboardStructure.structure?.trend === 'bearish' ? 'red' : 'wait'}>{dashboardStructure.status === 'connected' ? dashboardStructure.structure?.trend?.toUpperCase() + ' · ' + (dashboardStructure.structure?.high_structure || '—') + ' / ' + (dashboardStructure.structure?.low_structure || '—') : dashboardStructure.status === 'loading' ? 'Calculating…' : 'Not available'}</b></div>
+              <div className="data-row"><span>Support / Resistance</span><b>{dashboardStructure.status === 'connected' ? 'S ' + (dashboardStructure.liquidity?.support?.slice(-1)[0]?.price ?? '—') + ' / R ' + (dashboardStructure.liquidity?.resistance?.slice(-1)[0]?.price ?? '—') : dashboardStructure.status === 'loading' ? 'Calculating…' : 'Not available'}</b></div>
+              <div className="data-row"><span>BOS / CHoCH</span><b>{dashboardStructure.structure?.bos ? dashboardStructure.structure.bos.direction.toUpperCase() + (dashboardStructure.structure.bos_validation?.status === 'confirmed' ? ' · CONFIRMED' : ' · WEAK') : 'No confirmed break'}</b></div>
+              <div className="data-row"><span>Completed candles</span><b>{dashboardStructure.completedCandles || '—'}</b></div>
             </div>
             <MultiTimeframePanel symbol={selectedSymbol} />
             <div className="panel lower-panel">
