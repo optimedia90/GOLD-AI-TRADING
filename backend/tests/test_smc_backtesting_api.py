@@ -25,7 +25,7 @@ def _history(count, step_minutes):
 
 
 def test_smc_backtest_endpoint_loads_all_timeframes_without_live_tick(monkeypatch):
-    sizes = {"M5": (400, 5), "M15": (200, 15), "H1": (80, 60), "H4": (100, 240)}
+    sizes = {"M5": (1000, 5), "M15": (400, 15), "H1": (80, 60), "H4": (40, 240)}
     calls = []
 
     def fake_history(symbol, timeframe, start, end):
