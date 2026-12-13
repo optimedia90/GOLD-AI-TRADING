@@ -1,0 +1,66 @@
+import pytest
+from app import paper_trading as paper
+
+
+@pytest.fixture
+def isolated_paper_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.db"))
+    paper.init_paper_db()
+
+
+def test_account_requires_explicit_starting_balance(isolated_paper_db):
+    assert paper.get_account()["status"] == "not_initialized"
+    account = paper.create_account(10000, "USD", 0.5, 2)
+    assert account["balance"] == 10000
+    assert account["mode"] == "paper_only"
+
+
+def test_position_sizing_and_spread_slippage_fill(isolated_paper_db):
+    paper.create_account(10000, "USD", 0.5, 2)
+    result = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020, 2, 0.5)
+    trade = result["trade"]
+    assert trade["entry"] == pytest.approx(2001.5)
+    assert trade["risk_amount"] == pytest.approx(50)
+    assert trade["units"] == pytest.approx(5)
+    assert result["risk_reward"] > 1
+
+
+def test_rejects_bad_risk_direction_and_second_open_position(isolated_paper_db):
+    paper.create_account(10000)
+    with pytest.raises(ValueError):
+        paper.open_trade("XAUUSD", "BUY", 2000, 2001, 2020)
+    paper.open_trade("XAUUSD", "SELL", 2000, 2010, 1980)
+    with pytest.raises(ValueError, match="Only one open"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+
+
+def test_close_trade_updates_balance_and_journal(isolated_paper_db):
+    paper.create_account(10000, risk_percent=0.5)
+    opened = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    closed = paper.close_trade(opened["trade"]["id"], 2020, spread_price=2)
+    assert closed["trade"]["status"] == "closed"
+    assert closed["trade"]["pnl"] == pytest.approx(90)
+    assert closed["account"]["balance"] == pytest.approx(10090)
+
+
+def test_cannot_close_trade_twice(isolated_paper_db):
+    paper.create_account(10000)
+    opened = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    paper.close_trade(opened["trade"]["id"], 2010)
+    with pytest.raises(ValueError, match="already closed"):
+        paper.close_trade(opened["trade"]["id"], 2020)
+
+
+def test_account_cannot_reset_after_trade_history_exists(isolated_paper_db):
+    paper.create_account(10000)
+    paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    with pytest.raises(ValueError, match="reset is disabled"):
+        paper.create_account(20000)
+
+
+def test_daily_loss_limit_blocks_new_trades(isolated_paper_db):
+    paper.create_account(10000, risk_percent=0.5, daily_loss_limit_percent=2)
+    opened = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    paper.close_trade(opened["trade"]["id"], 1900)
+    with pytest.raises(ValueError, match="Daily paper loss limit"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
