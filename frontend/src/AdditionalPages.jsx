@@ -35,7 +35,7 @@ function SMCStructurePanel({analysis,multiTimeframe,asset,timeframe}) {
  const structure=analysis?.structure||{},liquidity=analysis?.liquidity||{},zones=analysis?.zones||{},pd=analysis?.premium_discount||{};
  const fmt=value=>Number.isFinite(Number(value))?Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
  const time=value=>{if(!value)return '—';const parsed=typeof value==='number'?new Date(value<1e12?value*1000:value):new Date(value);return Number.isNaN(parsed.getTime())?'—':parsed.toLocaleString()};
- const zoneRows=(items,label)=>Array.isArray(items)?items.slice().reverse().map((z,i)=>[label,fmt(z.low)+' – '+fmt(z.high),z.invalidated?'Invalidated':z.mitigated?'Mitigated':z.partially_mitigated?'Partial '+(z.mitigation_percent??'')+'%':z.fresh?'Fresh':'Active',String(z.age_bars??'—')+' bars',time(z.time)]):[];
+ const zoneRows=(items,label)=>Array.isArray(items)?items.slice().reverse().map(z=>[label,fmt(z.low)+' – '+fmt(z.high),z.invalidated?'Invalidated':z.mitigated?'Mitigated':z.partially_mitigated?'Partial '+(z.mitigation_percent??'')+'%':z.fresh?'Fresh':'Active',String(z.age_bars??'—')+' bars',time(z.time)]):[];
  const allZones=[...zoneRows(zones.bullish_order_blocks,'Bullish OB'),...zoneRows(zones.bearish_order_blocks,'Bearish OB'),...zoneRows(zones.bullish_fvgs,'Bullish FVG'),...zoneRows(zones.bearish_fvgs,'Bearish FVG')];
  const event=structure.choch||structure.bos,validation=structure.bos_validation||{},sweep=liquidity.liquidity_sweep,sweepValidation=liquidity.sweep_validation||{};
  const mtf=multiTimeframe?.timeframes||{};
@@ -82,41 +82,6 @@ function SMCStructurePanel({analysis,multiTimeframe,asset,timeframe}) {
   </Panel>
  </>
 }
-
-function SMCChartOverlay({candles,min,max,enabled}) {
- const bars=(candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));
- if(bars.length<12)return null;
- const range=Math.max(max-min,.00001),y=v=>300-(v-min)/range*260,step=840/bars.length,x=i=>30+i*step;
- const pivots=[];const radius=2;
- for(let i=radius;i<bars.length-radius;i++){
-  const w=bars.slice(i-radius,i+radius+1),h=Number(bars[i].high),l=Number(bars[i].low);
-  if(w.every((c,j)=>j===radius||h>Number(c.high)))pivots.push({type:'high',index:i,price:h});
-  if(w.every((c,j)=>j===radius||l<Number(c.low)))pivots.push({type:'low',index:i,price:l});
- }
- const highs=pivots.filter(p=>p.type==='high'),lows=pivots.filter(p=>p.type==='low'),last=bars[bars.length-1],priorHigh=highs[highs.length-1],priorLow=lows[lows.length-1];
- const structure=highs.length>=2&&lows.length>=2?(highs.at(-1).price>highs.at(-2).price&&lows.at(-1).price>lows.at(-2).price?'Bullish':highs.at(-1).price<highs.at(-2).price&&lows.at(-1).price<lows.at(-2).price?'Bearish':'Mixed'):'Mixed';
- const bos=priorHigh&&Number(last.close)>priorHigh.price?{side:'BOS ↑',level:priorHigh.price,index:bars.length-1}:priorLow&&Number(last.close)<priorLow.price?{side:'BOS ↓',level:priorLow.price,index:bars.length-1}:null;
- const choch=bos&&((bos.side.includes('↑')&&structure==='Bearish')||(bos.side.includes('↓')&&structure==='Bullish'))?{...bos,side:bos.side.replace('BOS','CHoCH')}:null;
- const tolerance=Math.max(.01,Math.abs(Number(last.close))*.00015),eq=[];
- for(const p of highs)for(const q of highs)if(p.index<q.index&&Math.abs(p.price-q.price)<=tolerance)eq.push({type:'BSL',price:(p.price+q.price)/2});
- for(const p of lows)for(const q of lows)if(p.index<q.index&&Math.abs(p.price-q.price)<=tolerance)eq.push({type:'SSL',price:(p.price+q.price)/2});
- const sweep=priorHigh&&Number(last.high)>priorHigh.price&&Number(last.close)<priorHigh.price?{type:'BSL swept',price:priorHigh.price}:priorLow&&Number(last.low)<priorLow.price&&Number(last.close)>priorLow.price?{type:'SSL swept',price:priorLow.price}:null;
- const fvgs=[];
- for(let i=Math.max(2,bars.length-30);i<bars.length;i++){const a=bars[i-2],c=bars[i];if(Number(c.low)>Number(a.high))fvgs.push({side:'Bullish FVG',low:Number(a.high),high:Number(c.low),index:i});if(Number(c.high)<Number(a.low))fvgs.push({side:'Bearish FVG',low:Number(c.high),high:Number(a.low),index:i})}
- const atr=bars.slice(-14).reduce((s,c)=>s+Number(c.high)-Number(c.low),0)/Math.min(14,bars.length),obs=[];
- for(let i=Math.max(1,bars.length-25);i<bars.length-1;i++){const p=bars[i],n=bars[i+1],body=Math.abs(Number(n.close)-Number(n.open));if(body>=atr*.8&&Number(p.close)<Number(p.open)&&Number(n.close)>Number(n.open))obs.push({side:'Bullish OB',low:Number(p.low),high:Number(p.open),index:i});if(body>=atr*.8&&Number(p.close)>Number(p.open)&&Number(n.close)<Number(n.open))obs.push({side:'Bearish OB',low:Number(p.open),high:Number(p.high),index:i})}
- const label=(px,py,text,color)=> <g><rect x={px} y={py-13} width={Math.max(46,text.length*6.2+10)} height="17" rx="3" fill={color} opacity=".92"/><text x={px+5} y={py-1} fill="#07111b" fontSize="10" fontWeight="700">{text}</text></g>;
- return <g className="smc-chart-overlay">
-  {enabled.sr&&pivots.slice(-8).map((p,i)=><g key={'pivot'+i}><line x1={x(p.index)} x2="890" y1={y(p.price)} y2={y(p.price)} stroke={p.type==='high'?'#f0a65a':'#42b7a4'} strokeDasharray="5 4" strokeWidth="1" opacity=".8"/>{label(Math.min(x(p.index)+3,810),y(p.price),p.type==='high'?'RES '+p.price.toFixed(2):'SUP '+p.price.toFixed(2),p.type==='high'?'#f0a65a':'#42b7a4')}</g>)}
-  {enabled.liquidity&&eq.slice(-6).map((p,i)=><g key={'liq'+i}><line x1="30" x2="890" y1={y(p.price)} y2={y(p.price)} stroke="#b48cff" strokeDasharray="2 5" strokeWidth="1.2"/>{label(34,y(p.price),p.type+' '+p.price.toFixed(2),'#b48cff')}</g>)}
-  {enabled.liquidity&&sweep&&label(690,Math.max(18,y(sweep.price)-4),sweep.type+' '+sweep.price.toFixed(2),'#f4c95d')}
-  {enabled.structure&&bos&&<g><line x1={x(Math.max(0,bars.length-8))} x2="890" y1={y(bos.level)} y2={y(bos.level)} stroke="#f4c95d" strokeWidth="2"/>{label(700,Math.max(18,y(bos.level)-3),bos.side+' '+bos.level.toFixed(2),'#f4c95d')}</g>}
-  {enabled.structure&&choch&&label(700,Math.min(310,y(choch.level)+20),choch.side,'#f08ca5')}
-  {enabled.fvg&&fvgs.slice(-5).map((z,i)=><g key={'fvg'+i}><rect x={x(z.index-2)} y={y(z.high)} width={Math.max(8,890-x(z.index-2))} height={Math.max(2,y(z.low)-y(z.high))} fill={z.side==='Bullish FVG'?'#20ce8a':'#f16d76'} opacity=".13" stroke={z.side==='Bullish FVG'?'#20ce8a':'#f16d76'} strokeDasharray="3 3"/>{label(Math.min(x(z.index-2)+3,805),Math.max(16,y(z.high)+14),z.side,'#d7e5f2')}</g>)}
-  {enabled.ob&&obs.slice(-4).map((z,i)=><g key={'ob'+i}><rect x={x(z.index)} y={y(z.high)} width={Math.max(8,890-x(z.index))} height={Math.max(2,y(z.low)-y(z.high))} fill={z.side==='Bullish OB'?'#20ce8a':'#f16d76'} opacity=".19" stroke={z.side==='Bullish OB'?'#20ce8a':'#f16d76'}/>{label(Math.min(x(z.index)+3,810),Math.max(16,y(z.high)+14),z.side,'#d7e5f2')}</g>)}
- </g>
-}
-
 
 function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAnalysis,asset,timeframe}) {
  const containerRef=useRef(null),zoneOverlayRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef(''),zoomSpacingRef=useRef(9),rsiContainerRef=useRef(null),rsiChartRef=useRef(null),rsiSeriesRef=useRef(null),drawingModeRef=useRef(''),drawingPointsRef=useRef([]),manualDrawingsRef=useRef([]);
@@ -202,7 +167,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
   api.bbMiddle.setData(indicators.bb?lineData('bb_middle'):[]);
   api.bbLower.setData(indicators.bb?lineData('bb_lower'):[]);
   if(rsiSeriesRef.current)rsiSeriesRef.current.setData(lineData('rsi_14'));
-  const structure=smcAnalysis?.structure||{},liquidity=smcAnalysis?.liquidity||{},zoneData=smcAnalysis?.zones||{},premiumDiscount=smcAnalysis?.premium_discount||{};
+  const structure=smcAnalysis?.structure||{},liquidity=smcAnalysis?.liquidity||{},premiumDiscount=smcAnalysis?.premium_discount||{};
   const markers=[];
   const toMarkerTime=value=>toChartTime(value);
   if(smcLayers.structure){
@@ -230,7 +195,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
   markerRef.current?.setMarkers(markers.sort((a,b)=>a.time-b.time));
 
   if(!hasFitRef.current){chartRef.current?.timeScale().fitContent();hasFitRef.current=true}
- },[chartReady,candles,indicatorRows,indicators,smcLayers,smcAnalysis,asset]);
+ },[chartReady,candles,indicatorRows,indicators,smcLayers,smcAnalysis,asset,timeframe]);
  useEffect(()=>{
   const svg=zoneOverlayRef.current,chart=chartRef.current,series=seriesRef.current?.candles,host=containerRef.current;
   if(!svg||!chart||!series||!host)return;
