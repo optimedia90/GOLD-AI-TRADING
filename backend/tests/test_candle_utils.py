@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.candle_utils import get_completed_candles
 from app.signals import generate_signal
