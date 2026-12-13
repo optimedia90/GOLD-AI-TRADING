@@ -626,6 +626,7 @@ function App() {
     roundTripMs: null, tickAgeMs: null, symbol: selectedSymbol,
   }
   const [terminalStatus, setTerminalStatus] = useState('checking')
+  const [marketDiagnostics, setMarketDiagnostics] = useState({ status: 'checking', historical_candles: { status: 'checking', freshness: 'checking' }, live_quote: { status: 'checking' } })
   const [calendarSummary, setCalendarSummary] = useState({ status: 'loading', message: 'Checking configured calendar…', nextEvent: null, eventCount: 0 })
   const [marketSession, setMarketSession] = useState({ status: 'loading', session: 'Loading…', active_sessions: [], local_session_times: {} })
   useEffect(() => {
@@ -681,6 +682,31 @@ function App() {
     const timer = setInterval(refreshCalendarSummary, 300000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const refreshDiagnostics = async () => {
+      try {
+        const params = new URLSearchParams({ symbol: selectedSymbol, timeframe })
+        const response = await fetch(apiBase + '/api/v1/market-data/diagnostics?' + params, {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Market diagnostics request failed.')
+        if (!cancelled) setMarketDiagnostics(data)
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') setMarketDiagnostics({
+          status: 'unavailable',
+          historical_candles: { status: 'unavailable', freshness: 'unavailable', message: error.message },
+          live_quote: { status: 'unavailable', message: error.message },
+        })
+      }
+    }
+    refreshDiagnostics()
+    const timer = setInterval(refreshDiagnostics, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [selectedSymbol, timeframe])
   const lastFeedUiUpdateRef = useRef(0)
   const lastFeedStatusRef = useRef('checking')
   const lastFeedSymbolRef = useRef(selectedSymbol)
@@ -823,6 +849,7 @@ function App() {
         <div className="system-online"><i /> UI Preview</div>
         <div className="top-chip"><Activity size={15} /> {marketFeed.status === 'connected' ? 'Live quote' : marketFeed.status === 'stale' ? 'Quote stale' : marketFeed.status === 'candles_only' ? 'Candles only · no live tick' : marketFeed.status === 'checking' ? 'Checking quote' : 'Quote unavailable'}</div>
         <div className="top-chip broker-chip"><Wallet size={15} /> {terminalStatus === 'connected' || terminalStatus === 'terminal_ready' ? 'MT5 Terminal Connected' : terminalStatus === 'checking' ? 'MT5 Checking' : 'MT5 Offline'} {terminalStatus !== 'connected' && terminalStatus !== 'terminal_ready' && <AlertTriangle size={14} className="red" />}</div>
+        <div className="top-chip"><Activity size={15} /> {marketDiagnostics.historical_candles?.freshness === 'fresh' ? 'Candles Fresh' : marketDiagnostics.historical_candles?.freshness === 'stale' ? 'Candles Stale' : marketDiagnostics.historical_candles?.status === 'available' ? 'Candles Available' : marketDiagnostics.status === 'checking' ? 'Checking Candles' : 'Candles Unavailable'}</div>
         <button className="icon-button notification-button" aria-label="Notifications" aria-pressed={showNotifications} onClick={() => setShowNotifications(!showNotifications)}><Bell size={18} />{savedAppSettings.notifications && <i />}</button>
         <button className="icon-button" aria-label="User profile" onClick={() => { setShowProfile(!showProfile); setShowNotifications(false) }}><UserRound size={18} /></button>
         {showProfile && <div className="notification-popover profile-popover"><strong>Demo Operator</strong><p>Gold AI workspace</p><small>Profile service is not connected.</small><button className="text-action" onClick={() => { setActiveNav("Settings"); setShowProfile(false) }}>Open settings</button></div> }
