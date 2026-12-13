@@ -97,11 +97,12 @@ def _direction(strategy_id: str, i: int, data: dict[str, list[Any]]) -> str | No
 def _simulate(
     candles: list[dict[str, Any]], strategy_id: str, symbol: str, timeframe: str,
     spread_price: float, slippage_price: float, commission_price: float,
+    start_index: int = 51,
 ) -> dict[str, Any]:
     data = _indicators(candles)
     trades: list[dict[str, Any]] = []
-    next_entry_index = 51
-    i = 51
+    next_entry_index = max(51, start_index)
+    i = max(51, start_index)
     while i < len(candles) - 1:
         if i < next_entry_index:
             i += 1
@@ -258,6 +259,119 @@ def run_xauusd_strategy_research(
             "This first version reports full-sample results; chronological out-of-sample and walk-forward validation are separate required gates before any strategy selection.",
             "Costs are user-supplied price-unit assumptions; defaults are zero and must be replaced with measured broker costs.",
             "Broker history coverage and unclassified gaps remain inherited limitations; no bars are synthesized.",
+        ],
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
+    }
+
+
+
+def _public_metrics(report: dict[str, Any]) -> dict[str, Any]:
+    """Return only aggregate metrics; never expose individual simulated trades."""
+    return dict(report["metrics"])
+
+
+def run_xauusd_strategy_validation(
+    candles: list[dict[str, Any]], timeframe: str = "H1",
+    spread_price: float = 0.0, slippage_price: float = 0.0,
+    commission_price: float = 0.0, train_fraction: float = 0.70,
+    fold_count: int = 5,
+) -> dict[str, Any]:
+    """Chronological holdout plus expanding-history walk-forward, with fixed rules.
+
+    No parameter fitting occurs in this version. Each test window is evaluated
+    only after its start, while prior candles are retained solely for indicator
+    warm-up. No future candles are passed to a fold's simulator.
+    """
+    if timeframe not in {"H1", "H4"}:
+        raise ValueError("Research timeframe must be H1 or H4.")
+    costs = (spread_price, slippage_price, commission_price)
+    if any(not isfinite(float(v)) or float(v) < 0 for v in costs):
+        raise ValueError("Research costs must be finite and non-negative.")
+    if not isfinite(float(train_fraction)) or not 0.5 <= train_fraction <= 0.85:
+        raise ValueError("Train fraction must be between 0.5 and 0.85.")
+    if isinstance(fold_count, bool) or not isinstance(fold_count, int) or not 2 <= fold_count <= 8:
+        raise ValueError("Fold count must be between 2 and 8.")
+    # Reuse the strict timestamp/OHLC validator and reject short histories.
+    baseline = run_xauusd_strategy_research(
+        candles, timeframe, 1, spread_price, slippage_price, commission_price
+    )
+    if baseline["status"] != "ok":
+        return {
+            "status": baseline["status"], "symbol": "XAUUSD", "timeframe": timeframe,
+            "candle_count": len(candles), "strategies": [],
+            "message": baseline.get("message", "Insufficient chronological history."),
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "research_only"},
+        }
+    split = int(len(candles) * train_fraction)
+    if split < 100 or len(candles) - split < 100:
+        return {
+            "status": "insufficient_data", "symbol": "XAUUSD", "timeframe": timeframe,
+            "candle_count": len(candles), "strategies": [],
+            "message": "At least 100 candles are required in both train and holdout windows.",
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "research_only"},
+        }
+
+    strategies = []
+    for spec in STRATEGY_SPECS:
+        strategy_id = spec["id"]
+        train = _simulate(candles[:split], strategy_id, "XAUUSD", timeframe,
+                          spread_price, slippage_price, commission_price)
+        holdout = _simulate(candles, strategy_id, "XAUUSD", timeframe,
+                            spread_price, slippage_price, commission_price,
+                            start_index=split)
+        available = len(candles) - split
+        fold_size = available // fold_count
+        folds = []
+        for fold_index in range(fold_count):
+            fold_start = split + fold_index * fold_size
+            fold_end = (split + (fold_index + 1) * fold_size
+                        if fold_index < fold_count - 1 else len(candles))
+            if fold_end - fold_start < 30:
+                continue
+            # Prefix ends at this fold's end; earlier candles are warm-up only.
+            fold_report = _simulate(
+                candles[:fold_end], strategy_id, "XAUUSD", timeframe,
+                spread_price, slippage_price, commission_price,
+                start_index=fold_start,
+            )
+            folds.append({
+                "fold": fold_index + 1,
+                "test_start": candles[fold_start].get("time"),
+                "test_end": candles[fold_end - 1].get("time"),
+                "test_candles": fold_end - fold_start,
+                "metrics": _public_metrics(fold_report),
+            })
+        strategies.append({
+            "strategy_id": strategy_id,
+            "name": spec["name"],
+            "family": spec["family"],
+            "rules": spec["rules"],
+            "train": _public_metrics(train),
+            "out_of_sample": _public_metrics(holdout),
+            "walk_forward_folds": folds,
+            "walk_forward_positive_folds": sum(
+                1 for fold in folds
+                if (fold["metrics"]["net_r"] or 0) > 0
+            ),
+            "walk_forward_fold_count": len(folds),
+        })
+
+    return {
+        "status": "ok", "symbol": "XAUUSD", "timeframe": timeframe,
+        "candle_count": len(candles), "train_fraction": train_fraction,
+        "split_time": candles[split].get("time"),
+        "train_candles": split, "out_of_sample_candles": len(candles) - split,
+        "fold_count_requested": fold_count,
+        "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price,
+                       "commission_price_round_trip": commission_price},
+        "validation_method": "chronological 70/30 holdout plus expanding-history sequential test folds; fixed strategy rules; no parameter optimization",
+        "selection_policy": "No automatic strategy selection. Require adequate trade samples, positive out-of-sample expectancy, acceptable drawdown, and stable walk-forward folds after realistic costs.",
+        "strategies": strategies,
+        "limitations": [
+            "A single chronological holdout and fixed-rule walk-forward are validation evidence, not proof of future profitability.",
+            "The strategies are not parameter-optimized or trained in this version.",
+            "Unclassified historical data gaps remain; no synthetic candles are created.",
+            "Zero costs are illustrative only; provide measured broker spread, slippage and commission.",
         ],
         "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
     }
