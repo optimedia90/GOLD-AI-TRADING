@@ -369,9 +369,6 @@ function AnalysisPage() {
  const [report,setReport]=useState(null)
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
- const [lossAnalysis,setLossAnalysis]=useState(null)
- const [lossAnalysisError,setLossAnalysisError]=useState('')
- const [lossAnalysisLoading,setLossAnalysisLoading]=useState(true)
  const [smcReport,setSmcReport]=useState(null)
  const [smcError,setSmcError]=useState('')
  const apiBase=API_BASE_URL
@@ -533,6 +530,9 @@ function HistoryPage() {
  const [items,setItems]=useState([])
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
+ const [lossAnalysis,setLossAnalysis]=useState(null)
+ const [lossAnalysisError,setLossAnalysisError]=useState('')
+ const [lossAnalysisLoading,setLossAnalysisLoading]=useState(true)
  const apiBase=API_BASE_URL
  useEffect(()=>{
   const controller=new AbortController()
