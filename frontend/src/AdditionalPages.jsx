@@ -590,26 +590,29 @@ function HistoryPage() {
   return matchesPeriod&&(asset==='All'||s.symbol===asset)&&(timeframe==='All'||s.timeframe===timeframe)&&(side==='All'||direction===side)&&matchesOutcome&&(!q||[s.id,s.symbol,s.timeframe,direction,status,s.reason].join(' ').toLowerCase().includes(q.toLowerCase()))
  }),[items,asset,timeframe,cutoff,side,outcome,q])
  const fmt=value=>value===null||value===undefined||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
- const rows=filtered.map(s=>[s.id,s.candle_time?new Date(s.candle_time).toLocaleString():'—',s.symbol||'—',s.timeframe||'—',s.direction||'WAIT',fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),(s.outcome||'no_trade').toUpperCase(),s.pnl_points==null?'—':(Number(s.pnl_points)>0?'+':'')+fmt(s.pnl_points)+' pts',s.confidence==null?'—':String(s.confidence)+'%'])
- const wins=filtered.filter(s=>s.outcome==='win').length
- const losses=filtered.filter(s=>s.outcome==='loss').length
+ const hasValidPnl=s=>s.pnl_points!==null&&s.pnl_points!==undefined&&s.pnl_points!==''&&Number.isFinite(Number(s.pnl_points))
+ const isValidClosed=s=>(s.outcome==='win'||s.outcome==='loss')&&hasValidPnl(s)
+ const rows=filtered.map(s=>[s.id,s.candle_time?new Date(s.candle_time).toLocaleString():'—',s.symbol||'—',s.timeframe||'—',s.direction||'WAIT',fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),(s.outcome||'no_trade').toUpperCase(),hasValidPnl(s)?(Number(s.pnl_points)>0?'+':'')+fmt(s.pnl_points)+' pts':'—',s.confidence==null?'—':String(s.confidence)+'%'])
+ const wins=filtered.filter(s=>isValidClosed(s)&&s.outcome==='win').length
+ const losses=filtered.filter(s=>isValidClosed(s)&&s.outcome==='loss').length
+ const incompleteOutcomes=filtered.filter(s=>(s.outcome==='win'||s.outcome==='loss')&&!hasValidPnl(s)).length
  const ratedItems=filtered.filter(s=>Number.isInteger(s.setup_quality)&&s.setup_quality>=1&&s.setup_quality<=5)
  const averageSetupQuality=ratedItems.length? ratedItems.reduce((sum,s)=>sum+s.setup_quality,0)/ratedItems.length:null
  const exportRows=[['ID','Candle time','Symbol','Timeframe','Direction','Entry','Stop loss','TP1','Outcome','P/L points','Checklist score','Setup quality','Journal notes','Entry review','Exit review'],...filtered.map(s=>[s.id,s.candle_time,s.symbol,s.timeframe,s.direction,s.entry??'',s.stop_loss??'',s.take_profit_1??'',s.outcome,s.pnl_points??'',s.confidence??'',s.setup_quality??'',s.journal_notes||'',s.entry_review||'',s.exit_review||''])]
  const journalExportRows=[['Signal ID','Candle time','Symbol','Timeframe','Direction','Outcome','Setup quality','Journal notes','Entry review','Exit review'],...filtered.filter(s=>s.journal_notes||s.entry_review||s.exit_review||s.setup_quality!=null).map(s=>[s.id,s.candle_time,s.symbol,s.timeframe,s.direction,s.outcome,s.setup_quality??'',s.journal_notes||'',s.entry_review||'',s.exit_review||''])]
  const qualityRows=[1,2,3,4,5].map(rating=>{
   const group=ratedItems.filter(s=>s.setup_quality===rating)
-  const done=group.filter(s=>s.outcome==='win'||s.outcome==='loss')
+  const done=group.filter(isValidClosed)
   const won=done.filter(s=>s.outcome==='win').length
-  const netPoints=done.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
-  const rs=done.map(s=>{const risk=Math.abs(Number(s.entry)-Number(s.stop_loss));return risk>0?Number(s.pnl_points)/risk:null}).filter(value=>value!==null&&Number.isFinite(value))
+  const netPoints=done.reduce((sum,s)=>sum+Number(s.pnl_points),0)
+  const rs=done.map(s=>{const risk=Math.abs(Number(s.entry)-Number(s.stop_loss));const pnl=Number(s.pnl_points);return Number.isFinite(risk)&&risk>0&&Number.isFinite(pnl)?pnl/risk:null}).filter(value=>value!==null&&Number.isFinite(value))
   return [rating+'/5',String(group.length),String(done.length),done.length?(won/done.length*100).toFixed(1)+'%':'—',done.length?fmt(netPoints):'—',rs.length?(rs.reduce((sum,value)=>sum+value,0)).toFixed(2)+'R':'—']
  })
  const bestQuality=[...qualityRows].filter(row=>Number(row[2])>0).sort((a,b)=>Number(b[3].replace('%','')||0)-Number(a[3].replace('%','')||0))
  const qualityBest=bestQuality.length?bestQuality[0][0]:'—'
  return <div className="workspace-page">
   <PageHeading eyebrow="SIGNAL AUDIT TRAIL" title="Signal History" description="Persisted rule-based assessments and TP1/SL outcomes from the backend" tag="SQLITE HISTORY"/>
-  <Metrics items={[[ 'Filtered Assessments',String(filtered.length),'Matching saved records'],['TP1 Wins',String(wins),'Resolved outcomes'],['SL Losses',String(losses),'Resolved outcomes'],['Pending Setups',String(filtered.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL'],['Rated Setups',String(ratedItems.length),'Journal quality ratings'],['Average Setup Quality',averageSetupQuality===null?'—':averageSetupQuality.toFixed(2)+'/5','Rated signals only']]}/>
+  <Metrics items={[[ 'Filtered Assessments',String(filtered.length),'Matching saved records'],['TP1 Wins',String(wins),'Valid closed outcomes'],['SL Losses',String(losses),'Valid closed outcomes'],['Incomplete Outcomes',String(incompleteOutcomes),'Resolved status without valid P/L'],['Pending Setups',String(filtered.filter(s=>s.outcome==='pending').length),'Awaiting TP1 or SL'],['Rated Setups',String(ratedItems.length),'Journal quality ratings'],['Average Setup Quality',averageSetupQuality===null?'—':averageSetupQuality.toFixed(2)+'/5','Rated signals only']]}/>
   <Panel title="Setup Quality Analysis" icon={BarChart3}>
    <p className="muted-paragraph">Compares manually rated setups with their recorded TP1/SL outcomes. Descriptive only; small samples can be misleading.</p>
    <div className="data-row"><span>Highest win-rate rating (closed outcomes)</span><b>{qualityBest}</b></div>
