@@ -37,6 +37,7 @@ from app.smc_backtesting import run_smc_backtest
 from app.assistant import answer_market_question
 from app.btc_backtesting import run_btc_backtest
 from app.backtesting import build_monte_carlo_report, run_backtest, run_backtest_v2, build_validation_report, build_walk_forward_report, build_strategy_diagnostics, build_strategy_comparison, build_walk_forward_strategy_comparison
+from app.research_knowledge import list_research_knowledge
 
 
 def _cors_origins() -> list[str]:
@@ -135,6 +136,12 @@ async def add_security_headers(request, call_next):
 async def health() -> dict[str, str]:
     """Liveness endpoint; confirms only that the API process is responding."""
     return {"status": "ok", "service": "gold-ai-trading-api", "version": "0.1.0"}
+
+
+@app.get("/api/v1/research/knowledge", tags=["research"])
+async def research_knowledge_catalogue() -> dict[str, Any]:
+    """Return original, source-attributed XAUUSD research concepts; no signals or orders."""
+    return list_research_knowledge()
 
 
 @app.get("/api/v1/system/status", tags=["system"])
