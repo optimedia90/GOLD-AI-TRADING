@@ -851,3 +851,64 @@ def test_latest_gold_signal_fails_closed_when_account_risk_is_unavailable(monkey
     assert payload["signal"]["direction"] == "WAIT"
     assert payload["signal"]["entry"] is None
     assert "account snapshot unavailable" in payload["signal"]["reason"].lower()
+
+
+def test_market_data_structure_returns_completed_candle_smc_without_live_tick(monkeypatch):
+    import app.main as main
+
+    candles = []
+    for index in range(32):
+        base = 2300 + (index % 8) * 0.4
+        candles.append({
+            "time": f"2026-12-01T00:{index:02d}:00+00:00",
+            "open": base,
+            "high": base + 1.0 + (index % 3) * 0.1,
+            "low": base - 1.0 - (index % 2) * 0.1,
+            "close": base + (0.25 if index % 2 else -0.2),
+            "tick_volume": 100,
+            "spread": 15,
+            "real_volume": 0,
+        })
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "source": "test MT5", "candles": candles,
+    })
+    monkeypatch.setattr(main, "get_tick", lambda symbol: (_ for _ in ()).throw(
+        AssertionError("historical SMC endpoint must not require a live tick")
+    ))
+
+    response = client.get("/api/v1/market-data/structure?symbol=XAUUSD&timeframe=M15&count=100")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["source"] == "test MT5"
+    assert payload["completed_candles"] == 31
+    assert payload["latest_completed_candle_time"] == candles[-2]["time"]
+    assert payload["structure"]["status"] == "ok"
+    assert payload["liquidity"]["status"] == "ok"
+    assert payload["zones"]["status"] == "ok"
+    assert payload["premium_discount"]["status"] == "ok"
+    assert payload["historical_only"] is True
+    assert payload["trade_ready"] is False
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_market_data_structure_fails_closed_with_too_few_completed_candles(monkeypatch):
+    import app.main as main
+
+    candles = [
+        {"time": f"2026-12-01T00:{index:02d}:00+00:00",
+         "open": 2000, "high": 2001, "low": 1999, "close": 2000}
+        for index in range(10)
+    ]
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "source": "test MT5", "candles": candles,
+    })
+
+    response = client.get("/api/v1/market-data/structure?symbol=XAUUSD&timeframe=M15")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "insufficient_data"
+    assert payload["completed_candles"] == 9
+    assert payload["trade_ready"] is False
