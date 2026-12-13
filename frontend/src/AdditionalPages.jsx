@@ -589,8 +589,8 @@ function HistoryPage() {
   const matchesOutcome=outcome==='All'||status===outcome
   return matchesPeriod&&(asset==='All'||s.symbol===asset)&&(timeframe==='All'||s.timeframe===timeframe)&&(side==='All'||direction===side)&&matchesOutcome&&(!q||[s.id,s.symbol,s.timeframe,direction,status,s.reason].join(' ').toLowerCase().includes(q.toLowerCase()))
  }),[items,asset,timeframe,cutoff,side,outcome,q])
- const fmt=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
- const rows=filtered.map(s=>[s.id,new Date(s.candle_time).toLocaleString(),s.symbol,s.timeframe,s.direction,fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),s.outcome.toUpperCase(),s.pnl_points===null?'—':(s.pnl_points>0?'+':'')+fmt(s.pnl_points)+' pts',String(s.confidence)+'%'])
+ const fmt=value=>value===null||value===undefined||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+ const rows=filtered.map(s=>[s.id,s.candle_time?new Date(s.candle_time).toLocaleString():'—',s.symbol||'—',s.timeframe||'—',s.direction||'WAIT',fmt(s.entry),fmt(s.stop_loss),fmt(s.take_profit_1),(s.outcome||'no_trade').toUpperCase(),s.pnl_points==null?'—':(Number(s.pnl_points)>0?'+':'')+fmt(s.pnl_points)+' pts',s.confidence==null?'—':String(s.confidence)+'%'])
  const wins=filtered.filter(s=>s.outcome==='win').length
  const losses=filtered.filter(s=>s.outcome==='loss').length
  const ratedItems=filtered.filter(s=>Number.isInteger(s.setup_quality)&&s.setup_quality>=1&&s.setup_quality<=5)
@@ -603,7 +603,7 @@ function HistoryPage() {
   const won=done.filter(s=>s.outcome==='win').length
   const netPoints=done.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
   const rs=done.map(s=>{const risk=Math.abs(Number(s.entry)-Number(s.stop_loss));return risk>0?Number(s.pnl_points)/risk:null}).filter(value=>value!==null&&Number.isFinite(value))
-  return [rating+'/5',String(group.length),String(done.length),done.length?(won/done.length*100).toFixed(1)+'%':'—',fmt(netPoints),rs.length?(rs.reduce((sum,value)=>sum+value,0)).toFixed(2)+'R':'—']
+  return [rating+'/5',String(group.length),String(done.length),done.length?(won/done.length*100).toFixed(1)+'%':'—',done.length?fmt(netPoints):'—',rs.length?(rs.reduce((sum,value)=>sum+value,0)).toFixed(2)+'R':'—']
  })
  const bestQuality=[...qualityRows].filter(row=>Number(row[2])>0).sort((a,b)=>Number(b[3].replace('%','')||0)-Number(a[3].replace('%','')||0))
  const qualityBest=bestQuality.length?bestQuality[0][0]:'—'
