@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app.xauusd_strategy_research import STRATEGY_SPECS, run_xauusd_strategy_research
+from app.xauusd_strategy_research import STRATEGY_SPECS, run_xauusd_strategy_research, run_xauusd_strategy_validation
 from app.main import app
 
 
@@ -89,3 +89,61 @@ def test_research_endpoint_loads_ten_year_xauusd_h4_and_hides_trade_ledger(monke
 def test_research_endpoint_rejects_unsupported_timeframe_and_horizon():
     assert client.get("/api/v1/research/strategy-comparison?timeframe=M15").status_code == 422
     assert client.get("/api/v1/research/strategy-comparison?years=11").status_code == 422
+
+
+
+def test_chronological_validation_separates_holdout_and_walk_forward_windows():
+    candles = _candles(500)
+    report = run_xauusd_strategy_validation(
+        candles, timeframe="H1", train_fraction=0.70, fold_count=5
+    )
+    assert report["status"] == "ok"
+    assert report["train_candles"] == 350
+    assert report["out_of_sample_candles"] == 150
+    assert report["split_time"] == candles[350]["time"]
+    assert report["broker_execution"]["orders_enabled"] is False
+    assert len(report["strategies"]) == 3
+    for strategy in report["strategies"]:
+        folds = strategy["walk_forward_folds"]
+        assert len(folds) == 5
+        assert folds[0]["test_start"] == candles[350]["time"]
+        assert folds[-1]["test_end"] == candles[-1]["time"]
+        assert "trades" not in strategy["out_of_sample"]
+
+
+def test_chronological_validation_rejects_bad_split_and_fold_count():
+    candles = _candles(500)
+    with pytest.raises(ValueError, match="Train fraction"):
+        run_xauusd_strategy_validation(candles, train_fraction=0.9)
+    with pytest.raises(ValueError, match="Fold count"):
+        run_xauusd_strategy_validation(candles, fold_count=1)
+
+
+def test_validation_endpoint_loads_xauusd_history_and_returns_only_aggregate_metrics(monkeypatch):
+    import app.main as main
+
+    captured = {}
+
+    def fake_history(symbol, timeframe, start, end):
+        captured.update(symbol=symbol, timeframe=timeframe, start=start, end=end)
+        data = _candles(500)
+        return {
+            "status": "ok", "symbol": symbol, "source": "test MT5",
+            "count": len(data), "candles": data,
+            "first_candle_time": data[0]["time"], "last_candle_time": data[-1]["time"],
+        }
+
+    monkeypatch.setattr(main, "get_historical_candles", fake_history)
+    response = client.get(
+        "/api/v1/research/strategy-validation?timeframe=H4&years=10&folds=5"
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert captured["symbol"] == "XAUUSD"
+    assert captured["timeframe"] == "H4"
+    assert payload["status"] == "ok"
+    assert payload["data_source"]["provider"] == "test MT5"
+    assert len(payload["strategies"]) == 3
+    assert all("trades" not in strategy["out_of_sample"] for strategy in payload["strategies"])
+    assert payload["broker_execution"]["orders_enabled"] is False
+    assert client.get("/api/v1/research/strategy-validation?timeframe=M15").status_code == 422
