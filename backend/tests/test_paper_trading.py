@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 from app import paper_trading as paper
 
@@ -70,3 +72,27 @@ def test_rejects_reward_below_one_r(isolated_paper_db):
     paper.create_account(10000)
     with pytest.raises(ValueError, match="at least 1:1"):
         paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2005)
+
+
+
+def test_migrates_legacy_account_schema_and_preserves_explicit_reconfiguration(tmp_path, monkeypatch):
+    db_path = tmp_path / "legacy-paper.db"
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(db_path))
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""CREATE TABLE paper_account (
+            id INTEGER PRIMARY KEY CHECK(id=1), balance REAL NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        conn.execute(
+            "INSERT INTO paper_account (id,balance,created_at,updated_at) VALUES (1,1000,'old','old')"
+        )
+
+    paper.init_paper_db()
+    account = paper.create_account(10000, "AUD", 0.5, 2)
+
+    assert account["balance"] == 10000
+    assert account["starting_balance"] == 10000
+    assert account["currency"] == "AUD"
+    assert account["risk_percent"] == 0.5
+    assert account["daily_loss_limit_percent"] == 2
+    assert account["open_positions"] == 0
+    assert account["closed_trades"] == 0
