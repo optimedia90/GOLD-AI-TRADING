@@ -585,7 +585,7 @@ function App() {
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
-    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '')
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
     const refreshStructure = async () => {
       try {
         const params = new URLSearchParams({ symbol: selectedSymbol, timeframe, count: '200' })
