@@ -1238,8 +1238,9 @@ async def paper_trade_list(
     limit: int = Query(default=100, ge=1, le=500),
 ) -> dict[str, Any]:
     """List virtual positions and closed paper-trade journal entries."""
-    return {"status": "ok", "items": list_paper_trades(status, limit),
-            "count": len(list_paper_trades(status, limit)),
+    items = list_paper_trades(status, limit)
+    return {"status": "ok", "items": items,
+            "count": len(items),
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
 
 
