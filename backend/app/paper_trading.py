@@ -64,6 +64,20 @@ def init_paper_db() -> None:
             exit_price REAL, units REAL NOT NULL, risk_amount REAL NOT NULL,
             pnl REAL, status TEXT NOT NULL CHECK(status IN ('open','closed')),
             entry_time TEXT NOT NULL, exit_time TEXT, notes TEXT NOT NULL DEFAULT '')""")
+        # Migrate databases created by earlier paper-account prototypes. CREATE TABLE IF NOT
+        # EXISTS does not add columns, so upgrade the legacy four-column account in place.
+        account_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(paper_account)").fetchall()
+        }
+        migrations = {
+            "currency": "TEXT NOT NULL DEFAULT 'USD'",
+            "starting_balance": "REAL NOT NULL DEFAULT 1000",
+            "risk_percent": "REAL NOT NULL DEFAULT 0.5",
+            "daily_loss_limit_percent": "REAL NOT NULL DEFAULT 2.0",
+        }
+        for column, definition in migrations.items():
+            if column not in account_columns:
+                conn.execute(f"ALTER TABLE paper_account ADD COLUMN {column} {definition}")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
 
 
