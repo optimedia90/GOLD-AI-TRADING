@@ -687,10 +687,10 @@ function PerformancePage() {
  const grossProfit=wins.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
  const grossLoss=Math.abs(losses.reduce((sum,s)=>sum+Number(s.pnl_points||0),0))
  const winRate=closed.length?(wins.length/closed.length)*100:0
- const profitFactor=grossLoss?grossProfit/grossLoss:(grossProfit?null:0)
+ const profitFactor=closed.length?(grossLoss?grossProfit/grossLoss:(grossProfit?null:0)):null
  const chronological=[...closed].sort((a,b)=>Date.parse(a.candle_time)-Date.parse(b.candle_time))
  const equity=chronological.reduce((values,s)=>[...values,(values.length?values[values.length-1]:0)+Number(s.pnl_points||0)],[])
- const maxDrawdown=equity.reduce((state,value)=>{const peak=Math.max(state.peak,value);return {peak,drawdown:Math.max(state.drawdown,peak-value)}},{peak:0,drawdown:0}).drawdown
+ const maxDrawdown=closed.length?equity.reduce((state,value)=>{const peak=Math.max(state.peak,value);return {peak,drawdown:Math.max(state.drawdown,peak-value)}},{peak:0,drawdown:0}).drawdown:null
  const rTrades=chronological.map(s=>{
   const risk=Math.abs(Number(s.entry)-Number(s.stop_loss))
   return {direction:s.direction,risk,r:Number(s.pnl_points)/risk}
@@ -699,12 +699,12 @@ function PerformancePage() {
  const avgR=rValues.length?rValues.reduce((sum,value)=>sum+value,0)/rValues.length:null
  const grossProfitR=rValues.filter(value=>value>0).reduce((sum,value)=>sum+value,0)
  const grossLossR=Math.abs(rValues.filter(value=>value<0).reduce((sum,value)=>sum+value,0))
- const profitFactorR=grossLossR?grossProfitR/grossLossR:(grossProfitR?null:0)
- const maxDrawdownR=rValues.reduce((state,value)=>{
+ const profitFactorR=rTrades.length?(grossLossR?grossProfitR/grossLossR:(grossProfitR?null:0)):null
+ const maxDrawdownR=rValues.length?rValues.reduce((state,value)=>{
   const cumulative=state.cumulative+value
   const peak=Math.max(state.peak,cumulative)
   return {cumulative,peak,drawdown:Math.max(state.drawdown,peak-cumulative)}
- },{cumulative:0,peak:0,drawdown:0}).drawdown
+ },{cumulative:0,peak:0,drawdown:0}).drawdown:null
  const buyR=rTrades.filter(t=>t.direction==='BUY')
  const sellR=rTrades.filter(t=>t.direction==='SELL')
  const rWinRate=trades=>trades.length?trades.filter(t=>t.r>0).length/trades.length*100:null
@@ -726,7 +726,7 @@ function PerformancePage() {
   }
  })
  const fmt=value=>(value<0?'-':'')+Math.abs(value).toFixed(2)+' pts'
- const monthlyRows=[...monthlyMap.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,row])=>[month,String(row.assessments),String(row.closed),row.closed?(row.wins/row.closed*100).toFixed(1)+'%':'—',fmt(row.net),row.rCount?row.netR.toFixed(2)+'R':'—'])
+ const monthlyRows=[...monthlyMap.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,row])=>[month,String(row.assessments),String(row.closed),row.closed?(row.wins/row.closed*100).toFixed(1)+'%':'—',row.closed?fmt(row.net):'—',row.rCount?row.netR.toFixed(2)+'R':'—'])
  const sideRows=['BUY','SELL'].map(direction=>{
   const trades=rTrades.filter(t=>t.direction===direction)
   const outcomes=closed.filter(s=>s.direction===direction)
@@ -744,13 +744,13 @@ function PerformancePage() {
   const done=rows.filter(s=>s.outcome==='win'||s.outcome==='loss')
   const won=done.filter(s=>s.outcome==='win').length
   const pnl=done.reduce((sum,s)=>sum+Number(s.pnl_points||0),0)
-  return [symbol,String(rows.length),done.length?((won/done.length)*100).toFixed(1)+'%':'—',fmt(pnl)]
+  return [symbol,String(rows.length),done.length?((won/done.length)*100).toFixed(1)+'%':'—',done.length?fmt(pnl):'—']
  })
  return <div className="workspace-page">
   <PageHeading eyebrow="TRADING PERFORMANCE LAB" title="Performance" description="Measured TP1/SL outcomes from persisted backend signal assessments" tag="LIVE DATABASE"/>
   <div className="performance-toolbar"><div className="segmented-pills">{['24H','7D','30D','90D','ALL'].map(x=><button key={x} className={period===x?'active':''} onClick={()=>setPeriod(x)}>{x}</button>)}</div><select className="dark-select" value={asset} onChange={e=>setAsset(e.target.value)}><option>All Assets</option><option>XAUUSD</option><option>XAGUSD</option><option>USOIL</option></select><select className="dark-select" value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{['All','M1','M5','M15','H1','H4'].map(x=><option key={x}>{x}</option>)}</select><span className="muted">{loading?'Loading backend records…':error?'Backend unavailable':filtered.length+' assessments · '+period+' · '+timeframe}</span></div>
   {error&&<div className="risk-warning">{error} Check that the FastAPI backend is running.</div>}
-  <Metrics items={[[ 'Win Rate',closed.length?winRate.toFixed(1)+'%':'—',wins.length+' wins / '+losses.length+' losses',winRate>=50&&closed.length?'green':''],['Profit Factor',profitFactor===null?'—':profitFactor.toFixed(2),'Gross profit ÷ gross loss · points'],['Net P/L',fmt(net),'Closed outcomes · price points',net>=0?'green':'red'],['Max Drawdown',fmt(maxDrawdown),'Maximum peak-to-trough decline · price points'],['Avg R Multiple',avgR===null?'—':avgR.toFixed(2)+'R',rTrades.length+' valid closed trades'],['Profit Factor (R)',grossLossR?profitFactorR.toFixed(2):grossProfitR?'∞':'—','Calculated in R multiples'],['Max Drawdown (R)',maxDrawdownR.toFixed(2)+'R','Chronological peak-to-trough R decline'],['Total Assessments',String(filtered.length),closed.length+' closed · '+filtered.filter(s=>s.outcome==='pending').length+' pending']]}/>
+  <Metrics items={[[ 'Win Rate',closed.length?winRate.toFixed(1)+'%':'—',wins.length+' wins / '+losses.length+' losses',winRate>=50&&closed.length?'green':''],['Profit Factor',profitFactor===null?'—':profitFactor.toFixed(2),'Gross profit ÷ gross loss · points'],['Net P/L',closed.length?fmt(net):'—','Closed outcomes · price points',closed.length?(net>=0?'green':'red'):''],['Max Drawdown',maxDrawdown===null?'—':fmt(maxDrawdown),'Maximum peak-to-trough decline · price points'],['Avg R Multiple',avgR===null?'—':avgR.toFixed(2)+'R',rTrades.length+' valid closed trades'],['Profit Factor (R)',profitFactorR===null?'—':grossLossR?profitFactorR.toFixed(2):grossProfitR?'∞':'—','Calculated in R multiples'],['Max Drawdown (R)',maxDrawdownR===null?'—':maxDrawdownR.toFixed(2)+'R','Chronological peak-to-trough R decline'],['Total Assessments',String(filtered.length),closed.length+' closed · '+filtered.filter(s=>s.outcome==='pending').length+' pending']]}/>
   <div className="page-two-col"><Panel title="Cumulative Outcome Curve · Price Points" icon={TrendingUp}><div className="performance-chart">{closed.length?<svg viewBox="0 0 620 190" preserveAspectRatio="none"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#20d18d" stopOpacity=".22"/><stop offset="1" stopColor="#20d18d" stopOpacity="0"/></linearGradient></defs><path d={path+' L600 190 L0 190 Z'} fill="url(#equityFill)"/><path d={path} fill="none" stroke="#2cdb98" strokeWidth="3" vectorEffect="non-scaling-stroke"/></svg>:<div className="empty-state"><Activity size={22}/><strong>{loading?'Loading outcomes':'No closed outcomes yet'}</strong><p>Curve appears after later completed MT5 candles hit TP1 or SL.</p></div>}</div><div className="chart-legend"><span>● Cumulative measured price points</span><span>● Not broker account equity</span></div></Panel><Panel title="Win / Loss Distribution" icon={BarChart3}>{closed.length?<><div className="winloss-bar"><i style={{width:winRate+'%'}}/><i style={{width:(100-winRate)+'%'}}/></div><div className="data-row"><span>Winning outcomes</span><b className="green">{wins.length} · {winRate.toFixed(1)}%</b></div><div className="data-row"><span>Losing outcomes</span><b className="red">{losses.length} · {(100-winRate).toFixed(1)}%</b></div></>:<div className="empty-state"><strong>No closed outcomes yet</strong><p>Distribution will appear after TP1 or SL is reached.</p></div>}<div className="data-row"><span>Pending setups</span><b>{filtered.filter(s=>s.outcome==='pending').length}</b></div><div className="data-row"><span>No-trade assessments</span><b>{filtered.filter(s=>s.outcome==='no_trade').length}</b></div></Panel></div>
   <div className="page-two-col"><Panel title="Performance by Asset" icon={Activity}><DataTable headers={['Asset','Assessments','Win Rate','Net P/L']} rows={assetRows}/></Panel><Panel title="Risk & Consistency" icon={ShieldCheck}><div className="data-row"><span>Average winning outcome</span><b className="green">{wins.length?fmt(grossProfit/wins.length):'—'}</b></div><div className="data-row"><span>Average losing outcome</span><b className="red">{losses.length?fmt(-grossLoss/losses.length):'—'}</b></div><div className="data-row"><span>Largest win</span><b>{wins.length?fmt(Math.max(...wins.map(s=>Number(s.pnl_points||0)))):'—'}</b></div><div className="data-row"><span>Largest loss</span><b>{losses.length?fmt(Math.min(...losses.map(s=>Number(s.pnl_points||0)))):'—'}</b></div><div className="data-row"><span>Net R</span><b>{rValues.length?(rValues.reduce((sum,value)=>sum+value,0)).toFixed(2)+'R':'—'}</b></div><div className="data-row"><span>BUY win rate (R)</span><b>{rWinRate(buyR)===null?'—':rWinRate(buyR).toFixed(1)+'%'}</b></div><div className="data-row"><span>SELL win rate (R)</span><b>{rWinRate(sellR)===null?'—':rWinRate(sellR).toFixed(1)+'%'}</b></div><div className="data-row"><span>Consecutive wins</span><b>N/A · sequence not tracked</b></div></Panel></div>
   <div className="page-two-col"><Panel title="BUY vs SELL Performance" icon={BarChart3}><div className="panel-heading"><span className="muted">Filtered closed signal outcomes</span><ExportButton rows={[['Side','Closed','Win Rate','Average R','Net P/L'],...sideRows]} filename="gold-ai-buy-sell-performance.csv"/></div><DataTable headers={['Side','Closed','Win Rate','Average R','Net P/L']} rows={sideRows}/></Panel><Panel title="Monthly Performance Report · UTC" icon={CalendarDays}><div className="panel-heading"><span className="muted">Grouped by UTC candle month</span><ExportButton rows={[['Month','Assessments','Closed','Win Rate','Net P/L points','Net R'],...monthlyRows]} filename="gold-ai-monthly-performance.csv"/></div><DataTable headers={['Month','Assessments','Closed','Win Rate','Net P/L','Net R']} rows={monthlyRows}/>{monthlyRows.length===0&&<div className="empty-state">No monthly records for the selected filters.</div>}</Panel></div>
