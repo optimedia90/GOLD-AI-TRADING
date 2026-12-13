@@ -296,3 +296,8 @@ button{font:inherit}
 .tv-chart-footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:7px 10px;border-top:1px solid rgba(133,157,184,.13);color:#8294a8;font-size:9px}
 .tv-chart-shell .tv-lightweight-charts{max-width:100%}
 @media(max-width:700px){.tv-chart-toolbar{align-items:flex-start;flex-direction:column}.tv-chart-canvas{height:430px;min-height:330px}.tv-chart-footer{font-size:8px}}
+
+
+.tv-rsi-pane{border-top:1px solid rgba(133,157,184,.16);background:#07111d;padding:6px 8px 0}
+.tv-rsi-pane>span{display:block;color:#a98be0;font-size:9px;font-weight:700;padding:2px 4px}
+.tv-rsi-canvas{width:100%;height:145px}
