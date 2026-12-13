@@ -990,6 +990,7 @@ async def historical_smc_backtest(
                 "message": market_data.get("message", f"Historical {timeframe} candles are unavailable."),
                 "symbol": symbol, "timeframe": "H1", "days_requested": days,
                 "data_source": sources,
+                "historical_only": True, "trade_ready": False, "paper_trade_created": False,
                 "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_smc_simulation_only"},
             }
         candles_by_timeframe[timeframe] = get_completed_candles(market_data.get("candles", []), timeframe)
