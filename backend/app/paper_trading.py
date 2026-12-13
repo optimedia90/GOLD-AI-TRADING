@@ -63,7 +63,8 @@ def init_paper_db() -> None:
             entry REAL NOT NULL, stop_loss REAL NOT NULL, take_profit REAL NOT NULL,
             exit_price REAL, units REAL NOT NULL, risk_amount REAL NOT NULL,
             pnl REAL, status TEXT NOT NULL CHECK(status IN ('open','closed')),
-            entry_time TEXT NOT NULL, exit_time TEXT, notes TEXT NOT NULL DEFAULT '')""")
+            entry_time TEXT NOT NULL, exit_time TEXT, notes TEXT NOT NULL DEFAULT '',
+            exit_reason TEXT NOT NULL DEFAULT 'manual')""")
         # Migrate databases created by earlier paper-account prototypes. CREATE TABLE IF NOT
         # EXISTS does not add columns, so upgrade the legacy four-column account in place.
         account_columns = {
@@ -78,6 +79,9 @@ def init_paper_db() -> None:
         for column, definition in migrations.items():
             if column not in account_columns:
                 conn.execute(f"ALTER TABLE paper_account ADD COLUMN {column} {definition}")
+        trade_columns = {row["name"] for row in conn.execute("PRAGMA table_info(paper_trades)").fetchall()}
+        if "exit_reason" not in trade_columns:
+            conn.execute("ALTER TABLE paper_trades ADD COLUMN exit_reason TEXT NOT NULL DEFAULT 'manual'")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
 
 
@@ -182,8 +186,10 @@ def get_trade(trade_id: int) -> dict[str, Any] | None:
 
 
 def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
-                slippage_price: Any = 0.0) -> dict[str, Any]:
+                slippage_price: Any = 0.0, exit_reason: str = "manual") -> dict[str, Any]:
     raw_exit = _positive(exit_price, "exit_price")
+    if not isinstance(exit_reason, str) or exit_reason not in {"manual", "stop_loss", "take_profit"}:
+        raise ValueError("exit_reason must be manual, stop_loss or take_profit.")
     spread = _nonnegative(spread_price, "spread_price")
     slippage = _nonnegative(slippage_price, "slippage_price")
     with _connect() as conn:
@@ -200,8 +206,8 @@ def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
         account = conn.execute("SELECT balance FROM paper_account WHERE id=1").fetchone()
         new_balance = float(account["balance"]) + pnl
         now = _now()
-        conn.execute("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',exit_time=? WHERE id=?",
-                     (fill, pnl, now, trade_id))
+        conn.execute("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',exit_time=?,exit_reason=? WHERE id=?",
+                     (fill, pnl, now, exit_reason, trade_id))
         conn.execute("UPDATE paper_account SET balance=?,updated_at=? WHERE id=1", (new_balance, now))
     return {"status": "ok", "trade": get_trade(trade_id), "account": get_account(),
             "fill_model": "exit adjusted by half spread plus adverse slippage",
