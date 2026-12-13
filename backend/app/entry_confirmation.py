@@ -107,18 +107,21 @@ def build_entry_confirmation(
 
     account_ok = (paper_account or {}).get("status") == "ok"
     risk_percent = float((paper_account or {}).get("risk_percent", 0.5)) if account_ok else 0.5
-    daily_limit = float((paper_account or {}).get("daily_loss_limit_percent", 2.0)) if account_ok else 2.0
+    configured_daily_limit = float((paper_account or {}).get("daily_loss_limit_percent", 2.0)) if account_ok else 2.0
+    daily_limit = min(configured_daily_limit, 2.0)
     open_positions = int((paper_account or {}).get("open_positions", 0)) if account_ok else 0
     daily_loss = (paper_account or {}).get("daily_loss_percent")
     daily_loss_ok = daily_loss is not None and float(daily_loss) < daily_limit
+    risk_policy_ok = 0 < risk_percent <= 0.5
     guard_ok = (risk_guard or {}).get("status") == "ok" and not (risk_guard or {}).get("kill_switch_enabled", True)
-    paper_capacity_ok = account_ok and open_positions == 0 and daily_loss_ok
+    paper_capacity_ok = account_ok and open_positions == 0 and daily_loss_ok and risk_policy_ok
     checks = {
         "confirmed_bos": bos_validation.get("status") == "confirmed",
         "directional_liquidity_sweep": matching_sweep and sweep_validation.get("status") == "confirmed",
         "order_block_or_fvg_retest": retest is not None,
         "multi_timeframe_alignment": mtf_aligned,
         "risk_guard_clear": guard_ok,
+        "risk_policy_within_limits": risk_policy_ok,
         "paper_account_ready": paper_capacity_ok,
     }
     eligible = direction in {"BUY", "SELL"} and all(checks.values())
@@ -173,11 +176,13 @@ def build_entry_confirmation(
         "risk": {
             "paper_account_status": (paper_account or {}).get("status", "not_initialized"),
             "risk_per_trade_percent": risk_percent,
+            "max_allowed_risk_per_trade_percent": 0.5,
             "daily_loss_limit_percent": daily_limit,
+            "configured_daily_loss_limit_percent": configured_daily_limit,
             "daily_loss_percent": daily_loss,
             "open_positions": open_positions,
             "max_open_positions": 1,
-            "risk_budget": round(float((paper_account or {}).get("balance", 0)) * risk_percent / 100, 2)
+            "risk_budget": round(float((paper_account or {}).get("balance", 0)) * min(risk_percent, 0.5) / 100, 2)
                            if account_ok else None,
             "guard_status": (risk_guard or {}).get("status", "unavailable"),
         },
