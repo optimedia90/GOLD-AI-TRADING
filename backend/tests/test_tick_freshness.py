@@ -105,16 +105,25 @@ def test_latest_signal_returns_wait_without_processing_stale_quote(monkeypatch):
     assert payload["broker_execution"]["orders_enabled"] is False
 
 
-def test_agent_analysis_is_blocked_for_stale_quote(monkeypatch):
-    monkeypatch.setattr(main, "get_tick", lambda symbol: {
-        "status": "stale",
-        "age_seconds": 121,
+def test_agent_analysis_uses_historical_candles_without_checking_live_tick(monkeypatch):
+    candles = [
+        {
+            "time": f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+            "open": 2000.0 + index,
+            "high": 2001.0 + index,
+            "low": 1999.0 + index,
+            "close": 2000.5 + index,
+        }
+        for index in range(20)
+    ]
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "source": "test MT5 historical candles", "candles": candles,
     })
     monkeypatch.setattr(
         main,
-        "get_candles",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            AssertionError("Agent candles must not be fetched for a stale quote")
+        "get_tick",
+        lambda symbol: (_ for _ in ()).throw(
+            AssertionError("Historical specialist analysis must not request a live tick")
         ),
     )
 
@@ -122,7 +131,8 @@ def test_agent_analysis_is_blocked_for_stale_quote(monkeypatch):
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["status"] == "unavailable"
-    assert payload["tick_status"] == "stale"
+    assert payload["status"] == "insufficient_data"
+    assert payload["completed_candles"] == 20
+    assert payload["historical_only"] is True
     assert payload["agents"] == []
     assert payload["master_controller"]["broker_execution"] is False
