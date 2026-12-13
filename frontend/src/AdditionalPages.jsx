@@ -237,6 +237,12 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
    ...(smcLayers.ob?(smcAnalysis?.zones?.bearish_order_blocks||[]).map(z=>({...z,label:'Bearish OB',color:'#ea5966'})):[])
   ].filter(z=>!z.invalidated&&!z.mitigated&&Number.isFinite(Number(z.low))&&Number.isFinite(Number(z.high))&&Number(z.high)>Number(z.low));
   const toTime=value=>typeof value==='number'?Math.floor(value):Math.floor(new Date(value).getTime()/1000);
+  const latestZoneByLabel=new Map();
+  for(const zone of zoneGroups){
+   const key=zone.label,current=latestZoneByLabel.get(key);
+   if(!current||toTime(zone.time)>toTime(current.time))latestZoneByLabel.set(key,zone);
+  }
+  const labelOrder=['Bullish OB','Bearish OB','Bullish FVG','Bearish FVG'];
   const draw=()=>{
    const width=host.clientWidth,height=host.clientHeight||520;
    if(!width||!height)return;
@@ -251,8 +257,14 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
     if(top==null||bottom==null||x2<=x)continue;
     const y=Math.max(0,Math.min(top,bottom)),h=Math.max(2,Math.min(height,Math.max(top,bottom))-y);
     if(y>height||y+h<0)continue;
-    const state=zone.partially_mitigated?' · partial':' · fresh';
-    rects.push('<g><rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+(x2-x).toFixed(1)+'" height="'+h.toFixed(1)+'" fill="'+zone.color+'" fill-opacity=".14" stroke="'+zone.color+'" stroke-opacity=".8" stroke-dasharray="4 3"/><text x="'+Math.min(width-110,x+5).toFixed(1)+'" y="'+Math.max(12,y+13).toFixed(1)+'" fill="'+zone.color+'" font-size="10" font-weight="700">'+zone.label+state+'</text></g>');
+    const state=zone.invalidated?'invalidated':zone.mitigated?'mitigated':zone.partially_mitigated?'partial':zone.fresh?'fresh':'active';
+    let label='';
+    if(latestZoneByLabel.get(zone.label)===zone){
+     const offset=labelOrder.indexOf(zone.label)*12;
+     const labelY=Math.min(height-3,Math.max(12,y+13+offset));
+     label='<text x="'+Math.min(width-125,x+5).toFixed(1)+'" y="'+labelY.toFixed(1)+'" fill="'+zone.color+'" font-size="10" font-weight="700">'+zone.label+' · '+state+'</text>';
+    }
+    rects.push('<g><rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+(x2-x).toFixed(1)+'" height="'+h.toFixed(1)+'" fill="'+zone.color+'" fill-opacity=".14" stroke="'+zone.color+'" stroke-opacity=".8" stroke-dasharray="4 3"/>'+label+'</g>');
    }
    svg.innerHTML=rects.join('');
   };
