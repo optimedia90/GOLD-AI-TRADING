@@ -117,6 +117,7 @@ def run_smc_backtest(
         risk_distance = abs(entry - stop)
         target = entry + sign * risk_distance * 2.0
         exit_price = None
+        exit_trigger_price = None
         exit_time = None
         outcome = "open"
         exit_index = len(h1) - 1
@@ -126,11 +127,13 @@ def run_smc_backtest(
             hit_stop = low <= stop if direction == "BUY" else high >= stop
             hit_target = high >= target if direction == "BUY" else low <= target
             if hit_stop:
-                outcome, exit_price, exit_index = "loss", stop, index
+                outcome, exit_trigger_price, exit_index = "loss", stop, index
+                exit_price = stop - sign * adverse_cost
                 exit_time = candle.get("time")
                 break
             if hit_target:
-                outcome, exit_price, exit_index = "win", target, index
+                outcome, exit_trigger_price, exit_index = "win", target, index
+                exit_price = target - sign * adverse_cost
                 exit_time = candle.get("time")
                 break
         pnl = ((float(exit_price) - entry) * sign) if exit_price is not None else None
@@ -138,7 +141,7 @@ def run_smc_backtest(
             "symbol": symbol, "timeframe": "H1", "direction": direction,
             "signal_time": signal_candle.get("time"), "entry_time": next_candle.get("time"),
             "exit_time": exit_time, "entry": round(entry, 5), "stop_loss": round(stop, 5),
-            "take_profit": round(target, 5), "exit_price": round(exit_price, 5) if exit_price is not None else None,
+            "take_profit": round(target, 5), "exit_trigger_price": round(exit_trigger_price, 5) if exit_trigger_price is not None else None,\n            "exit_price": round(exit_price, 5) if exit_price is not None else None,
             "outcome": outcome, "pnl_points": round(pnl, 5) if pnl is not None else None,
             "risk_points": round(risk_distance, 5),
             "r_multiple": round(pnl / risk_distance, 5) if pnl is not None else None,
@@ -177,7 +180,7 @@ def run_smc_backtest(
         "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
         "strategy": "BOS + directional liquidity sweep + OB/FVG retest + M5/M15/H1/H4 alignment",
         "metrics": metrics, "trades": trades,
-        "risk_model": {"risk_per_trade_percent_cap": 0.5, "daily_loss_limit_percent_cap": 2.0, "account_currency_pnl": False, "daily_loss_path_simulated": False},
+        "risk_model": {"risk_per_trade_percent_cap": 0.5, "daily_loss_limit_percent_cap": 2.0, "account_currency_pnl": False, "daily_loss_path_simulated": False, "commission_modeled": False},
         "historical_only": True, "trade_ready": False, "paper_trade_created": False,
         "broker_execution": broker,
     }
