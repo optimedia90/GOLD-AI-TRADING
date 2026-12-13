@@ -175,9 +175,9 @@ export default function AISignalsPage() {
           <Metric label="Eligible signals" value={shadowStats.eligible_signals ?? 0} detail="Candidate passed fixed filter"/>
           <Metric label="Closed shadow trades" value={shadowStats.closed_trades ?? 0} detail="TP1 / SL outcomes"/>
           <Metric label="Win rate" value={shadowStats.win_rate_percent == null ? '—' : shadowStats.win_rate_percent + '%'} detail="Closed shadow trades only"/>
-          <Metric label="Net R" value={(shadowStats.net_r ?? 0).toFixed(2) + 'R'} detail="Historical shadow outcomes"/>
-          <Metric label="Profit factor" value={shadowStats.profit_factor_r ?? '—'} detail="Gross profit R / gross loss R"/>
-          <Metric label="Max drawdown" value={(shadowStats.max_drawdown_r ?? 0).toFixed(2) + 'R'} detail="Closed-trade R sequence"/>
+          <Metric label="Net R" value={Number(shadowStats.closed_trades ?? 0) > 0 ? (shadowStats.net_r ?? 0).toFixed(2) + 'R' : '—'} detail="Historical shadow outcomes"/>
+          <Metric label="Profit factor" value={Number(shadowStats.closed_trades ?? 0) > 0 ? (shadowStats.profit_factor_r ?? '—') : '—'} detail="Gross profit R / gross loss R"/>
+          <Metric label="Max drawdown" value={Number(shadowStats.closed_trades ?? 0) > 0 ? (shadowStats.max_drawdown_r ?? 0).toFixed(2) + 'R' : '—'} detail="Closed-trade R sequence"/>
         </div>
         <div className="signal-reasons">
           <strong>{shadowStats.sample_warning || 'Shadow ledger is collecting observations.'}</strong>
