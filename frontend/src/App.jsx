@@ -626,6 +626,7 @@ function App() {
     roundTripMs: null, tickAgeMs: null, symbol: selectedSymbol,
   }
   const [terminalStatus, setTerminalStatus] = useState('checking')
+  const [calendarSummary, setCalendarSummary] = useState({ status: 'loading', message: 'Checking configured calendar…', nextEvent: null, eventCount: 0 })
   const [marketSession, setMarketSession] = useState({ status: 'loading', session: 'Loading…', active_sessions: [], local_session_times: {} })
   useEffect(() => {
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
@@ -645,6 +646,39 @@ function App() {
     }
     refreshSession()
     const timer = setInterval(refreshSession, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [])
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const refreshCalendarSummary = async () => {
+      try {
+        const response = await fetch(apiBase + '/api/v1/news/calendar?days=7', {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Calendar status request failed.')
+        if (cancelled) return
+        const now = Date.now()
+        const nextEvent = (Array.isArray(data.events) ? data.events : [])
+          .filter(event => Number.isFinite(Date.parse(event.time)) && Date.parse(event.time) >= now)
+          .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))[0] || null
+        const status = data.status || 'unavailable'
+        const message = status === 'ok'
+          ? (nextEvent ? 'Next: ' + nextEvent.currency + ' ' + nextEvent.title + ' · ' + new Date(nextEvent.time).toLocaleString() : 'No upcoming events listed in configured file; completeness is unverified.')
+          : status === 'stale' ? 'Calendar file is stale · event risk unknown'
+          : status === 'not_configured' ? 'Calendar not configured · event risk unknown'
+          : data.message || 'Calendar unavailable · event risk unknown'
+        setCalendarSummary({ status, message, nextEvent, eventCount: Number(data.count) || 0 })
+      } catch (error) {
+        if (!cancelled && error.name !== 'AbortError') {
+          setCalendarSummary({ status: 'error', message: error.message || 'Calendar unavailable · event risk unknown', nextEvent: null, eventCount: 0 })
+        }
+      }
+    }
+    refreshCalendarSummary()
+    const timer = setInterval(refreshCalendarSummary, 300000)
     return () => { cancelled = true; controller.abort(); clearInterval(timer) }
   }, [])
   const lastFeedUiUpdateRef = useRef(0)
@@ -881,9 +915,9 @@ function App() {
         </main>
       </div>
       <footer className="news-ticker">
-        <div className="ticker-label"><Activity size={16} /> Economic Calendar</div>
-        <span className="muted">Live calendar provider not connected — event times and impact are unavailable.</span>
-        <button onClick={() => setActiveNav("News & Calendar")}><CalendarDays size={15} /> Economic Calendar</button>
+        <div className="ticker-label"><Activity size={16} /> Economic Calendar · {calendarSummary.status.toUpperCase()}</div>
+        <span className="muted">{calendarSummary.message}</span>
+        <button onClick={() => setActiveNav("News & Calendar")}><CalendarDays size={15} /> View Calendar ({calendarSummary.eventCount})</button>
       </footer>
     </div>
   )
