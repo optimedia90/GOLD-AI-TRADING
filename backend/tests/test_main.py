@@ -164,7 +164,7 @@ def test_latest_signal_exposes_confluence_in_shadow_mode(monkeypatch):
     })
     monkeypatch.setattr(
         main, "generate_signal",
-        lambda data: {
+        lambda data, forming_candle_present=True: {
             "status": "setup", "direction": "BUY", "reason": "test setup",
             "entry": 2064.0, "stop_loss": 2060.0, "take_profits": [],
             "confidence": 75, "market_structure": {"trend": "unknown"},
