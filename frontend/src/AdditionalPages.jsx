@@ -794,10 +794,11 @@ function NewsPage() {
  const filtered=events.filter(event=>(impact==='All Impact'||event.impact===impact.toLowerCase())&&(currency==='All'||event.currency===currency)&&(!query||event.title.toLowerCase().includes(query.toLowerCase())))
  const highCount=events.filter(event=>event.impact==='high').length
  const mediumCount=events.filter(event=>event.impact==='medium').length
- const providerTag=calendarStatus==='ok'?(calendarProvider||'CONNECTED').toUpperCase():calendarStatus==='stale'?'STALE FEED':calendarStatus==='loading'?'CHECKING':calendarStatus==='not_configured'?'NOT CONFIGURED':'PROVIDER UNAVAILABLE'
+ const providerTag=calendarStatus==='ok'?'LOADED · COVERAGE UNVERIFIED':calendarStatus==='stale'?'STALE FEED':calendarStatus==='loading'?'CHECKING':calendarStatus==='not_configured'?'NOT CONFIGURED':'PROVIDER UNAVAILABLE'
+ const calendarStatusLabel=calendarStatus==='ok'?'LOADED · UNVERIFIED':calendarStatus.toUpperCase()
  return <div className="workspace-page">
   <PageHeading eyebrow="MACRO & EVENT INTELLIGENCE" title="News & Calendar" description="Economic events from the explicitly selected calendar provider. Missing or incomplete data never clears event risk." tag={providerTag}/>
-  <Metrics items={[[ 'Calendar Events',String(events.length),calendarProvider||'Selected provider'],['High Impact',String(highCount),'Configured currencies'],['Medium Impact',String(mediumCount),'Configured calendar events'],['Calendar Status',calendarStatus.toUpperCase(),calendarMessage]]}/>
+  <Metrics items={[[ 'Events Returned',String(events.length),calendarProvider||'Selected provider · coverage unverified'],['High Impact',String(highCount),'Among returned events only'],['Medium Impact',String(mediumCount),'Among returned events only'],['Calendar Status',calendarStatusLabel,calendarMessage]]}/>
   <div className="news-page-tabs">{['Economic Calendar','Market News','Event Risk Settings'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}</button>)}</div>
   {tab==='Economic Calendar'&&<Panel title="Economic Event Schedule · Next 7 Days" icon={CalendarDays}>
    <p className="muted-paragraph">{calendarMessage} Event times are displayed in your browser's local timezone.</p>
