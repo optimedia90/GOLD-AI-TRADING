@@ -224,6 +224,9 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
    const eq=Number(premiumDiscount.equilibrium);
    if(Number.isFinite(eq)){const line=api.candles.createPriceLine({price:eq,color:'#e6c36c',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Equilibrium · '+premiumDiscount.zone});lineRefs.current.push(line);}
   }
+  // Apply backend-confirmed SMC markers to the candlestick series.
+  // Keep markers chronological so the chart library can render them reliably.
+  markerRef.current?.setMarkers(markers.sort((a,b)=>a.time-b.time));
 
   if(!hasFitRef.current){chartRef.current?.timeScale().fitContent();hasFitRef.current=true}
  },[chartReady,candles,indicatorRows,indicators,smcLayers,smcAnalysis,asset]);
