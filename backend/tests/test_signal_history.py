@@ -398,7 +398,7 @@ def test_loss_analysis_groups_recorded_losses_and_reports_evidence_limits(tmp_pa
             ("2026-12-01T10:35:00+00:00", win_id),
         )
         connection.execute(
-            "UPDATE signal_history SET outcome='loss', pnl_points=-1, resolved_candle_time=? WHERE id=?",
+            "UPDATE signal_history SET outcome='loss', pnl_points=-1, resolved_candle_time=?, indicators_json='{}' WHERE id=?",
             ("2026-12-01T10:50:00+00:00", last_loss_id),
         )
 
