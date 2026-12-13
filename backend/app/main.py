@@ -19,6 +19,7 @@ from app.master_decision import apply_master_decision
 from app.risk_guard import get_risk_guard_state, set_kill_switch, evaluate_signal_risk
 from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry
+from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
@@ -52,6 +53,7 @@ app = FastAPI(
 
 init_db()
 init_shadow_db()
+init_paper_db()
 
 app.add_middleware(
     CORSMiddleware,
@@ -1191,6 +1193,66 @@ async def historical_backtest_export(
     writer.writerows(report["trades"])
     filename = f"backtest_{symbol}_{normalized}_{days}d.csv"
     return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/v1/paper/account", tags=["paper-trading"])
+async def paper_account_get() -> dict[str, Any]:
+    """Return the isolated virtual account; no broker account data is used."""
+    return get_paper_account()
+
+
+@app.post("/api/v1/paper/account", tags=["paper-trading"])
+async def paper_account_create(payload: dict[str, Any]) -> dict[str, Any]:
+    """Initialize a virtual account. Starting balance must be explicitly supplied."""
+    try:
+        account = create_paper_account(
+            payload.get("starting_balance"),
+            payload.get("currency", "USD"),
+            payload.get("risk_percent", 0.5),
+            payload.get("daily_loss_limit_percent", 2.0),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"status": "ok", "account": account,
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
+
+
+@app.post("/api/v1/paper/trades", tags=["paper-trading"])
+async def paper_trade_open(payload: dict[str, Any]) -> dict[str, Any]:
+    """Open one simulated position using risk-based virtual units, never broker lots."""
+    try:
+        result = open_paper_trade(
+            payload.get("symbol", "XAUUSD"), payload.get("direction"),
+            payload.get("entry"), payload.get("stop_loss"), payload.get("take_profit"),
+            payload.get("spread_price", 0.0), payload.get("slippage_price", 0.0),
+            payload.get("notes", ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return result
+
+
+@app.get("/api/v1/paper/trades", tags=["paper-trading"])
+async def paper_trade_list(
+    status: str | None = Query(default=None, pattern=r"^(open|closed)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, Any]:
+    """List virtual positions and closed paper-trade journal entries."""
+    return {"status": "ok", "items": list_paper_trades(status, limit),
+            "count": len(list_paper_trades(status, limit)),
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
+
+
+@app.post("/api/v1/paper/trades/{trade_id}/close", tags=["paper-trading"])
+async def paper_trade_close(trade_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    """Close a virtual position at a simulated exit price; never sends broker orders."""
+    try:
+        return close_paper_trade(
+            trade_id, payload.get("exit_price"),
+            payload.get("spread_price", 0.0), payload.get("slippage_price", 0.0),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/", include_in_schema=False)
