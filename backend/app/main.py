@@ -617,14 +617,14 @@ async def latest_signal(
             "broker_execution": {"enabled": False, "orders_enabled": False},
         }
 
-    # MT5 candle position 0 is still forming; only completed candles can resolve outcomes.
-    completed_candles = market_data["candles"][:-1]
+    # Exclude only a genuinely active candle; during market closure the final row may be complete.
+    completed_candles = get_completed_candles(market_data["candles"], normalized_timeframe)
     resolve_outcomes(symbol, normalized_timeframe, completed_candles)
     resolve_shadow_outcomes(symbol, normalized_timeframe, completed_candles)
     signal = (
         generate_btc_signal(market_data["candles"])
         if is_btc
-        else generate_signal(market_data["candles"])
+        else generate_signal(completed_candles, forming_candle_present=False)
     )
     signal["strategy_context"] = analyze_strategy_context(
         completed_candles, signal.get("candle_time")
