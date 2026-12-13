@@ -499,6 +499,74 @@ function BotsPanel({ timeframe, symbol }) {
   )
 }
 
+function EntryConfirmationPanel({ symbol, onOpenPaperTrading }) {
+  const [report, setReport] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\\/$/, '')
+    const load = async () => {
+      try {
+        const response = await fetch(apiBase + '/api/v1/setups/entry-confirmation?symbol=' + encodeURIComponent(symbol), {
+          signal: controller.signal, headers: { Accept: 'application/json' },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.detail || 'Entry confirmation request failed.')
+        if (!cancelled) { setReport(data); setError(''); setLoading(false) }
+      } catch (err) {
+        if (!cancelled && err.name !== 'AbortError') { setError(err.message); setReport(null); setLoading(false) }
+      }
+    }
+    load()
+    const timer = setInterval(load, 30000)
+    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+  }, [symbol])
+  const checks = report?.checks || {}
+  const checkLabels = {
+    confirmed_bos: 'Confirmed BOS',
+    directional_liquidity_sweep: 'Directional liquidity sweep',
+    order_block_or_fvg_retest: 'OB / FVG retest',
+    multi_timeframe_alignment: 'M5 / M15 / H1 / H4 alignment',
+    risk_guard_clear: 'Risk guard',
+    risk_policy_within_limits: 'Risk policy limits',
+    paper_account_ready: 'Paper account capacity',
+    fresh_h1_candle: 'Fresh completed H1 candle',
+    valid_stop_distance: 'Valid stop distance',
+  }
+  const eligible = report?.paper_setup_eligible === true
+  return (
+    <section className="panel entry-confirmation-panel">
+      <div className="panel-heading">
+        <div className="heading-label"><Crosshair size={17} className="gold-text" /> SMC Entry Confirmation</div>
+        <span className={'entry-status ' + (eligible ? 'eligible' : 'waiting')}>{eligible ? 'PAPER SETUP ELIGIBLE' : 'WAIT · NO SETUP'}</span>
+      </div>
+      <div className="entry-summary">
+        <div><small>{symbol} · H1 · Historical candles only</small><strong className={eligible ? (report.direction === 'BUY' ? 'green' : 'red') : 'wait'}>{report?.direction || (loading ? 'CHECKING' : 'UNAVAILABLE')}</strong><span>{report?.reason || error || 'Checking completed candles and risk gates…'}</span></div>
+        <div className="entry-freshness"><small>H1 DATA FRESHNESS</small><b className={report?.data_freshness?.status === 'fresh' ? 'green' : 'wait'}>{report?.data_freshness?.status === 'fresh' ? 'FRESH' : report?.data_freshness?.status === 'stale_or_invalid' ? 'STALE' : 'NOT VERIFIED'}</b><span>{Number.isFinite(report?.data_freshness?.age_seconds) ? Math.round(report.data_freshness.age_seconds / 3600) + 'h old' : '—'}</span></div>
+      </div>
+      <div className="entry-check-grid">
+        {Object.entries(checkLabels).map(([key, label]) => {
+          const value = checks[key]
+          if (value === undefined) return null
+          return <div key={key}><i className={value ? 'passed' : 'blocked'} /> <span>{label}</span><b>{value ? 'PASS' : 'WAIT'}</b></div>
+        })}
+      </div>
+      {eligible && <div className="entry-plan-grid">
+        <div><small>ENTRY REFERENCE</small><b>{report.plan?.entry_reference ?? '—'}</b></div>
+        <div><small>STOP LOSS</small><b>{report.plan?.stop_loss ?? '—'}</b></div>
+        {(report.plan?.take_profits || []).map((target, index) => <div key={index}><small>TP{index + 1}</small><b>{target}</b></div>)}
+      </div>}
+      <div className="entry-footer">
+        <span>Risk {report?.risk?.risk_per_trade_percent ?? '—'}% · Daily limit {report?.risk?.daily_loss_limit_percent ?? '—'}% · Broker orders OFF</span>
+        <button type="button" className="text-action" onClick={onOpenPaperTrading}>Open Paper Trading</button>
+      </div>
+      <p className="entry-disclaimer">Analysis only. Historical candle references are not executable quotes. This panel never opens a paper trade automatically.</p>
+    </section>
+  )
+}
+
 function MultiTimeframePanel({ symbol }) {
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -780,6 +848,7 @@ function App() {
               <div className="data-row"><span>Completed candles</span><b>{dashboardStructure.completedCandles || '—'}</b></div>
             </div>
             <MultiTimeframePanel symbol={selectedSymbol} />
+            <EntryConfirmationPanel symbol={selectedSymbol} onOpenPaperTrading={() => setActiveNav('Paper Trading')} />
             <div className="panel lower-panel">
               <div className="panel-heading"><div className="heading-label"><Activity size={17} className="gold-text" /> Today's Performance</div><span className="muted">SQLite history</span></div>
               <div className="empty-state">Performance metrics are not loaded yet. Open Performance to view persisted signal outcomes. No sample P/L is displayed.</div>
