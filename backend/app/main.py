@@ -320,12 +320,14 @@ async def market_data_structure(
 
     all_candles = market_data.get("candles", [])
     completed = get_completed_candles(all_candles, normalized_timeframe)
-    if len(completed) < 10:
+    # SMC context needs enough completed bars for stable swing structure and
+    # displacement/ATR-based zone analysis. Ten bars are not sufficient.
+    if len(completed) < 30:
         return {
             "status": "insufficient_data",
             "symbol": symbol,
             "timeframe": normalized_timeframe,
-            "message": "At least 10 completed candles are required for structure analysis.",
+            "message": "At least 30 completed candles are required for structure analysis.",
             "structure": {"status": "insufficient_data"},
             "liquidity": {"status": "insufficient_data"},
             "zones": {"status": "insufficient_data"},
