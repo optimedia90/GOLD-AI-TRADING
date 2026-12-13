@@ -50,8 +50,11 @@ def test_worker_publishes_last_cycle_health(monkeypatch):
 
     async def exercise():
         task = asyncio.create_task(worker.run_paper_monitor_worker())
+        # Let the worker coroutine run its startup reset before reading health state.
+        await asyncio.sleep(0)
         for _ in range(100):
-            if worker.get_paper_monitor_status()["last_cycle_completed_at"]:
+            status = worker.get_paper_monitor_status()
+            if status["last_status"] == "success" and status["last_cycle_completed_at"]:
                 break
             await asyncio.sleep(0.002)
         task.cancel()
