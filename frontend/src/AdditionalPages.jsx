@@ -75,9 +75,10 @@ function SMCStructurePanel({analysis,multiTimeframe,asset,timeframe}) {
      ['Alignment',(multiTimeframe.alignment||'unknown').toUpperCase(),'Agreement only; not probability'],
      ['Confluence score',(multiTimeframe.confluence_score??0)+' / '+(multiTimeframe.max_confluence_score??4),multiTimeframe.score_type||'Timeframe agreement']
     ]}/>
-    <DataTable headers={['Timeframe','Combined bias','Structure','EMA bias','Last completed candle']} rows={['M5','M15','H1','H4'].map(tf=>{const row=mtf[tf]||{};return [tf,(row.trend||'unknown').toUpperCase(),row.structure_trend||'—',row.ema_bias||'—',time(row.last_completed_candle_time)]})}/>
+    <DataTable headers={['Timeframe','Data status','Combined bias','Structure','EMA bias','Last completed candle']} rows={['M5','M15','H1','H4'].map(tf=>{const row=mtf[tf]||{};return [tf,row.status==='ok'?'Ready':row.status==='insufficient_data'?'Insufficient data':'Unavailable',(row.trend||'unknown').toUpperCase(),(row.structure_trend||'unknown').toUpperCase(),(row.ema_bias||'unknown').toUpperCase(),time(row.last_completed_candle_time)]})}/>
+    <p className="muted-paragraph">Timeframe data source: {['M5','M15','H1','H4'].map(tf=>tf+' '+(multiTimeframe.source_by_timeframe?.[tf]||'unknown')).join(' · ')}</p>
    </>}
-   <Disclaimer>Multi-timeframe agreement is a descriptive checklist, not a probability or guaranteed edge. Missing timeframes remain unknown and are never guessed.</Disclaimer>
+   <Disclaimer>Each timeframe uses completed candles only. Missing or insufficient data stays unknown; alignment is a descriptive checklist, not a probability or guaranteed edge. Historical candles do not confirm a live quote.</Disclaimer>
   </Panel>
  </>
 }
