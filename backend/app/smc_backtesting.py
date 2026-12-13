@@ -63,7 +63,7 @@ def run_smc_backtest(
     if any(not _valid_history(rows) for rows in histories.values() if rows):
         return {"status": "invalid_data", "message": "Historical candle rows must have ordered UTC timestamps and valid OHLC values.",
                 "symbol": symbol, "timeframe": "H1", "trades": [], "metrics": {},
-                "historical_only": True, "trade_ready": False, "broker_execution": broker}
+                "historical_only": True, "trade_ready": False, "paper_trade_created": False, "broker_execution": broker}
     if any(len(histories[tf]) < 30 for tf in TIMEFRAMES) or len(h1) < 42:
         return {"status": "insufficient_data", "message": "At least 30 candles per timeframe and 42 H1 candles are required.",
                 "symbol": symbol, "timeframe": "H1", "candles_by_timeframe": {tf: len(rows) for tf, rows in histories.items()},
@@ -177,6 +177,7 @@ def run_smc_backtest(
         "cost_model": {"spread_price": spread_price, "slippage_price": slippage_price},
         "strategy": "BOS + directional liquidity sweep + OB/FVG retest + M5/M15/H1/H4 alignment",
         "metrics": metrics, "trades": trades,
+        "risk_model": {"risk_per_trade_percent_cap": 0.5, "daily_loss_limit_percent_cap": 2.0, "account_currency_pnl": False, "daily_loss_path_simulated": False},
         "historical_only": True, "trade_ready": False, "paper_trade_created": False,
         "broker_execution": broker,
     }
