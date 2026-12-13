@@ -143,11 +143,11 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
  },[]);
  useEffect(()=>{
   if(!chartReady||!seriesRef.current||!candles?.length)return;
+  const api=seriesRef.current;
   lineRefs.current.forEach(line=>api.candles.removePriceLine(line));lineRefs.current=[];
   const clean=candles.filter(c=>Number.isFinite(Number(c.time))&&[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v)))).map(c=>({time:Math.floor(Number(c.time)),open:Number(c.open),high:Number(c.high),low:Number(c.low),close:Number(c.close)})).sort((a,b)=>a.time-b.time);
   if(!clean.length)return;
   const unique=clean.filter((c,i)=>!i||c.time!==clean[i-1].time);
-  const api=seriesRef.current;
   api.candles.setData(unique);
   volumeRef.current.setData(candles.filter(c=>Number.isFinite(Number(c.time))).map(c=>({time:Math.floor(Number(c.time)),value:Number(c.tick_volume||0),color:Number(c.close)>=Number(c.open)?'rgba(22,199,132,.48)':'rgba(234,89,102,.48)'})).sort((a,b)=>a.time-b.time).filter((c,i,a)=>!i||c.time!==a[i-1].time));
   const rows=(indicatorRows||[]).filter(r=>Number.isFinite(Number(r.time))).map(r=>({time:Math.floor(Number(r.time)),...r}));
