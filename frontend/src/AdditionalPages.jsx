@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } from 'lightweight-charts'
 import {
  Activity, AlertTriangle, ArrowUpRight, BarChart3, BellRing,
- Bot, Brain, CalendarDays, CheckCircle2, Download,
+ Bot, Brain, CalendarDays, CheckCircle2, Crosshair, Download,
  Gauge, Layers3, LineChart, Newspaper, Play, RefreshCw, Search, Settings2,
  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target,
  TrendingUp, Zap
