@@ -110,7 +110,7 @@ function SMCChartOverlay({candles,min,max,enabled}) {
 
 
 function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset,timeframe}) {
- const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false);
+ const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef('');
  const [chartReady,setChartReady]=useState(false),[lastCrosshair,setLastCrosshair]=useState(null);
  useEffect(()=>{
   if(!containerRef.current)return;
@@ -144,6 +144,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,asset
  useEffect(()=>{
   if(!chartReady||!seriesRef.current||!candles?.length)return;
   const api=seriesRef.current;
+  const selection=asset+'|'+timeframe;if(selectionRef.current!==selection){selectionRef.current=selection;hasFitRef.current=false}
   lineRefs.current.forEach(line=>api.candles.removePriceLine(line));lineRefs.current=[];
   const toChartTime=value=>typeof value==='number'?Math.floor(value):Math.floor(Date.parse(value)/1000);
   const clean=candles.filter(c=>Number.isFinite(toChartTime(c.time))&&[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v)))).map(c=>({time:toChartTime(c.time),open:Number(c.open),high:Number(c.high),low:Number(c.low),close:Number(c.close)})).sort((a,b)=>a.time-b.time);
@@ -204,6 +205,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
   const controller=new AbortController()
   let requestInFlight=false
   let initialLoad=true
+  setCandles([]);setIndicatorRows([]);setIndicatorStatus('loading')
   const loadCandles=async()=>{
    if(requestInFlight||controller.signal.aborted)return
    requestInFlight=true
