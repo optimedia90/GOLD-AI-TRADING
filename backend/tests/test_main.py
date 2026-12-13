@@ -996,3 +996,42 @@ def test_market_data_structure_fails_closed_with_too_few_completed_candles(monke
     assert payload["status"] == "insufficient_data"
     assert payload["completed_candles"] == 10
     assert payload["trade_ready"] is False
+
+def test_market_data_diagnostics_separates_terminal_candles_and_live_quote(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import app.main as main
+
+    candle_time = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat()
+    monkeypatch.setattr(main, "connection_status", lambda: {
+        "status": "connected", "connected": True, "provider": "MetaTrader 5"
+    })
+    monkeypatch.setattr(main, "get_candles", lambda symbol, timeframe, count: {
+        "status": "ok", "source": "MetaTrader 5 terminal", "count": 1,
+        "candles": [{
+            "time": candle_time, "open": 2300.0, "high": 2310.0,
+            "low": 2290.0, "close": 2305.0,
+        }],
+    })
+    monkeypatch.setattr(main, "get_tick", lambda symbol: {
+        "status": "stale", "message": "MT5 quote is stale.",
+        "age_seconds": 14400,
+    })
+
+    response = client.get("/api/v1/market-data/diagnostics?symbol=XAUUSD&timeframe=H1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["terminal"]["status"] == "connected"
+    assert payload["historical_candles"]["status"] == "available"
+    assert payload["historical_candles"]["freshness"] == "stale"
+    assert payload["historical_candles"]["count"] == 1
+    assert payload["live_quote"]["status"] == "stale"
+    assert payload["broker_execution"]["enabled"] is False
+    assert payload["broker_execution"]["orders_enabled"] is False
+
+
+def test_market_data_diagnostics_rejects_unsupported_timeframe():
+    response = client.get("/api/v1/market-data/diagnostics?symbol=XAUUSD&timeframe=M30X")
+
+    assert response.status_code == 422
+
