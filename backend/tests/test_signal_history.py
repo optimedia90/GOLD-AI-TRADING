@@ -371,3 +371,59 @@ def test_history_stats_excludes_resolved_records_without_pnl(tmp_path, monkeypat
     assert stats["win_rate_percent"] == 0.0
     assert stats["net_points"] == -2.0
     assert stats["r_metrics"]["valid_closed_trades"] == 1
+
+
+def test_loss_analysis_groups_recorded_losses_and_reports_evidence_limits(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "loss-analysis.db"))
+    store.init_db()
+    buy_id = store.record_signal("XAUUSD", "M5", _signal("BUY", "2026-12-01T10:00:00+00:00"))
+    sell_id = store.record_signal("XAUUSD", "M15", _signal("SELL", "2026-12-01T10:15:00+00:00"))
+    with store._database() as connection:
+        connection.execute(
+            "UPDATE signal_history SET outcome='loss', pnl_points=-2, resolved_candle_time=?, "
+            "reason=?, method=?, indicators_json=? WHERE id=?",
+            ("2026-12-01T10:05:00+00:00", "BOS failed after retest", "smc_rules",
+             '{"rsi_14":72,"trend":"bearish"}', buy_id),
+        )
+        connection.execute(
+            "UPDATE signal_history SET outcome='loss', pnl_points=-3, resolved_candle_time=?, "
+            "reason=?, method=?, indicators_json=? WHERE id=?",
+            ("2026-12-01T10:20:00+00:00", "BOS failed after retest", "smc_rules",
+             '{"rsi_14":68}', sell_id),
+        )
+
+    report = store.loss_analysis_stats("XAUUSD")
+    assert report["losses_analyzed"] == 2
+    assert report["by_direction"]["BUY"]["trades"] == 1
+    assert report["by_timeframe"]["M15"]["net_points"] == -3.0
+    assert report["by_method"]["smc_rules"]["trades"] == 2
+    assert report["repeated_reasons"][0]["count"] == 2
+    assert report["evidence_coverage"]["records_with_indicator_data"] == 2
+    assert report["sample_warning"].startswith("Fewer than 30")
+    assert report["broker_execution"]["orders_enabled"] is False
+
+
+def test_loss_analysis_excludes_wins_and_supports_empty_history(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "loss-analysis-empty.db"))
+    store.init_db()
+    store.record_signal("XAUUSD", "M15", _signal("BUY"))
+    report = store.loss_analysis_stats()
+    assert report["losses_analyzed"] == 0
+    assert report["by_direction"] == {}
+    assert report["recent_losses"] == []
+    assert report["loss_streak"]["current"] == 0
+
+
+def test_loss_analysis_filters_symbol_and_timeframe(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGNAL_DB_PATH", str(tmp_path / "loss-analysis-filter.db"))
+    store.init_db()
+    first = store.record_signal("XAUUSD", "M5", _signal("BUY"))
+    second = store.record_signal("BTCUSDT", "M15", _signal("BUY", "2026-12-01T10:15:00+00:00"))
+    with store._database() as connection:
+        connection.executemany(
+            "UPDATE signal_history SET outcome='loss',pnl_points=-1 WHERE id=?",
+            [(first,), (second,)],
+        )
+    report = store.loss_analysis_stats("XAUUSD", "M5")
+    assert report["losses_analyzed"] == 1
+    assert report["recent_losses"][0]["symbol"] == "XAUUSD"
