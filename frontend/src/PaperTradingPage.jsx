@@ -28,6 +28,7 @@ function Metric({ label, value, detail, tone = '' }) {
 
 export default function PaperTradingPage() {
   const [account, setAccount] = useState(null)
+  const [monitorStatus, setMonitorStatus] = useState(null)
   const [openTrades, setOpenTrades] = useState([])
   const [closedTrades, setClosedTrades] = useState([])
   const [form, setForm] = useState(EMPTY_FORM)
@@ -50,6 +51,7 @@ export default function PaperTradingPage() {
       setOpenTrades(openData.items || [])
       setClosedTrades(closedData.items || [])
       setError('')
+      request('/api/v1/paper/monitor/status').then(setMonitorStatus).catch(() => setMonitorStatus(null))
     } catch (err) {
       setError(err.message || 'Unable to load paper account.')
     } finally {
@@ -157,6 +159,22 @@ export default function PaperTradingPage() {
           </div>
 
           <div className="paper-mode-strip"><ShieldCheck size={16}/><span><b>Paper-only protection active</b> — virtual units are used, not broker lots. Automatic SL/TP monitoring runs only while the backend is online.</span><span className="paper-mode-pill">BROKER ORDERS OFF</span></div>
+
+          <div className="paper-monitor-status" aria-live="polite">
+            <div className="paper-monitor-heading">
+              <div><span className="paper-section-kicker">AUTOMATIC SL / TP MONITOR</span><strong>{monitorStatus?.running ? 'Worker running' : monitorStatus?.enabled ? 'Worker not running' : monitorStatus ? 'Monitor disabled' : 'Status unavailable'}</strong></div>
+              <span className={'paper-monitor-indicator ' + (monitorStatus?.running ? 'online' : 'offline')}>{monitorStatus?.running ? 'ACTIVE' : 'CHECK STATUS'}</span>
+            </div>
+            <div className="paper-monitor-details">
+              <span>Cycle: <b>{monitorStatus?.last_status || 'Waiting'}</b></span>
+              <span>Interval: <b>{Number.isFinite(Number(monitorStatus?.interval_seconds)) ? Number(monitorStatus.interval_seconds) + ' sec' : '—'}</b></span>
+              <span>Last check: <b>{dateTime(monitorStatus?.last_cycle_completed_at)}</b></span>
+              <span>Checked: <b>{Number(monitorStatus?.last_checked_positions || 0)}</b></span>
+              <span>Auto-closed: <b>{Number(monitorStatus?.last_closed_positions || 0)}</b></span>
+            </div>
+            {monitorStatus?.last_error && <p className="paper-monitor-error">{monitorStatus.last_error}</p>}
+            <p className="paper-monitor-note">{openTrades.length ? 'Open virtual positions are checked only against fresh, valid MT5 quotes.' : 'No open positions to monitor. A successful cycle does not mean a market quote was received.'}</p>
+          </div>
 
           <div className="paper-layout">
             <section className="paper-card">
