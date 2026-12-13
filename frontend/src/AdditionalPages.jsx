@@ -31,48 +31,56 @@ function DataTable({headers,rows}) {
 function Switch({value,onChange,label}) { return <button type="button" role="switch" aria-checked={value} aria-label={label} className={'switch '+(value?'on':'')} onClick={()=>onChange(!value)}><i/></button> }
 
 
-function SMCStructurePanel({candles,asset,timeframe}) {
- const bars=(candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));
- const pivots=[]; const swing=2;
- for(let i=swing;i<bars.length-swing;i++){
-  const w=bars.slice(i-swing,i+swing+1),h=Number(bars[i].high),l=Number(bars[i].low);
-  if(w.every((c,j)=>j===swing||h>Number(c.high)))pivots.push({type:'high',index:i,time:bars[i].time,price:h});
-  if(w.every((c,j)=>j===swing||l<Number(c.low)))pivots.push({type:'low',index:i,time:bars[i].time,price:l});
- }
- const highs=pivots.filter(p=>p.type==='high'),lows=pivots.filter(p=>p.type==='low'),last=bars[bars.length-1];
- const hh=highs.slice(-2),ll=lows.slice(-2);
- const highStructure=hh.length===2?(hh[1].price>hh[0].price?'HH':hh[1].price<hh[0].price?'LH':'EQH'):'—';
- const lowStructure=ll.length===2?(ll[1].price>ll[0].price?'HL':ll[1].price<ll[0].price?'LL':'EQL'):'—';
- const trend=highStructure==='HH'&&lowStructure==='HL'?'Bullish':highStructure==='LH'&&lowStructure==='LL'?'Bearish':'Ranging / mixed';
- const bos=last&&highs.length&&Number(last.close)>highs[highs.length-1].price?{side:'Bullish',level:highs[highs.length-1].price}:last&&lows.length&&Number(last.close)<lows[lows.length-1].price?{side:'Bearish',level:lows[lows.length-1].price}:null;
- const choch=bos&&((bos.side==='Bullish'&&trend==='Bearish')||(bos.side==='Bearish'&&trend==='Bullish'))?bos:null;
- const tolerance=Math.max(asset==='XAUUSD'?0.15:0.001,(last?Number(last.close):1)*0.00015);
- const pairs=points=>{const out=[];for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++)if(Math.abs(points[i].price-points[j].price)<=tolerance)out.push((points[i].price+points[j].price)/2);return out};
- const eqh=pairs(highs),eql=pairs(lows);
- const sweep=last&&highs.length&&Number(last.high)>highs[highs.length-1].price&&Number(last.close)<highs[highs.length-1].price?{label:'Buy-side sweep',level:highs[highs.length-1].price}:last&&lows.length&&Number(last.low)<lows[lows.length-1].price&&Number(last.close)>lows[lows.length-1].price?{label:'Sell-side sweep',level:lows[lows.length-1].price}:null;
- const fvgs=[];
- for(let i=Math.max(2,bars.length-30);i<bars.length;i++){const a=bars[i-2],c=bars[i];if(Number(c.low)>Number(a.high))fvgs.push({side:'Bullish FVG',low:Number(a.high),high:Number(c.low),time:c.time});if(Number(c.high)<Number(a.low))fvgs.push({side:'Bearish FVG',low:Number(c.high),high:Number(a.low),time:c.time})}
- const atr=bars.length>=15?bars.slice(-14).reduce((s,c)=>s+Number(c.high)-Number(c.low),0)/14:null,obs=[];
- if(atr)for(let i=Math.max(1,bars.length-25);i<bars.length-1;i++){const p=bars[i],n=bars[i+1],body=Math.abs(Number(n.close)-Number(n.open));if(body>=atr*.8&&Number(p.close)<Number(p.open)&&Number(n.close)>Number(n.open))obs.push({side:'Bullish OB candidate',low:Number(p.low),high:Number(p.open),time:p.time});if(body>=atr*.8&&Number(p.close)>Number(p.open)&&Number(n.close)<Number(n.open))obs.push({side:'Bearish OB candidate',low:Number(p.open),high:Number(p.high),time:p.time})}
- const fmt=v=>Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}), unavailable=bars.length<12;
- const rows=[['Structure',trend,highStructure+' / '+lowStructure],['BOS',bos?bos.side+' · '+fmt(bos.level):'Not detected','Close beyond latest confirmed swing'],['CHoCH',choch?choch.side+' · '+fmt(choch.level):'Not detected','Break opposite to detected trend'],['Liquidity sweep',sweep?sweep.label+' · '+fmt(sweep.level):'Not detected','Wick crosses pivot; candle closes back inside'],['Equal highs / lows',eqh.length+' EQH · '+eql.length+' EQL','Potential BSL / SSL pools']];
- return <Panel title="Smart Money Concepts · Structure & Liquidity" icon={Target}>
-  <div className="data-row"><span>Source</span><b>{asset} · {timeframe} · {bars.length} historical candles</b></div>
-  {unavailable?<div className="empty-state">Not enough candles for confirmed swing analysis.</div>:<>
-   <DataTable headers={['Analysis','Reading','Interpretation']} rows={rows}/>
-   <div className="page-two-col">
-    <div><b className="gold-text">Support / Resistance pivots</b>{[...lows.slice(-3).map(p=>['Support',p.price]),...highs.slice(-3).map(p=>['Resistance',p.price])].map((p,i)=><div className="data-row" key={p[0]+i}><span>{p[0]}</span><b>{fmt(p[1])}</b></div>)}</div>
-    <div><b className="gold-text">Liquidity pools</b>{[...eqh.slice(-3).map(v=>['EQH',v]),...eql.slice(-3).map(v=>['EQL',v])].map((p,i)=><div className="data-row" key={p[0]+i}><span>{p[0]}</span><b>{fmt(p[1])}</b></div>)}{!eqh.length&&!eql.length&&<p className="muted-paragraph">No equal-high / equal-low pairs within tolerance.</p>}</div>
-   </div>
-   <div className="page-two-col">
-    <div><b className="gold-text">Fair Value Gaps · last 30 candles</b>{fvgs.slice(-5).reverse().map((z,i)=><div className="zone-row" key={z.time+i}><span>{z.side}</span><b>{fmt(z.low)} – {fmt(z.high)}</b><small>{new Date(z.time).toLocaleString()}</small></div>)}{!fvgs.length&&<p className="muted-paragraph">No three-candle gap detected.</p>}</div>
-    <div><b className="gold-text">Order Block candidates · heuristic</b>{obs.slice(-5).reverse().map((z,i)=><div className="zone-row" key={z.time+i}><span>{z.side}</span><b>{fmt(z.low)} – {fmt(z.high)}</b><small>{new Date(z.time).toLocaleString()}</small></div>)}{!obs.length&&<p className="muted-paragraph">No displacement-backed candidate detected.</p>}</div>
-   </div>
-  </>}
-  <Disclaimer>These are transparent OHLC heuristics, not proof of institutional order flow. Zones require review and are not trade instructions. Signal generation remains blocked unless the backend verifies a fresh quote.</Disclaimer>
- </Panel>
+function SMCStructurePanel({analysis,multiTimeframe,asset,timeframe}) {
+ const structure=analysis?.structure||{},liquidity=analysis?.liquidity||{},zones=analysis?.zones||{},pd=analysis?.premium_discount||{};
+ const fmt=value=>Number.isFinite(Number(value))?Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
+ const time=value=>{if(!value)return '—';const parsed=typeof value==='number'?new Date(value<1e12?value*1000:value):new Date(value);return Number.isNaN(parsed.getTime())?'—':parsed.toLocaleString()};
+ const zoneRows=(items,label)=>Array.isArray(items)?items.slice().reverse().map((z,i)=>[label,fmt(z.low)+' – '+fmt(z.high),z.invalidated?'Invalidated':z.mitigated?'Mitigated':z.partially_mitigated?'Partial '+(z.mitigation_percent??'')+'%':z.fresh?'Fresh':'Active',String(z.age_bars??'—')+' bars',time(z.time)]):[];
+ const allZones=[...zoneRows(zones.bullish_order_blocks,'Bullish OB'),...zoneRows(zones.bearish_order_blocks,'Bearish OB'),...zoneRows(zones.bullish_fvgs,'Bullish FVG'),...zoneRows(zones.bearish_fvgs,'Bearish FVG')];
+ const event=structure.choch||structure.bos,validation=structure.bos_validation||{},sweep=liquidity.liquidity_sweep,sweepValidation=liquidity.sweep_validation||{};
+ const mtf=multiTimeframe?.timeframes||{};
+ return <>
+  <Panel title="Smart Money Concepts · Backend Structure" icon={Target}>
+   <div className="data-row"><span>Source</span><b>{asset} · {timeframe} · {analysis?.completed_candles??0} completed candles</b></div>
+   {analysis?.status!=='ok'?<div className="empty-state">{analysis?.message||'Historical structure analysis is unavailable.'}</div>:<>
+    <Metrics items={[
+     ['Market structure',(structure.trend||'unknown').toUpperCase(),(structure.high_structure||'—')+' / '+(structure.low_structure||'—')],
+     ['Break event',event?(structure.choch?'CHoCH':'BOS')+' '+String(event.direction||'').toUpperCase():'None detected',event?'Level '+fmt(event.level):'No confirmed break'],
+     ['BOS validation',validation.status||'not_present',(validation.confirmation_closes??0)+' / '+(validation.required_closes??2)+' closes'],
+     ['Liquidity sweep',sweep?String(sweep.type).replace('_',' ').toUpperCase():'None detected',sweepValidation.status||'not_present'],
+     ['Premium / Discount',(pd.zone||'unknown').toUpperCase(),pd.position_percent==null?'Range position unavailable':fmt(pd.position_percent)+'%']
+    ]}/>
+    <div className="page-two-col">
+     <div><b className="gold-text">Confirmed swing highs</b>{(structure.swing_highs||[]).map((p,i)=><div className="data-row" key={'sh'+i}><span>SH · {time(p.time)}</span><b>{fmt(p.price)}</b></div>)}</div>
+     <div><b className="gold-text">Confirmed swing lows</b>{(structure.swing_lows||[]).map((p,i)=><div className="data-row" key={'sl'+i}><span>SL · {time(p.time)}</span><b>{fmt(p.price)}</b></div>)}</div>
+    </div>
+    <div className="page-two-col">
+     <div><b className="gold-text">Support / Resistance</b>{(liquidity.support||[]).map((p,i)=><div className="data-row" key={'sup'+i}><span>Support</span><b>{fmt(p.price)}</b></div>)}{(liquidity.resistance||[]).map((p,i)=><div className="data-row" key={'res'+i}><span>Resistance</span><b>{fmt(p.price)}</b></div>)}</div>
+     <div><b className="gold-text">Liquidity pools</b>{(liquidity.equal_highs||[]).map((p,i)=><div className="data-row" key={'eqh'+i}><span>BSL · {p.touches||2} touches</span><b>{fmt(p.level)}</b></div>)}{(liquidity.equal_lows||[]).map((p,i)=><div className="data-row" key={'eql'+i}><span>SSL · {p.touches||2} touches</span><b>{fmt(p.level)}</b></div>)}{!(liquidity.equal_highs||[]).length&&!(liquidity.equal_lows||[]).length&&<p className="muted-paragraph">No equal-high / equal-low pools detected.</p>}{sweep&&<div className="data-row"><span>Sweep level · {sweepValidation.status}</span><b>{fmt(sweep.level)}</b></div>}</div>
+    </div>
+    <div className="data-row"><span>Dealing range</span><b>{fmt(pd.range_low)} – {fmt(pd.range_high)} · EQ {fmt(pd.equilibrium)}</b></div>
+    <p className="muted-paragraph">Latest completed candle: {time(analysis.latest_completed_candle_time)} · Historical-only analysis.</p>
+   </>}
+   <Disclaimer>Backend-confirmed candle calculations are technical heuristics, not proof of institutional order flow. A weak/unconfirmed BOS is not a trade trigger. Broker execution remains disabled.</Disclaimer>
+  </Panel>
+  <Panel title="Order Blocks & Fair Value Gaps · Zone Status" icon={Layers3}>
+   {allZones.length?<DataTable headers={['Zone','Price range','State','Age','Created']} rows={allZones}/>:<div className="empty-state">No valid order-block or FVG zones were returned for this candle window.</div>}
+   <p className="muted-paragraph">Only non-invalidated, non-fully-mitigated zones are drawn on the chart. Partial mitigation remains visible and is labelled in this table.</p>
+  </Panel>
+  <Panel title="Multi-Timeframe Confluence · M5 / M15 / H1 / H4" icon={Activity}>
+   {!multiTimeframe?<div className="empty-state">Loading multi-timeframe completed-candle analysis…</div>:<>
+    <Metrics items={[
+     ['Higher timeframe bias',(multiTimeframe.higher_timeframe_bias||'unknown').toUpperCase(),'H1 + H4'],
+     ['Lower timeframe bias',(multiTimeframe.lower_timeframe_bias||'unknown').toUpperCase(),'M5 + M15'],
+     ['Alignment',(multiTimeframe.alignment||'unknown').toUpperCase(),'Agreement only; not probability'],
+     ['Confluence score',(multiTimeframe.confluence_score??0)+' / '+(multiTimeframe.max_confluence_score??4),multiTimeframe.score_type||'Timeframe agreement']
+    ]}/>
+    <DataTable headers={['Timeframe','Combined bias','Structure','EMA bias','Last completed candle']} rows={['M5','M15','H1','H4'].map(tf=>{const row=mtf[tf]||{};return [tf,(row.trend||'unknown').toUpperCase(),row.structure_trend||'—',row.ema_bias||'—',time(row.last_completed_candle_time)]})}/>
+   </>}
+   <Disclaimer>Multi-timeframe agreement is a descriptive checklist, not a probability or guaranteed edge. Missing timeframes remain unknown and are never guessed.</Disclaimer>
+  </Panel>
+ </>
 }
-
 
 function SMCChartOverlay({candles,min,max,enabled}) {
  const bars=(candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));
@@ -110,7 +118,7 @@ function SMCChartOverlay({candles,min,max,enabled}) {
 
 
 function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAnalysis,asset,timeframe}) {
- const containerRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef(''),zoomSpacingRef=useRef(9),rsiContainerRef=useRef(null),rsiChartRef=useRef(null),rsiSeriesRef=useRef(null),drawingModeRef=useRef(''),drawingPointsRef=useRef([]),manualDrawingsRef=useRef([]);
+ const containerRef=useRef(null),zoneOverlayRef=useRef(null),chartRef=useRef(null),seriesRef=useRef(null),volumeRef=useRef(null),markerRef=useRef(null),lineRefs=useRef([]),hasFitRef=useRef(false),selectionRef=useRef(''),zoomSpacingRef=useRef(9),rsiContainerRef=useRef(null),rsiChartRef=useRef(null),rsiSeriesRef=useRef(null),drawingModeRef=useRef(''),drawingPointsRef=useRef([]),manualDrawingsRef=useRef([]);
  const [chartReady,setChartReady]=useState(false),[lastCrosshair,setLastCrosshair]=useState(null),[drawingMode,setDrawingMode]=useState('');
  useEffect(()=>{drawingModeRef.current=drawingMode;drawingPointsRef.current=[]},[drawingMode]);
  useEffect(()=>{
@@ -226,9 +234,44 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
 
   if(!hasFitRef.current){chartRef.current?.timeScale().fitContent();hasFitRef.current=true}
  },[chartReady,candles,indicatorRows,indicators,smcLayers,smcAnalysis,asset]);
+ useEffect(()=>{
+  const svg=zoneOverlayRef.current,chart=chartRef.current,series=seriesRef.current?.candles,host=containerRef.current;
+  if(!svg||!chart||!series||!host)return;
+  const zoneGroups=[
+   ...(smcLayers.fvg?(smcAnalysis?.zones?.bullish_fvgs||[]).map(z=>({...z,label:'Bullish FVG',color:'#16c784'})):[]),
+   ...(smcLayers.fvg?(smcAnalysis?.zones?.bearish_fvgs||[]).map(z=>({...z,label:'Bearish FVG',color:'#ea5966'})):[]),
+   ...(smcLayers.ob?(smcAnalysis?.zones?.bullish_order_blocks||[]).map(z=>({...z,label:'Bullish OB',color:'#16c784'})):[]),
+   ...(smcLayers.ob?(smcAnalysis?.zones?.bearish_order_blocks||[]).map(z=>({...z,label:'Bearish OB',color:'#ea5966'})):[])
+  ].filter(z=>!z.invalidated&&!z.mitigated&&Number.isFinite(Number(z.low))&&Number.isFinite(Number(z.high))&&Number(z.high)>Number(z.low));
+  const toTime=value=>typeof value==='number'?Math.floor(value):Math.floor(new Date(value).getTime()/1000);
+  const draw=()=>{
+   const width=host.clientWidth,height=host.clientHeight||520;
+   if(!width||!height)return;
+   svg.setAttribute('viewBox','0 0 '+width+' '+height);
+   const last=candles?.[candles.length-1],lastTime=last?toTime(last.time):null;
+   const right=lastTime==null?width:(chart.timeScale().timeToCoordinate(lastTime)??width);
+   const rects=[];
+   for(const zone of zoneGroups){
+    const startTime=toTime(zone.time),rawX=chart.timeScale().timeToCoordinate(startTime);
+    const x=Math.max(0,rawX==null?0:rawX),x2=Math.min(width,Math.max(x+3,right??width));
+    const top=series.priceToCoordinate(Number(zone.high)),bottom=series.priceToCoordinate(Number(zone.low));
+    if(top==null||bottom==null||x2<=x)continue;
+    const y=Math.max(0,Math.min(top,bottom)),h=Math.max(2,Math.min(height,Math.max(top,bottom))-y);
+    if(y>height||y+h<0)continue;
+    const state=zone.partially_mitigated?' · partial':' · fresh';
+    rects.push('<g><rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+(x2-x).toFixed(1)+'" height="'+h.toFixed(1)+'" fill="'+zone.color+'" fill-opacity=".14" stroke="'+zone.color+'" stroke-opacity=".8" stroke-dasharray="4 3"/><text x="'+Math.min(width-110,x+5).toFixed(1)+'" y="'+Math.max(12,y+13).toFixed(1)+'" fill="'+zone.color+'" font-size="10" font-weight="700">'+zone.label+state+'</text></g>');
+   }
+   svg.innerHTML=rects.join('');
+  };
+  const timeScale=chart.timeScale();
+  timeScale.subscribeVisibleTimeRangeChange(draw);
+  const observer=new ResizeObserver(draw);observer.observe(host);
+  draw();
+  return ()=>{timeScale.unsubscribeVisibleTimeRangeChange(draw);observer.disconnect();svg.innerHTML=''};
+ },[chartReady,candles,smcAnalysis,smcLayers]);
  return <div className="tv-chart-shell">
   <div className="tv-chart-toolbar"><div className="tv-chart-ohlc"><span>{asset} · {timeframe}</span>{lastCrosshair?<><b>O {lastCrosshair.open?.toFixed(2)}</b><b>H {lastCrosshair.high?.toFixed(2)}</b><b>L {lastCrosshair.low?.toFixed(2)}</b><b>C {lastCrosshair.close?.toFixed(2)}</b></>:<span>Move cursor over candles for OHLC</span>}</div><div className="tv-chart-actions"><button className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'':'horizontal')}>H-Line</button><button className={drawingMode==='trend'?'active':''} onClick={()=>setDrawingMode(v=>v==='trend'?'':'trend')}>Trend</button><button className={drawingMode==='fib'?'active':''} onClick={()=>setDrawingMode(v=>v==='fib'?'':'fib')}>Fib</button><button onClick={()=>{manualDrawingsRef.current.forEach(d=>d.type==='price'?seriesRef.current?.candles.removePriceLine(d.line):chartRef.current?.removeSeries(d.series));manualDrawingsRef.current=[];drawingPointsRef.current=[]}}>Clear</button><button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button><button onClick={()=>chartRef.current?.timeScale().scrollToRealTime()}>Latest</button><button onClick={()=>{zoomSpacingRef.current=Math.min(30,zoomSpacingRef.current+2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>+</button><button onClick={()=>{zoomSpacingRef.current=Math.max(2,zoomSpacingRef.current-2);chartRef.current?.timeScale().applyOptions({barSpacing:zoomSpacingRef.current})}}>−</button></div></div>
-  <div className="tv-chart-canvas" ref={containerRef}/>
+  <div className="tv-chart-plot" style={{position:"relative",height:520}}><div className="tv-chart-canvas" ref={containerRef}/><svg ref={zoneOverlayRef} aria-hidden="true" style={{position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none",zIndex:4,overflow:"hidden"}}/></div>
   {indicators.rsi&&<div className="tv-rsi-pane"><span>RSI 14 · 70 / 30</span><div className="tv-rsi-canvas" ref={rsiContainerRef}/></div>}
   <div className="tv-chart-footer"><span>{drawingMode==='trend'?'Trendline: click two chart points':drawingMode==='fib'?'Fibonacci: click swing high and low':drawingMode==='horizontal'?'Horizontal level: click chart once':'Scroll = zoom · Drag = pan · Crosshair = inspect'}</span><span>{candles?.length||0} candles · MT5 historical data</span></div>
  </div>
@@ -247,6 +290,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
  const [feedStatus,setFeedStatus]=useState('loading')
  const [feedMessage,setFeedMessage]=useState('Connecting to local MT5 bridge…')
  const [smcAnalysis,setSmcAnalysis]=useState(null)
+ const [multiTimeframe,setMultiTimeframe]=useState(null)
  const [lastUpdated,setLastUpdated]=useState(null)
  const [refreshNonce,setRefreshNonce]=useState(0)
  const apiBase=(import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000').replace(/\/$/,'')
@@ -286,10 +330,6 @@ function LiveChartPage({timeframe,setTimeframe}) {
       setIndicatorRows([])
       setIndicatorStatus('unavailable')
      }
-     const structureParams=new URLSearchParams({symbol:asset,timeframe,count:'500'})
-     const structureResponse=await fetch(apiBase+'/api/v1/market-data/structure?'+structureParams.toString(),{signal:controller.signal,headers:{Accept:'application/json'}})
-     const structureData=await structureResponse.json()
-     setSmcAnalysis(structureResponse.ok&&structureData.status==='ok'?structureData:null)
      initialLoad=false
     }
     setFeedStatus('candles_only')
@@ -310,6 +350,24 @@ function LiveChartPage({timeframe,setTimeframe}) {
   const interval=setInterval(loadCandles,500)
   return ()=>{controller.abort();clearInterval(interval)}
  },[asset,timeframe,apiBase,refreshNonce])
+ useEffect(()=>{
+  const controller=new AbortController();let active=true;
+  const load=async()=>{
+   try{const params=new URLSearchParams({symbol:asset,timeframe,count:'500'});const response=await fetch(apiBase+'/api/v1/market-data/structure?'+params,{signal:controller.signal,headers:{Accept:'application/json'}});const data=await response.json();if(active)setSmcAnalysis(response.ok?data:null)}
+   catch(error){if(active&&error.name!=='AbortError')setSmcAnalysis(null)}
+  };
+  load();const timer=setInterval(load,30000);
+  return ()=>{active=false;controller.abort();clearInterval(timer)};
+ },[apiBase,asset,timeframe,refreshNonce])
+ useEffect(()=>{
+  const controller=new AbortController();let active=true;
+  const load=async()=>{
+   try{const response=await fetch(apiBase+'/api/v1/market-data/multi-timeframe?symbol='+encodeURIComponent(asset),{signal:controller.signal,headers:{Accept:'application/json'}});const data=await response.json();if(active)setMultiTimeframe(response.ok?data:null)}
+   catch(error){if(active&&error.name!=='AbortError')setMultiTimeframe(null)}
+  };
+  load();const timer=setInterval(load,60000);
+  return ()=>{active=false;controller.abort();clearInterval(timer)};
+ },[apiBase,asset,refreshNonce])
  const values=candles.length?candles:[]
  const max=values.length?Math.max(...values.map(x=>x.high)):1
  const min=values.length?Math.min(...values.map(x=>x.low)):0
@@ -331,7 +389,7 @@ function LiveChartPage({timeframe,setTimeframe}) {
    {showSettings&&<div className="chart-settings-grid">{Object.entries({ema:'EMA 9 / EMA 21',volume:'Tick Volume',rsi:'RSI (14)',bb:'Bollinger Bands'}).map(([key,label])=><div className="setting-row" key={key}><strong>{label}</strong><Switch label={label} value={indicators[key]} onChange={v=>setIndicators(old=>({...old,[key]:v}))}/></div>)}</div>}
    <TradingViewStyleChart candles={values} indicators={indicators} indicatorRows={indicatorRows} smcLayers={smcLayers} smcAnalysis={smcAnalysis} asset={assetLabel} timeframe={timeframe}/>
   </Panel>
-  <SMCStructurePanel candles={values} asset={asset} timeframe={timeframe}/>
+  <SMCStructurePanel analysis={smcAnalysis} multiTimeframe={multiTimeframe} asset={asset} timeframe={timeframe}/>
   <div className="page-two-col"><Panel title="Latest MT5 Candle" icon={Activity}>{latest?<><div className="connection-row"><span>Time (UTC)</span><b>{new Date(latest.time).toLocaleString()}</b></div><div className="connection-row"><span>Open / Close</span><b>{price(latest.open)} / {price(latest.close)}</b></div><div className="connection-row"><span>High / Low</span><b>{price(latest.high)} / {price(latest.low)}</b></div><div className="connection-row"><span>Tick volume / Spread</span><b>{latest.tick_volume} / {latest.spread}</b></div></>:<p className="muted">{feedMessage}</p>}</Panel><Panel title="Chart Feed & Connection" icon={Zap}><div className="connection-row"><span>Chart data source</span><b className={feedStatus==='live'?'green':'wait'}>{feedStatus==='candles_only'?'MetaTrader 5 historical data':'Unavailable'}</b></div><div className="connection-row"><span>MT5 terminal</span><b className={feedStatus==='live'?'green':'red'}>{feedStatus==='candles_only'?'Terminal data available':'Not connected'}</b></div><div className="connection-row"><span>Auto refresh</span><b>Every 500 ms (polling target)</b></div><button className="gold-action" onClick={()=>{setLastUpdated(null);setRefreshNonce(value=>value+1)}}><RefreshCw size={14}/> Refresh feed</button></Panel></div>
   <Disclaimer>Read-only MT5 historical candles. BTC uses the broker's exact symbol BTCUSD. (shown as BTCUSD in this selector). No broker orders are sent. The chart polls the latest MT5 candle every 500 ms when the terminal responds; actual price changes still depend on incoming broker ticks. Indicators are calculated on initial load only.</Disclaimer>
  </div>
