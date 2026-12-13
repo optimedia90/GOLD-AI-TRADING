@@ -280,3 +280,19 @@ button{font:inherit}
 .journal-textarea{width:100%;min-width:0;resize:vertical;background:#091522;color:#e5edf5;border:1px solid rgba(126,153,180,.3);border-radius:8px;padding:10px 11px;font:inherit;font-size:11px;line-height:1.6;outline:none}
 .journal-textarea:focus{border-color:rgba(232,200,115,.75);box-shadow:0 0 0 2px rgba(232,200,115,.1)}
 .risk-success{margin-top:10px;padding:9px 11px;border:1px solid rgba(67,217,154,.28);border-radius:7px;background:rgba(67,217,154,.07);color:#43d99a;font-size:11px}
+
+
+/* Interactive TradingView-style market chart */
+.tv-chart-shell{width:100%;overflow:hidden;border:1px solid rgba(133,157,184,.2);border-radius:10px;background:#07111d}
+.tv-chart-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;padding:7px 10px;border-bottom:1px solid rgba(133,157,184,.16);background:#091522}
+.tv-chart-ohlc{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:10px;color:#91a4b8}
+.tv-chart-ohlc>span:first-child{color:#e6c36c;font-weight:800}
+.tv-chart-ohlc b{font-size:10px;color:#d9e3ed;font-variant-numeric:tabular-nums}
+.tv-chart-actions{display:flex;gap:5px}
+.tv-chart-actions button{min-width:30px;height:26px;padding:0 8px;border:1px solid rgba(133,157,184,.22);border-radius:5px;background:#101f30;color:#c5d1dd;font-size:10px;cursor:pointer}
+.tv-chart-actions button:hover{border-color:#d6b55e;color:#f0d17b}
+.tv-chart-canvas{width:100%;height:520px;min-height:360px}
+.tv-chart-canvas a{display:none!important}
+.tv-chart-footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:7px 10px;border-top:1px solid rgba(133,157,184,.13);color:#8294a8;font-size:9px}
+.tv-chart-shell .tv-lightweight-charts{max-width:100%}
+@media(max-width:700px){.tv-chart-toolbar{align-items:flex-start;flex-direction:column}.tv-chart-canvas{height:430px;min-height:330px}.tv-chart-footer{font-size:8px}}
