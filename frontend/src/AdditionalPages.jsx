@@ -206,7 +206,7 @@ function TradingViewStyleChart({candles,indicators,indicatorRows,smcLayers,smcAn
    for(const item of liquidity.equal_highs||[]){const line=api.candles.createPriceLine({price:Number(item.level),color:'#b48cff',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'BSL · equal highs'});lineRefs.current.push(line);}
    for(const item of liquidity.equal_lows||[]){const line=api.candles.createPriceLine({price:Number(item.level),color:'#b48cff',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'SSL · equal lows'});lineRefs.current.push(line);}
    const sweep=liquidity.liquidity_sweep;
-   if(sweep){const t=toMarkerTime(unique[unique.length-1]?.time);if(Number.isFinite(t))markers.push({time:t,position:sweep.type==='buy_side'?'aboveBar':'belowBar',color:'#e7c56e',shape:'square',text:(sweep.type==='buy_side'?'BSL':'SSL')+' sweep · '+sweep_validation_label(liquidity)});}
+   if(sweep){const t=toMarkerTime(unique[unique.length-1]?.time);if(Number.isFinite(t))markers.push({time:t,position:sweep.type==='buy_side'?'aboveBar':'belowBar',color:'#e7c56e',shape:'square',text:(sweep.type==='buy_side'?'BSL':'SSL')+' sweep · '+(liquidity.sweep_validation?.status||'unverified')});}
   }
   if(smcLayers.sr){
    for(const item of liquidity.support||[]){const line=api.candles.createPriceLine({price:Number(item.price),color:'rgba(66,183,164,.75)',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Support'});lineRefs.current.push(line);}
