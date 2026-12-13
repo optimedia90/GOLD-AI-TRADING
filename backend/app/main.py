@@ -379,48 +379,75 @@ async def specialist_agent_analysis(
     symbol: str = Query(default="XAUUSD", min_length=3, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"),
     timeframe: str = Query(default="M15"),
 ) -> dict[str, Any]:
-    """Run the deterministic specialist pipeline without recording a signal or placing orders."""
+    """Run the deterministic specialist pipeline on completed historical candles only.
+
+    This analysis endpoint deliberately does not require a live tick. It is
+    informational and never creates a signal-history record or submits orders.
+    The separate live-signal endpoint retains its fresh-quote validation.
+    """
     normalized = timeframe.upper()
     if normalized not in TIMEFRAMES:
         raise HTTPException(status_code=422, detail=f"Unsupported timeframe: {normalized}")
 
     is_btc = symbol.upper() in {"BTCUSD", "BTCUSD.", "BTCUSDT"}
-    tick_data = get_binance_ticker() if is_btc else get_tick(symbol)
-    if tick_data.get("status") != "ok":
+    primary = (
+        get_binance_candles(normalized, 200)
+        if is_btc
+        else get_candles(symbol, normalized, count=200)
+    )
+    if primary.get("status") != "ok":
         return {
             "status": "unavailable",
             "symbol": symbol,
             "timeframe": normalized,
-            "message": "Fresh market quote unavailable. Agent analysis blocked.",
-            "tick_status": tick_data.get("status"),
-            "tick_age_seconds": tick_data.get("age_seconds"),
+            "message": primary.get("message", "Historical candle data is unavailable."),
+            "data_source": primary.get("source"),
+            "historical_only": True,
+            "trade_ready": False,
             "agents": [],
             "master_controller": {
                 "status": "unavailable",
                 "autonomous_workers": False,
                 "broker_execution": False,
             },
-        }
-
-    primary = (get_binance_candles(normalized, 200) if is_btc else get_candles(symbol, normalized, count=200))
-    if primary.get("status") != "ok":
-        return {
-            "status": "unavailable", "symbol": symbol, "timeframe": normalized,
-            "message": primary.get("message", "Market data is unavailable."),
-            "agents": [],
-            "master_controller": {"status": "unavailable", "autonomous_workers": False, "broker_execution": False},
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
         }
 
     candles = primary.get("candles", [])
+    completed = candles[:-1] if len(candles) > 1 else []
+    if len(completed) < 30:
+        return {
+            "status": "insufficient_data",
+            "symbol": symbol,
+            "timeframe": normalized,
+            "message": "At least 30 completed candles are required for specialist analysis.",
+            "data_source": primary.get("source"),
+            "completed_candles": len(completed),
+            "latest_completed_candle_time": completed[-1].get("time") if completed else None,
+            "historical_only": True,
+            "trade_ready": False,
+            "agents": [],
+            "master_controller": {
+                "status": "unavailable",
+                "autonomous_workers": False,
+                "broker_execution": False,
+            },
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+        }
+
     signal = generate_btc_signal(candles) if is_btc else generate_signal(candles)
     signal["symbol"] = symbol
     signal["timeframe"] = normalized
-    context = analyze_strategy_context(candles[:-1], signal.get("candle_time"))
+    context = analyze_strategy_context(completed, signal.get("candle_time"))
 
     timeframes = ("M5", "M15", "H1", "H4")
     candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
     for tf in timeframes:
-        response = primary if tf == normalized else (get_binance_candles(tf, 200) if is_btc else get_candles(symbol, tf, count=200))
+        response = (
+            primary
+            if tf == normalized
+            else (get_binance_candles(tf, 200) if is_btc else get_candles(symbol, tf, count=200))
+        )
         candles_by_timeframe[tf] = response.get("candles", []) if response.get("status") == "ok" else []
     if normalized not in candles_by_timeframe:
         candles_by_timeframe[normalized] = candles
@@ -438,7 +465,16 @@ async def specialist_agent_analysis(
     )
     signal["strategy_context"] = context
     signal = apply_master_decision(signal, multi_timeframe, confluence)
-    return build_agent_report(signal, context, multi_timeframe, confluence)
+    report = build_agent_report(signal, context, multi_timeframe, confluence)
+    report.update({
+        "data_source": primary.get("source", "historical candles"),
+        "completed_candles": len(completed),
+        "latest_completed_candle_time": completed[-1].get("time"),
+        "historical_only": True,
+        "trade_ready": False,
+        "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only"},
+    })
+    return report
 
 
 @app.get("/api/v1/signals/latest", tags=["signals"])
