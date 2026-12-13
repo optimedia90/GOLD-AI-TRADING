@@ -1,0 +1,196 @@
+"""Virtual paper-trading ledger. Uses a separate SQLite database and never connects to a broker."""
+from __future__ import annotations
+
+import math
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def _db_path() -> Path:
+    configured = os.getenv("PAPER_TRADING_DB_PATH", "").strip()
+    return Path(configured) if configured else Path(__file__).resolve().parents[1] / "data" / "paper_trading.db"
+
+
+def _connect() -> sqlite3.Connection:
+    path = _db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=10)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _positive(value: Any, label: str) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a positive number.")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} must be a positive number.") from None
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"{label} must be a positive number.")
+    return number
+
+
+def init_paper_db() -> None:
+    with _connect() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS paper_account (
+            id INTEGER PRIMARY KEY CHECK(id=1), currency TEXT NOT NULL,
+            starting_balance REAL NOT NULL, balance REAL NOT NULL,
+            risk_percent REAL NOT NULL, daily_loss_limit_percent REAL NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS paper_trades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL,
+            direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
+            entry REAL NOT NULL, stop_loss REAL NOT NULL, take_profit REAL NOT NULL,
+            exit_price REAL, units REAL NOT NULL, risk_amount REAL NOT NULL,
+            pnl REAL, status TEXT NOT NULL CHECK(status IN ('open','closed')),
+            entry_time TEXT NOT NULL, exit_time TEXT, notes TEXT NOT NULL DEFAULT '')""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
+
+
+def create_account(starting_balance: Any, currency: str = "USD",
+                   risk_percent: Any = 0.5, daily_loss_limit_percent: Any = 2.0) -> dict[str, Any]:
+    balance = _positive(starting_balance, "starting_balance")
+    risk = _positive(risk_percent, "risk_percent")
+    daily_limit = _positive(daily_loss_limit_percent, "daily_loss_limit_percent")
+    if risk > 2:
+        raise ValueError("risk_percent cannot exceed 2% in the paper account.")
+    if daily_limit > 10:
+        raise ValueError("daily_loss_limit_percent cannot exceed 10%.")
+    if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
+        raise ValueError("currency must be a 3-letter code.")
+    now = _now()
+    with _connect() as conn:
+        existing = conn.execute("SELECT COUNT(*) AS n FROM paper_trades").fetchone()["n"]
+        account = conn.execute("SELECT id FROM paper_account WHERE id=1").fetchone()
+        if account and existing:
+            raise ValueError("Account already has trade history; reset is disabled to preserve the journal.")
+        conn.execute("""INSERT INTO paper_account
+            (id,currency,starting_balance,balance,risk_percent,daily_loss_limit_percent,created_at,updated_at)
+            VALUES (1,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET currency=excluded.currency,
+            starting_balance=excluded.starting_balance,balance=excluded.balance,
+            risk_percent=excluded.risk_percent,daily_loss_limit_percent=excluded.daily_loss_limit_percent,
+            updated_at=excluded.updated_at""",
+            (currency.upper(), balance, balance, risk, daily_limit, now, now))
+    return get_account()
+
+
+def get_account() -> dict[str, Any]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM paper_account WHERE id=1").fetchone()
+        if row is None:
+            return {"status": "not_initialized", "message": "Create a virtual account before opening paper trades.",
+                    "broker_execution": {"enabled": False, "orders_enabled": False}}
+        open_count = conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='open'").fetchone()[0]
+        closed = conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='closed'").fetchone()[0]
+    result = dict(row)
+    result.update(status="ok", open_positions=int(open_count), closed_trades=int(closed),
+                  mode="paper_only", broker_execution={"enabled": False, "orders_enabled": False})
+    return result
+
+
+def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = conn.execute("""SELECT COALESCE(SUM(pnl),0) AS pnl FROM paper_trades
+        WHERE status='closed' AND substr(exit_time,1,10)=?""", (today,)).fetchone()
+    return max(0.0, -float(row["pnl"] or 0) / balance * 100)
+
+
+def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
+               take_profit: Any, spread_price: Any = 0.0, slippage_price: Any = 0.0,
+               notes: str = "") -> dict[str, Any]:
+    if not isinstance(symbol, str) or not symbol.strip() or len(symbol) > 20:
+        raise ValueError("symbol must be 1-20 characters.")
+    direction = str(direction).upper()
+    if direction not in {"BUY", "SELL"}:
+        raise ValueError("direction must be BUY or SELL.")
+    raw_entry = _positive(entry, "entry")
+    sl = _positive(stop_loss, "stop_loss")
+    tp = _positive(take_profit, "take_profit")
+    spread = float(spread_price)
+    slippage = float(slippage_price)
+    if not math.isfinite(spread) or not math.isfinite(slippage) or spread < 0 or slippage < 0:
+        raise ValueError("spread and slippage must be finite non-negative price values.")
+    if not isinstance(notes, str) or len(notes) > 1000:
+        raise ValueError("notes must be text of 1000 characters or fewer.")
+    # Simulated market fill: half-spread plus adverse slippage.
+    fill_adjustment = spread / 2 + slippage
+    fill = raw_entry + fill_adjustment if direction == "BUY" else raw_entry - fill_adjustment
+    risk_distance = fill - sl if direction == "BUY" else sl - fill
+    reward_distance = tp - fill if direction == "BUY" else fill - tp
+    if risk_distance <= 0 or reward_distance <= 0:
+        raise ValueError("Stop Loss and Take Profit must be on the correct side of the simulated entry.")
+    rr = reward_distance / risk_distance
+    with _connect() as conn:
+        account = conn.execute("SELECT * FROM paper_account WHERE id=1").fetchone()
+        if account is None:
+            raise ValueError("Create a virtual paper account first.")
+        if conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='open'").fetchone()[0]:
+            raise ValueError("Only one open paper position is allowed.")
+        if _daily_loss_percent(conn, float(account["balance"])) >= float(account["daily_loss_limit_percent"]):
+            raise ValueError("Daily paper loss limit reached; new trades are blocked.")
+        risk_amount = float(account["balance"]) * float(account["risk_percent"]) / 100
+        units = risk_amount / risk_distance
+        cursor = conn.execute("""INSERT INTO paper_trades
+            (symbol,direction,entry,stop_loss,take_profit,units,risk_amount,status,entry_time,notes)
+            VALUES (?,?,?,?,?,?,?,'open',?,?)""",
+            (symbol.strip().upper(), direction, fill, sl, tp, units, risk_amount, _now(), notes.strip()))
+        trade_id = int(cursor.lastrowid)
+    return {"status": "ok", "trade": get_trade(trade_id), "risk_reward": round(rr, 4),
+            "fill_model": "entry adjusted by half spread plus adverse slippage",
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
+
+
+def get_trade(trade_id: int) -> dict[str, Any] | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
+                slippage_price: Any = 0.0) -> dict[str, Any]:
+    raw_exit = _positive(exit_price, "exit_price")
+    spread, slippage = float(spread_price), float(slippage_price)
+    if not math.isfinite(spread) or not math.isfinite(slippage) or spread < 0 or slippage < 0:
+        raise ValueError("spread and slippage must be finite non-negative price values.")
+    with _connect() as conn:
+        trade = conn.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
+        if trade is None:
+            raise ValueError("Paper trade not found.")
+        if trade["status"] != "open":
+            raise ValueError("Paper trade is already closed.")
+        direction = trade["direction"]
+        fill_adjustment = spread / 2 + slippage
+        fill = raw_exit - fill_adjustment if direction == "BUY" else raw_exit + fill_adjustment
+        points = fill - float(trade["entry"]) if direction == "BUY" else float(trade["entry"]) - fill
+        pnl = points * float(trade["units"])
+        account = conn.execute("SELECT balance FROM paper_account WHERE id=1").fetchone()
+        new_balance = float(account["balance"]) + pnl
+        now = _now()
+        conn.execute("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',exit_time=? WHERE id=?",
+                     (fill, pnl, now, trade_id))
+        conn.execute("UPDATE paper_account SET balance=?,updated_at=? WHERE id=1", (new_balance, now))
+    return {"status": "ok", "trade": get_trade(trade_id), "account": get_account(),
+            "fill_model": "exit adjusted by half spread plus adverse slippage",
+            "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
+
+
+def list_trades(status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    if status not in {None, "open", "closed"}:
+        raise ValueError("status must be open or closed.")
+    with _connect() as conn:
+        if status:
+            rows = conn.execute("SELECT * FROM paper_trades WHERE status=? ORDER BY id DESC LIMIT ?",
+                                (status, max(1, min(int(limit), 500)))).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM paper_trades ORDER BY id DESC LIMIT ?",
+                                (max(1, min(int(limit), 500)),)).fetchall()
+    return [dict(row) for row in rows]
