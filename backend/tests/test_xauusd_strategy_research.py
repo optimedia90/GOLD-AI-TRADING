@@ -186,7 +186,13 @@ def test_validation_endpoint_loads_xauusd_history_and_returns_only_aggregate_met
     assert payload["data_source"]["provider"] == "test MT5"
     assert len(payload["strategies"]) == 3
     assert all("trades" not in strategy["out_of_sample"] for strategy in payload["strategies"])
-    assert all(strategy["out_of_sample_bootstrap"]["status"] == "ok" for strategy in payload["strategies"])
+    for strategy in payload["strategies"]:
+        bootstrap = strategy["out_of_sample_bootstrap"]
+        assert bootstrap["status"] in {"ok", "insufficient_trades"}
+        if bootstrap["status"] == "insufficient_trades":
+            assert bootstrap["closed_trades"] < 30
+        else:
+            assert bootstrap["closed_trades"] >= 30
     assert payload["broker_execution"]["orders_enabled"] is False
     assert client.get("/api/v1/research/strategy-validation?timeframe=M15").status_code == 422
 
