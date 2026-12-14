@@ -186,6 +186,7 @@ def test_validation_endpoint_loads_xauusd_history_and_returns_only_aggregate_met
     assert payload["data_source"]["provider"] == "test MT5"
     assert len(payload["strategies"]) == 3
     assert all("trades" not in strategy["out_of_sample"] for strategy in payload["strategies"])
+    assert all(strategy["out_of_sample_bootstrap"]["status"] == "ok" for strategy in payload["strategies"])
     assert payload["broker_execution"]["orders_enabled"] is False
     assert client.get("/api/v1/research/strategy-validation?timeframe=M15").status_code == 422
 
@@ -235,3 +236,37 @@ def test_cost_sensitivity_endpoint_loads_xauusd_history_and_returns_aggregates(m
 def test_cost_sensitivity_endpoint_rejects_bad_timeframe_and_commission():
     assert client.get("/api/v1/research/strategy-cost-sensitivity?timeframe=M15").status_code == 422
     assert client.get("/api/v1/research/strategy-cost-sensitivity?commission_price=-0.1").status_code == 422
+
+
+
+def test_block_bootstrap_reports_reproducible_trade_sequence_risk():
+    from app.xauusd_strategy_research import _block_bootstrap_summary
+
+    report = {
+        "trades": [
+            {
+                "outcome": "win" if index % 3 == 0 else "loss",
+                "r_multiple": 2.0 if index % 3 == 0 else -1.0,
+            }
+            for index in range(90)
+        ]
+    }
+    first = _block_bootstrap_summary(report, iterations=100, block_size=10)
+    second = _block_bootstrap_summary(report, iterations=100, block_size=10)
+    assert first == second
+    assert first["status"] == "ok"
+    assert first["method"] == "moving_block_bootstrap_trade_R"
+    assert first["iterations"] == 100
+    assert first["closed_trades"] == 90
+    assert 0 <= first["probability_positive_net_percent"] <= 100
+    assert "not a forecast" in first["warning"]
+
+
+def test_block_bootstrap_requires_minimum_closed_trade_sample():
+    from app.xauusd_strategy_research import _block_bootstrap_summary
+
+    result = _block_bootstrap_summary({
+        "trades": [{"outcome": "win", "r_multiple": 2.0}] * 29
+    })
+    assert result["status"] == "insufficient_trades"
+    assert result["closed_trades"] == 29
