@@ -1588,9 +1588,10 @@ async def xauusd_research_strategy_comparison(
             "message": market_data.get("message", "MT5 historical data is unavailable."),
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
         }
+    completed_candles = get_completed_candles(market_data.get("candles", []), normalized)
     try:
         report = run_xauusd_strategy_research(
-            market_data.get("candles", []), timeframe=normalized, years_requested=years,
+            completed_candles, timeframe=normalized, years_requested=years,
             spread_price=spread_price, slippage_price=slippage_price,
             commission_price=commission_price,
         )
@@ -1600,9 +1601,11 @@ async def xauusd_research_strategy_comparison(
         strategy["trade_count_including_open"] = len(strategy.pop("trades", []))
     report["data_source"] = {
         "provider": market_data.get("source"),
-        "count": market_data.get("count", len(market_data.get("candles", []))),
-        "first_candle_time": market_data.get("first_candle_time"),
-        "last_candle_time": market_data.get("last_candle_time"),
+        "count": len(completed_candles),
+        "returned_candle_count": len(market_data.get("candles", [])),
+        "forming_candle_excluded": len(completed_candles) < len(market_data.get("candles", [])),
+        "first_candle_time": completed_candles[0].get("time") if completed_candles else None,
+        "last_candle_time": completed_candles[-1].get("time") if completed_candles else None,
         "chunks_requested": market_data.get("chunks_requested"),
         "chunks_succeeded": market_data.get("chunks_succeeded"),
     }
@@ -1638,9 +1641,10 @@ async def xauusd_research_strategy_validation(
             "message": market_data.get("message", "MT5 historical data is unavailable."),
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
         }
+    completed_candles = get_completed_candles(market_data.get("candles", []), normalized)
     try:
         report = run_xauusd_strategy_validation(
-            market_data.get("candles", []), timeframe=normalized,
+            completed_candles, timeframe=normalized,
             spread_price=spread_price, slippage_price=slippage_price,
             commission_price=commission_price, train_fraction=train_fraction,
             fold_count=folds,
@@ -1650,9 +1654,11 @@ async def xauusd_research_strategy_validation(
     report["years_requested"] = years
     report["data_source"] = {
         "provider": market_data.get("source"),
-        "count": market_data.get("count", len(market_data.get("candles", []))),
-        "first_candle_time": market_data.get("first_candle_time"),
-        "last_candle_time": market_data.get("last_candle_time"),
+        "count": len(completed_candles),
+        "returned_candle_count": len(market_data.get("candles", [])),
+        "forming_candle_excluded": len(completed_candles) < len(market_data.get("candles", [])),
+        "first_candle_time": completed_candles[0].get("time") if completed_candles else None,
+        "last_candle_time": completed_candles[-1].get("time") if completed_candles else None,
         "chunks_requested": market_data.get("chunks_requested"),
         "chunks_succeeded": market_data.get("chunks_succeeded"),
     }
@@ -1683,9 +1689,10 @@ async def xauusd_research_strategy_cost_sensitivity(
             "message": market_data.get("message", "MT5 historical data is unavailable."),
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "historical_research_only"},
         }
+    completed_candles = get_completed_candles(market_data.get("candles", []), normalized)
     try:
         report = run_xauusd_strategy_cost_sensitivity(
-            market_data.get("candles", []), timeframe=normalized,
+            completed_candles, timeframe=normalized,
             commission_price=commission_price, fold_count=folds,
         )
     except ValueError as exc:
@@ -1693,9 +1700,11 @@ async def xauusd_research_strategy_cost_sensitivity(
     report["years_requested"] = years
     report["data_source"] = {
         "provider": market_data.get("source"),
-        "count": market_data.get("count", len(market_data.get("candles", []))),
-        "first_candle_time": market_data.get("first_candle_time"),
-        "last_candle_time": market_data.get("last_candle_time"),
+        "count": len(completed_candles),
+        "returned_candle_count": len(market_data.get("candles", [])),
+        "forming_candle_excluded": len(completed_candles) < len(market_data.get("candles", [])),
+        "first_candle_time": completed_candles[0].get("time") if completed_candles else None,
+        "last_candle_time": completed_candles[-1].get("time") if completed_candles else None,
         "chunks_requested": market_data.get("chunks_requested"),
         "chunks_succeeded": market_data.get("chunks_succeeded"),
     }
