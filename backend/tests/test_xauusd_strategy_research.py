@@ -270,3 +270,36 @@ def test_block_bootstrap_requires_minimum_closed_trade_sample():
     })
     assert result["status"] == "insufficient_trades"
     assert result["closed_trades"] == 29
+
+
+
+def test_validation_endpoint_excludes_current_forming_h1_candle(monkeypatch):
+    import app.main as main
+
+    completed = _candles(500)
+    current_hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    forming = {
+        "time": current_hour.isoformat(),
+        "open": 2500.0, "high": 2501.0, "low": 2499.0, "close": 2500.5,
+    }
+    received = completed + [forming]
+
+    def fake_history(symbol, timeframe, start, end):
+        return {
+            "status": "ok", "symbol": symbol, "source": "test MT5",
+            "count": len(received), "candles": received,
+            "first_candle_time": received[0]["time"],
+            "last_candle_time": received[-1]["time"],
+            "chunks_requested": 1, "chunks_succeeded": 1,
+        }
+
+    monkeypatch.setattr(main, "get_historical_candles", fake_history)
+    response = client.get(
+        "/api/v1/research/strategy-validation?timeframe=H1&years=1&folds=2"
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candle_count"] == 500
+    assert payload["data_source"]["returned_candle_count"] == 501
+    assert payload["data_source"]["count"] == 500
+    assert payload["data_source"]["forming_candle_excluded"] is True
