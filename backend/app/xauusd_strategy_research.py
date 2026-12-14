@@ -6,6 +6,7 @@ adverse costs, conservative same-bar stop priority, and no broker execution.
 from __future__ import annotations
 
 from math import isfinite, sqrt
+import random
 from typing import Any
 
 STRATEGY_SPECS = (
@@ -270,6 +271,75 @@ def _public_metrics(report: dict[str, Any]) -> dict[str, Any]:
     return dict(report["metrics"])
 
 
+def _block_bootstrap_summary(report: dict[str, Any], iterations: int = 300,
+                            block_size: int = 10) -> dict[str, Any]:
+    """Estimate trade-sequence uncertainty with a reproducible moving-block bootstrap.
+
+    This resamples contiguous blocks of closed-trade R values to retain some
+    short-range clustering. It is a sensitivity diagnostic, not a forecast or
+    a formal confidence interval; longer-range dependence may remain.
+    """
+    values = [
+        float(trade["r_multiple"])
+        for trade in report.get("trades", [])
+        if trade.get("outcome") in {"win", "loss"} and trade.get("r_multiple") is not None
+    ]
+    if len(values) < 30:
+        return {
+            "status": "insufficient_trades",
+            "closed_trades": len(values),
+            "message": "At least 30 closed trades are required for bootstrap diagnostics.",
+        }
+    rng = random.Random(20261214)
+    sample_size = len(values)
+    block = min(max(1, int(block_size)), sample_size)
+    net_samples: list[float] = []
+    drawdown_samples: list[float] = []
+    for _ in range(iterations):
+        sample: list[float] = []
+        while len(sample) < sample_size:
+            start = rng.randrange(sample_size)
+            sample.extend(values[(start + offset) % sample_size] for offset in range(block))
+        sample = sample[:sample_size]
+        equity = peak = max_drawdown = 0.0
+        for value in sample:
+            equity += value
+            peak = max(peak, equity)
+            max_drawdown = max(max_drawdown, peak - equity)
+        net_samples.append(equity)
+        drawdown_samples.append(max_drawdown)
+    net_samples.sort()
+    drawdown_samples.sort()
+
+    def percentile(samples: list[float], value: float) -> float:
+        index = min(len(samples) - 1, max(0, int((len(samples) - 1) * value)))
+        return round(samples[index], 5)
+
+    return {
+        "status": "ok",
+        "method": "moving_block_bootstrap_trade_R",
+        "iterations": iterations,
+        "block_size_trades": block,
+        "closed_trades": sample_size,
+        "net_r_percentiles": {
+            "p05": percentile(net_samples, 0.05),
+            "p50": percentile(net_samples, 0.50),
+            "p95": percentile(net_samples, 0.95),
+        },
+        "max_drawdown_r_percentiles": {
+            "p50": percentile(drawdown_samples, 0.50),
+            "p95": percentile(drawdown_samples, 0.95),
+        },
+        "probability_positive_net_percent": round(
+            sum(value > 0 for value in net_samples) / iterations * 100.0, 2
+        ),
+        "warning": (
+            "Resampling diagnostic only; not a forecast or formal confidence interval. "
+            "Block bootstrap preserves only limited local trade dependence."
+        ),
+    }
+
+
 def _validation_gate(metrics: dict[str, Any], positive_folds: int, fold_count: int,
                      costs: tuple[float, float, float]) -> dict[str, Any]:
     """Apply a conservative research gate; never equate a pass with profitability."""
@@ -384,6 +454,7 @@ def run_xauusd_strategy_validation(
             "rules": spec["rules"],
             "train": _public_metrics(train),
             "out_of_sample": holdout_metrics,
+            "out_of_sample_bootstrap": _block_bootstrap_summary(holdout),
             "walk_forward_folds": folds,
             "walk_forward_positive_folds": positive_folds,
             "walk_forward_fold_count": len(folds),
