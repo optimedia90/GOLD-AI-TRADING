@@ -88,7 +88,7 @@ def test_auto_paper_trader_opens_only_virtual_trade_after_all_gates(monkeypatch,
     args, kwargs = opened[0]
     assert args[:4] == ("XAUUSD", "BUY", 101.0, 100.0)
     assert args[4] == 104.0  # second target (2R)
-    assert kwargs["spread_price"] == 0.2
+    assert abs(kwargs["spread_price"] - 0.2) < 1e-8
     assert result["broker_execution"] == {
         "enabled": False, "orders_enabled": False, "mode": "paper_only",
     }
