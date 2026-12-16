@@ -9,26 +9,32 @@ import json
 import os
 
 from app.fmp_calendar import list_fmp_calendar_events
+from app.fxmacrodata_calendar import list_fxmacrodata_calendar_events
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 
 def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, Any]:
-    if os.getenv("ECONOMIC_CALENDAR_PROVIDER", "local").strip().lower() == "fmp":
+    provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "local").strip().lower()
+    if provider in {"fmp", "fxmacrodata"}:
         try:
             stamp = datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
             if stamp.tzinfo is None:
                 raise ValueError("as_of timestamp must include timezone")
-            calendar = list_calendar_events(days_ahead=1)
+            calendar = (
+                list_fmp_calendar_events(days_ahead=1)
+                if provider == "fmp"
+                else list_fxmacrodata_calendar_events(days_ahead=1)
+            )
             if calendar.get("status") != "ok":
                 return {"status": calendar.get("status", "unavailable"), "risk": "unknown",
                         "reason": calendar.get("message", "FMP calendar unavailable; risk remains unknown."),
-                        "provider": "FMP"}
+                        "provider": calendar.get("provider", provider.upper())}
             if not calendar.get("events"):
                 return {"status": "empty_unverified", "risk": "unknown",
                         "reason": "FMP returned no calendar events; completeness cannot be verified, so event risk remains unknown.",
-                        "provider": "FMP"}
+                        "provider": calendar.get("provider", provider.upper())}
             relevant = []
             for event in calendar.get("events", []):
                 if event.get("currency") != "USD":
@@ -41,9 +47,9 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
             risk = "high" if any(e["impact"] == "high" for e in relevant) else (
                 "medium" if any(e["impact"] == "medium" for e in relevant) else
                 "low" if relevant else "none")
-            return {"status": "ok", "risk": risk, "provider": "FMP",
+            return {"status": "ok", "risk": risk, "provider": calendar.get("provider", provider.upper()),
                     "window_minutes": window_minutes, "events": relevant[:20],
-                    "note": "USD events only. An empty provider response does not prove event-free conditions."}
+                    "note": "USD events only. The free FXMacroData feed may be delayed by 15 minutes; an empty response does not prove event-free conditions."}
         except (TypeError, ValueError, KeyError) as exc:
             return {"status": "error", "risk": "unknown",
                     "reason": f"FMP calendar assessment failed: {exc}"}
