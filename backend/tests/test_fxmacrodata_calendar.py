@@ -169,3 +169,32 @@ def test_calendar_listing_dispatches_to_fxmacrodata(monkeypatch):
     result = news_calendar.list_calendar_events(days_ahead=3)
 
     assert result is expected
+
+
+def test_fxmacrodata_partial_response_is_cached_but_remains_unverified(monkeypatch):
+    monkeypatch.setattr(fxmacrodata_calendar, "_CACHE", {})
+    calls = {"count": 0}
+
+    def fake_urlopen(*args, **kwargs):
+        calls["count"] += 1
+        return FakeResponse({
+            "data": [{
+                "announcement_datetime": "2026-12-16T00:00:00+00:00",
+                "time_announced": False,
+                "event_importance": "high",
+                "name": "Date-only Treasury auction",
+            }],
+        })
+
+    monkeypatch.setattr(fxmacrodata_calendar, "urlopen", fake_urlopen)
+    first = fxmacrodata_calendar.list_fxmacrodata_calendar_events(
+        days_ahead=1, now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    )
+    second = fxmacrodata_calendar.list_fxmacrodata_calendar_events(
+        days_ahead=1, now=datetime(2026, 12, 16, 12, 1, tzinfo=timezone.utc)
+    )
+
+    assert first["status"] == "partial_unverified"
+    assert second["status"] == "partial_unverified"
+    assert second["cache"] == "hit"
+    assert calls["count"] == 1
