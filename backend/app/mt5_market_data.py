@@ -24,6 +24,23 @@ TIMEFRAMES = {
 }
 DEFAULT_SYMBOL = "XAUUSD"
 
+
+def _get_mt5_server_utc_offset_seconds() -> int:
+    """Verified offset where MT5 server time = UTC + offset."""
+    raw = os.getenv("MT5_SERVER_UTC_OFFSET_SECONDS", "0").strip()
+    try:
+        offset = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "MT5_SERVER_UTC_OFFSET_SECONDS must be an integer number of seconds."
+        ) from exc
+    if abs(offset) > 86400:
+        raise ValueError(
+            "MT5_SERVER_UTC_OFFSET_SECONDS must be between -86400 and 86400."
+        )
+    return offset
+
+
 _mt5_lock = RLock()
 _mt5_module: Any = None
 _mt5_initialized = False
@@ -163,6 +180,7 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
     if timeframe not in TIMEFRAMES:
         return {"status": "invalid_timeframe", "message": "Unsupported timeframe.", "candles": []}
 
+    server_offset_seconds = _get_mt5_server_utc_offset_seconds()
     with _mt5_lock:
         try:
             if not _ensure_initialized(mt5):
@@ -191,8 +209,9 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
                     or ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"])
                 ):
                     return {"status": "invalid_data", "message": "MT5 returned inconsistent OHLC values.", "candles": []}
+                utc_stamp = stamp - server_offset_seconds
                 by_time[stamp] = {
-                    "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
+                    "time": datetime.fromtimestamp(utc_stamp, tz=timezone.utc).isoformat(),
                     **ohlc,
                     "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
                     "real_volume": int(row["real_volume"]),
@@ -221,6 +240,7 @@ def get_historical_candles(
     if start_utc >= end_utc:
         return {"status": "invalid_date_range", "message": "start must be earlier than end.", "candles": []}
 
+    server_offset_seconds = _get_mt5_server_utc_offset_seconds()
     mt5 = _load_mt5()
     if mt5 is None:
         return {"status": "unavailable", "message": "MetaTrader5 package is not installed.", "candles": []}
@@ -245,7 +265,10 @@ def get_historical_candles(
             while cursor < end_utc:
                 chunk_end = min(cursor + timedelta(days=chunk_days), end_utc)
                 chunk_rates = mt5.copy_rates_range(
-                    symbol, getattr(mt5, TIMEFRAMES[timeframe]), cursor, chunk_end
+                    symbol,
+                    getattr(mt5, TIMEFRAMES[timeframe]),
+                    cursor + timedelta(seconds=server_offset_seconds),
+                    chunk_end + timedelta(seconds=server_offset_seconds),
                 )
                 chunks_requested += 1
                 if chunk_rates is None:
@@ -274,8 +297,9 @@ def get_historical_candles(
                     or ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"])
                 ):
                     return {"status": "invalid_data", "message": "MT5 historical data contains inconsistent OHLC values.", "candles": []}
+                utc_stamp = stamp - server_offset_seconds
                 by_time[stamp] = {
-                    "time": datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat(),
+                    "time": datetime.fromtimestamp(utc_stamp, tz=timezone.utc).isoformat(),
                     **ohlc,
                     "tick_volume": int(row["tick_volume"]), "spread": int(row["spread"]),
                     "real_volume": int(row["real_volume"]),
@@ -505,22 +529,23 @@ def get_tick(symbol: str) -> dict[str, Any]:
                     "message": "MT5 returned a quote without a valid timestamp.",
                 }
 
-            # MT5 broker feeds can expose server-local wall time encoded as an
-            # epoch. Never infer that offset from a single quote: require an
-            # explicit operator-configured correction and default to zero.
-            raw_offset = os.getenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "0").strip()
-            try:
-                timestamp_offset_seconds = int(raw_offset)
-            except (TypeError, ValueError):
-                return {
-                    "status": "configuration_error",
-                    "message": "MT5_TICK_TIMESTAMP_OFFSET_SECONDS must be an integer number of seconds.",
-                }
-            if abs(timestamp_offset_seconds) > 86400:
-                return {
-                    "status": "configuration_error",
-                    "message": "MT5_TICK_TIMESTAMP_OFFSET_SECONDS must be between -86400 and 86400.",
-                }
+            # Prefer the shared, independently verified MT5 server offset.
+            # Legacy tick-only correction remains supported when the shared
+            # setting is not configured.
+            if "MT5_SERVER_UTC_OFFSET_SECONDS" in os.environ:
+                timestamp_offset_seconds = -_get_mt5_server_utc_offset_seconds()
+            else:
+                raw_offset = os.getenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "0").strip()
+                try:
+                    timestamp_offset_seconds = int(raw_offset)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        "MT5_TICK_TIMESTAMP_OFFSET_SECONDS must be an integer number of seconds."
+                    ) from exc
+                if abs(timestamp_offset_seconds) > 86400:
+                    raise ValueError(
+                        "MT5_TICK_TIMESTAMP_OFFSET_SECONDS must be between -86400 and 86400."
+                    )
 
             timestamp = raw_timestamp + timestamp_offset_seconds
             quote_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
@@ -600,22 +625,69 @@ def get_account_snapshot() -> dict[str, Any]:
             day_start_utc = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
             daily_realized_pnl = None
             daily_deals_count = None
+            daily_trading_deals_count = None
             daily_pnl_error = None
             try:
                 deals = mt5.history_deals_get(day_start_utc, now_utc)
                 if deals is not None:
                     daily_deals_count = len(deals)
-                    daily_realized_pnl = round(sum(
-                        float(getattr(deal, "profit", 0.0) or 0.0)
-                        + float(getattr(deal, "commission", 0.0) or 0.0)
-                        + float(getattr(deal, "swap", 0.0) or 0.0)
-                        + float(getattr(deal, "fee", 0.0) or 0.0)
-                        for deal in deals
-                    ), 2)
+                    buy_type = getattr(mt5, "DEAL_TYPE_BUY", None)
+                    sell_type = getattr(mt5, "DEAL_TYPE_SELL", None)
+                    trading_types = {value for value in (buy_type, sell_type) if value is not None}
+                    pnl_type_names = (
+                        "DEAL_TYPE_COMMISSION", "DEAL_TYPE_COMMISSION_DAILY",
+                        "DEAL_TYPE_COMMISSION_MONTHLY", "DEAL_TYPE_COMMISSION_AGENT_DAILY",
+                        "DEAL_TYPE_COMMISSION_AGENT_MONTHLY", "DEAL_TYPE_CHARGE",
+                        "DEAL_TYPE_INTEREST",
+                    )
+                    pnl_types = {
+                        getattr(mt5, name) for name in pnl_type_names
+                        if getattr(mt5, name, None) is not None
+                    }
+                    known_type_names = (
+                        "DEAL_TYPE_BUY", "DEAL_TYPE_SELL", "DEAL_TYPE_BALANCE",
+                        "DEAL_TYPE_CREDIT", "DEAL_TYPE_CHARGE", "DEAL_TYPE_CORRECTION",
+                        "DEAL_TYPE_BONUS", "DEAL_TYPE_COMMISSION",
+                        "DEAL_TYPE_COMMISSION_DAILY", "DEAL_TYPE_COMMISSION_MONTHLY",
+                        "DEAL_TYPE_COMMISSION_AGENT_DAILY",
+                        "DEAL_TYPE_COMMISSION_AGENT_MONTHLY", "DEAL_TYPE_INTEREST",
+                        "DEAL_TYPE_BUY_CANCELED", "DEAL_TYPE_SELL_CANCELED",
+                    )
+                    known_types = {
+                        getattr(mt5, name) for name in known_type_names
+                        if getattr(mt5, name, None) is not None
+                    }
+                    trading_pnl = 0.0
+                    trading_deal_count = 0
+                    for deal in deals:
+                        deal_type = getattr(deal, "type", None)
+                        if deal_type not in known_types:
+                            daily_pnl_error = (
+                                "MT5 history contains a missing or unsupported deal type; "
+                                "daily P/L cannot be verified."
+                            )
+                            break
+                        deal_net = (
+                            float(getattr(deal, "profit", 0.0) or 0.0)
+                            + float(getattr(deal, "commission", 0.0) or 0.0)
+                            + float(getattr(deal, "swap", 0.0) or 0.0)
+                            + float(getattr(deal, "fee", 0.0) or 0.0)
+                        )
+                        if deal_type in trading_types | pnl_types:
+                            trading_pnl += deal_net
+                        if deal_type in trading_types:
+                            trading_deal_count += 1
+                    if daily_pnl_error is None:
+                        daily_trading_deals_count = trading_deal_count
+                        daily_realized_pnl = round(trading_pnl, 2)
                 else:
                     daily_pnl_error = str(mt5.last_error())
             except Exception as history_exc:
                 daily_pnl_error = str(history_exc)
+
+            # Deposits, withdrawals, credits and bonuses change account balance,
+            # but are not trading profit. Remove only realized trading P/L from
+            # current balance to estimate the capital basis for today's loss.
             day_start_balance = (
                 round(balance - daily_realized_pnl, 2)
                 if balance is not None and daily_realized_pnl is not None else None
@@ -638,6 +710,7 @@ def get_account_snapshot() -> dict[str, Any]:
                 "floating_profit": floating_profit,
                 "daily_realized_pnl": daily_realized_pnl,
                 "daily_deals_count": daily_deals_count,
+                "daily_trading_deals_count": daily_trading_deals_count,
                 "daily_total_pnl": daily_total_pnl,
                 "day_start_balance_estimate": day_start_balance,
                 "daily_loss_percent_estimate": daily_loss_percent,
