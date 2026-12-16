@@ -22,6 +22,17 @@ def _valid_price(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0 else None
 
 
+def _normalize_mtf_direction(value: Any) -> str:
+    """Convert MTF trend labels into entry directions."""
+    normalized = str(value or "").strip().lower()
+    return {
+        "bullish": "BUY",
+        "buy": "BUY",
+        "bearish": "SELL",
+        "sell": "SELL",
+    }.get(normalized, "WAIT")
+
+
 def build_entry_confirmation(
     candles: list[dict[str, Any]],
     multi_timeframe: dict[str, Any],
@@ -95,16 +106,24 @@ def build_entry_confirmation(
     retest = retest_candidates[-1] if retest_candidates else None
 
     mtf_rows = (multi_timeframe or {}).get("timeframes") or {}
-    aligned_timeframes = []
-    for timeframe, result in mtf_rows.items():
-        bias = str((result or {}).get("trend", (result or {}).get("bias", "unknown"))).lower()
-        if bias == direction.lower():
-            aligned_timeframes.append(timeframe)
     required_mtf = ("M5", "M15", "H1", "H4")
+    aligned_timeframes = []
+    for timeframe in required_mtf:
+        result = mtf_rows.get(timeframe) or {}
+        bias = _normalize_mtf_direction(
+            result.get("trend", result.get("bias"))
+        )
+        if direction in {"BUY", "SELL"} and bias == direction:
+            aligned_timeframes.append(timeframe)
+
     all_mtf_available = all(
         (mtf_rows.get(tf) or {}).get("status") == "ok" for tf in required_mtf
     )
-    mtf_aligned = all_mtf_available and len(aligned_timeframes) == len(required_mtf) and direction in {"BUY", "SELL"}
+    mtf_aligned = (
+        all_mtf_available
+        and len(aligned_timeframes) == len(required_mtf)
+        and direction in {"BUY", "SELL"}
+    )
 
     account_ok = (paper_account or {}).get("status") == "ok"
     risk_percent = float((paper_account or {}).get("risk_percent", 0.5)) if account_ok else 0.5
