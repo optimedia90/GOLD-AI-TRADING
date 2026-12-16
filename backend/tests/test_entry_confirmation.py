@@ -1,4 +1,7 @@
-from app.entry_confirmation import build_entry_confirmation
+from app.entry_confirmation import (
+    build_entry_confirmation,
+    _normalize_mtf_direction,
+)
 
 
 def _candles(count=80):
@@ -68,3 +71,24 @@ def test_entry_confirmation_enforces_hard_paper_risk_caps():
     assert result["risk"]["daily_loss_limit_percent"] == 2.0
     assert result["risk"]["risk_budget"] == 50.0
     assert result["paper_setup_eligible"] is False
+
+
+
+def test_mtf_bullish_trend_normalizes_to_buy():
+    assert _normalize_mtf_direction("bullish") == "BUY"
+
+
+def test_mtf_bearish_trend_normalizes_to_sell():
+    assert _normalize_mtf_direction("bearish") == "SELL"
+
+
+def test_mtf_buy_and_sell_values_are_supported():
+    assert _normalize_mtf_direction("BUY") == "BUY"
+    assert _normalize_mtf_direction("SELL") == "SELL"
+
+
+def test_mtf_unknown_or_mixed_trend_does_not_align():
+    assert _normalize_mtf_direction("mixed") == "WAIT"
+    assert _normalize_mtf_direction("ranging") == "WAIT"
+    assert _normalize_mtf_direction("unknown") == "WAIT"
+    assert _normalize_mtf_direction(None) == "WAIT"
