@@ -72,3 +72,10 @@ SQLite is used for the local development history store; no database server is re
 Each symbol/timeframe/completed-candle combination is stored once. BUY/SELL setups remain pending until a later completed candle touches TP1 or SL. WAIT assessments are stored as `no_trade` and are excluded from the closed-trade win-rate denominator. If a single OHLC candle touches both SL and TP1, the resolver conservatively records SL first because OHLC data cannot establish intrabar ordering.
 
 The reported net P/L is a price-point measure only. It is not USD/USDT account profit, does not include spread, commission, swaps, slippage, contract size, or position sizing. A result is not evidence of a profitable strategy; collect data and backtest before considering any execution integration.
+
+
+## Economic news calendar
+
+Set `ECONOMIC_CALENDAR_PROVIDER=fxmacrodata` in `backend/.env` to use the public USD release calendar without an API key. The free feed is limited to USD events and may be delayed by 15 minutes. The adapter accepts only events with an explicit release time and a recognized impact level; date-only, unknown-impact, incomplete, empty, or unavailable responses keep news risk `unknown` (fail-closed). The provider caches successful complete responses for 15 minutes.
+
+Use `ECONOMIC_CALENDAR_PROVIDER=fmp` only when the FMP Economic Calendar endpoint is enabled for the account, or `local` for an operator-maintained JSON calendar. Do not interpret an empty feed as a clear news window.
