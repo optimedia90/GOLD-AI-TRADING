@@ -2,7 +2,9 @@
 
 Uses the provider's public USD calendar endpoint (no API key). The free
 calendar may be delayed by 15 minutes; missing, partial, or uncertain data
-must never be treated as a clear news window.
+must never be treated as a clear news window. Normalized partial responses are
+also cached briefly to avoid repeatedly hitting the free endpoint; their status
+remains partial_unverified and never clears news risk.
 """
 from __future__ import annotations
 
@@ -146,6 +148,7 @@ def list_fxmacrodata_calendar_events(
             "An empty response is not proof of no market risk.",
         ],
     }
-    if status == "ok":
-        _CACHE[days_ahead] = (time.monotonic(), result)
+    # Cache partial responses too: they remain fail-closed but prevent an
+    # autonomous 15-second strategy loop from exhausting the free API quota.
+    _CACHE[days_ahead] = (time.monotonic(), result)
     return result
