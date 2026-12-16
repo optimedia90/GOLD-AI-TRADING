@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from app import paper_auto_trader as auto
 
 
@@ -8,7 +10,7 @@ def _setup_approved_cycle(monkeypatch, tmp_path, *, quote_age=1, news_status="ok
         "status": "ok", "open_positions": 0, "risk_percent": 0.5,
         "daily_loss_limit_percent": 2.0, "balance": 10000,
     }
-    candle_time = "2026-12-16T13:00:00+00:00"
+    candle_time = datetime.now(timezone.utc).isoformat()
     rows = [{"time": candle_time, "open": 101, "high": 102, "low": 100, "close": 101.5}]
     monkeypatch.setattr(auto, "get_paper_account", lambda: account)
     monkeypatch.setattr(auto, "get_risk_guard_state", lambda: {
