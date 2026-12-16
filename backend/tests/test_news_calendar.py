@@ -117,3 +117,40 @@ def test_fmp_empty_calendar_keeps_news_risk_unknown(monkeypatch):
 
     assert result["status"] == "empty_unverified"
     assert result["risk"] == "unknown"
+
+
+
+def test_fmp_uses_existing_finance_calendar_api_key_name(monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    from app import fmp_calendar
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"[]"
+
+    monkeypatch.delenv("FMP_API_KEY", raising=False)
+    monkeypatch.setenv("FINANCE_CALENDAR_API_KEY", "test-fmp-key")
+    monkeypatch.setattr(fmp_calendar, "_CACHE", {})
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["query"] = parse_qs(urlparse(request.full_url).query)
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(fmp_calendar, "urlopen", fake_urlopen)
+
+    result = fmp_calendar.list_fmp_calendar_events(
+        days_ahead=1,
+        now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert result["status"] == "ok"
+    assert captured["query"]["apikey"] == ["test-fmp-key"]
+    assert captured["timeout"] == 8
