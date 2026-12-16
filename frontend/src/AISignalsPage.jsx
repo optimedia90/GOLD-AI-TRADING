@@ -257,7 +257,11 @@ export default function AISignalsPage() {
         <div className="confluence-reasons-grid">
           {Object.entries(signal.strategy_profile.confluence_breakdown || {}).map(([name, item]) => <div className="confluence-reason-card" key={name}>
             <strong>{name.replaceAll('_', ' ')}</strong>
-            <small>{item.points ?? 0} directional points{item.opposing_points ? ' · '+item.opposing_points+' opposing' : ''}</small>
+            <small>{signal.strategy_profile.direction_context === 'WAIT'
+              ? 'N/A · WAIT (no directional side)'
+              : item.points == null
+                ? 'N/A · score unavailable'
+                : `${item.points} directional points${item.opposing_points ? ' · ' + item.opposing_points + ' opposing' : ''}`}</small>
             {item.required_points != null && <small>Profile threshold: {item.required_points} · {item.passed ? 'PASS' : 'NOT MET'}</small>}
           </div>)}
         </div>
