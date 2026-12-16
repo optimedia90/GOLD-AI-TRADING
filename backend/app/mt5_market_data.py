@@ -550,6 +550,18 @@ def get_tick(symbol: str) -> dict[str, Any]:
             timestamp = raw_timestamp + timestamp_offset_seconds
             quote_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
             age_seconds = (datetime.now(timezone.utc) - quote_time).total_seconds()
+
+            # Allow only a tightly bounded 200ms clock skew.
+            # Preserve the measured skew, but expose a non-negative age
+            # to downstream consumers such as the paper monitor.
+            future_skew_tolerance_seconds = 0.2
+            timestamp_skew_seconds = max(0.0, -age_seconds)
+            reported_age_seconds = (
+                0.0
+                if -future_skew_tolerance_seconds <= age_seconds < 0
+                else age_seconds
+            )
+
             quote_data = {
                 "symbol": symbol,
                 "price": price,
@@ -560,7 +572,8 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 "time_msc": time_msc or None,
                 "raw_time_msc": time_msc or None,
                 "timestamp_offset_seconds": timestamp_offset_seconds,
-                "age_seconds": round(age_seconds, 2),
+                "age_seconds": round(reported_age_seconds, 2),
+                "timestamp_skew_seconds": round(timestamp_skew_seconds, 3),
                 "max_age_seconds": 120,
                 "source": "MetaTrader 5 terminal",
                 "broker_execution": {
@@ -570,7 +583,7 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 },
             }
 
-            if age_seconds < 0 or age_seconds > 120:
+            if age_seconds < -future_skew_tolerance_seconds or age_seconds > 120:
                 return {
                     "status": "stale",
                     "message": "MT5 quote is stale or has a future timestamp. Signal generation is blocked.",

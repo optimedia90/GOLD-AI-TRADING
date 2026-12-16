@@ -55,6 +55,25 @@ def test_get_tick_rejects_quote_older_than_120_seconds(monkeypatch):
     assert "Signal generation is blocked" in result["message"]
 
 
+def test_get_tick_accepts_small_future_clock_skew(monkeypatch):
+    _install_fake_mt5(monkeypatch, age_seconds=-0.1)
+
+    result = market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "ok"
+    assert result["age_seconds"] == 0
+    assert result["timestamp_skew_seconds"] == pytest.approx(0.1, abs=0.002)
+
+
+def test_get_tick_rejects_future_clock_skew_over_200ms(monkeypatch):
+    _install_fake_mt5(monkeypatch, age_seconds=-0.201)
+
+    result = market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "stale"
+    assert result["timestamp_skew_seconds"] == pytest.approx(0.201, abs=0.002)
+
+
 def test_get_tick_rejects_future_timestamp(monkeypatch):
     _install_fake_mt5(monkeypatch, age_seconds=-1)
 
