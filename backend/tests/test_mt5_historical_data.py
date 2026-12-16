@@ -119,8 +119,8 @@ def test_account_snapshot_includes_utc_daily_realized_and_floating_pnl(monkeypat
         server="Demo", leverage=500,
     )
     deals = [
-        SimpleNamespace(profit=-8.0, commission=-1.0, swap=0.0, fee=0.0),
-        SimpleNamespace(profit=3.0, commission=-0.5, swap=0.0, fee=0.0),
+        SimpleNamespace(type=0, profit=-8.0, commission=-1.0, swap=0.0, fee=0.0),
+        SimpleNamespace(type=1, profit=3.0, commission=-0.5, swap=0.0, fee=0.0),
     ]
     fake = SimpleNamespace(
         initialize=lambda: True,
@@ -128,6 +128,12 @@ def test_account_snapshot_includes_utc_daily_realized_and_floating_pnl(monkeypat
         history_deals_get=lambda start, end: deals,
         last_error=lambda: (0, "ok"),
         shutdown=lambda: None,
+        DEAL_TYPE_BUY=0, DEAL_TYPE_SELL=1, DEAL_TYPE_BALANCE=2,
+        DEAL_TYPE_CREDIT=3, DEAL_TYPE_CHARGE=4, DEAL_TYPE_CORRECTION=5,
+        DEAL_TYPE_BONUS=6, DEAL_TYPE_COMMISSION=7, DEAL_TYPE_COMMISSION_DAILY=8,
+        DEAL_TYPE_COMMISSION_MONTHLY=9, DEAL_TYPE_COMMISSION_AGENT_DAILY=10,
+        DEAL_TYPE_COMMISSION_AGENT_MONTHLY=11, DEAL_TYPE_INTEREST=12,
+        DEAL_TYPE_BUY_CANCELED=13, DEAL_TYPE_SELL_CANCELED=14,
     )
     monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
     mt5_market_data._mt5_module = None
@@ -142,6 +148,45 @@ def test_account_snapshot_includes_utc_daily_realized_and_floating_pnl(monkeypat
     assert result["daily_loss_percent_estimate"] == 0.0
     assert result["daily_deals_count"] == 2
     assert result["daily_pnl_timezone"] == "UTC"
+    assert result["broker_execution"]["orders_enabled"] is False
+    mt5_market_data._shutdown_mt5()
+
+
+def test_account_snapshot_excludes_balance_deposit_from_trading_pnl(monkeypatch):
+    from types import SimpleNamespace
+
+    account = SimpleNamespace(
+        balance=100000.0, equity=100000.0, profit=0.0, margin=0.0,
+        margin_free=100000.0, margin_level=0.0, currency="USD",
+        server="Demo", leverage=100,
+    )
+    deals = [SimpleNamespace(type=2, profit=100000.0, commission=0.0, swap=0.0, fee=0.0)]
+    fake = SimpleNamespace(
+        initialize=lambda: True,
+        account_info=lambda: account,
+        history_deals_get=lambda start, end: deals,
+        last_error=lambda: (0, "ok"),
+        shutdown=lambda: None,
+        DEAL_TYPE_BUY=0, DEAL_TYPE_SELL=1, DEAL_TYPE_BALANCE=2,
+        DEAL_TYPE_CREDIT=3, DEAL_TYPE_CHARGE=4, DEAL_TYPE_CORRECTION=5,
+        DEAL_TYPE_BONUS=6, DEAL_TYPE_COMMISSION=7, DEAL_TYPE_COMMISSION_DAILY=8,
+        DEAL_TYPE_COMMISSION_MONTHLY=9, DEAL_TYPE_COMMISSION_AGENT_DAILY=10,
+        DEAL_TYPE_COMMISSION_AGENT_MONTHLY=11, DEAL_TYPE_INTEREST=12,
+        DEAL_TYPE_BUY_CANCELED=13, DEAL_TYPE_SELL_CANCELED=14,
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_account_snapshot()
+
+    assert result["status"] == "ok"
+    assert result["daily_deals_count"] == 1
+    assert result["daily_trading_deals_count"] == 0
+    assert result["daily_realized_pnl"] == 0.0
+    assert result["daily_total_pnl"] == 0.0
+    assert result["day_start_balance_estimate"] == 100000.0
+    assert result["daily_loss_percent_estimate"] == 0.0
     assert result["broker_execution"]["orders_enabled"] is False
     mt5_market_data._shutdown_mt5()
 
