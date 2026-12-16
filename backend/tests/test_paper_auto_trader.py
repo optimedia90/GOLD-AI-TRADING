@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app import paper_auto_trader as auto
 
@@ -10,14 +10,25 @@ def _setup_approved_cycle(monkeypatch, tmp_path, *, quote_age=1, news_status="ok
         "status": "ok", "open_positions": 0, "risk_percent": 0.5,
         "daily_loss_limit_percent": 2.0, "balance": 10000,
     }
-    candle_time = datetime.now(timezone.utc).isoformat()
-    rows = [{"time": candle_time, "open": 101, "high": 102, "low": 100, "close": 101.5}]
+    now = datetime.now(timezone.utc)
+    timeframe_minutes = {"M5": 5, "M15": 15, "H1": 60, "H4": 240}
+    rows_by_tf = {}
+    for timeframe, step_minutes in timeframe_minutes.items():
+        latest = now - timedelta(minutes=step_minutes)
+        rows_by_tf[timeframe] = [
+            {
+                "time": (latest - timedelta(minutes=step_minutes * (39 - index))).isoformat(),
+                "open": 101, "high": 102, "low": 100, "close": 101.5,
+            }
+            for index in range(40)
+        ]
+    candle_time = rows_by_tf["H1"][-1]["time"]
     monkeypatch.setattr(auto, "get_paper_account", lambda: account)
     monkeypatch.setattr(auto, "get_risk_guard_state", lambda: {
         "status": "ok", "kill_switch_enabled": False,
     })
     monkeypatch.setattr(auto, "get_candles", lambda symbol, timeframe, count: {
-        "status": "ok", "candles": rows,
+        "status": "ok", "candles": rows_by_tf[timeframe],
     })
     monkeypatch.setattr(auto, "get_completed_candles", lambda candles, timeframe: candles)
     monkeypatch.setattr(auto, "generate_signal", lambda candles, forming_candle_present=False: {
