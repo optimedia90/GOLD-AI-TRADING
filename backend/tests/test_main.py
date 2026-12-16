@@ -824,6 +824,16 @@ def test_btc_signal_endpoint_uses_independent_strategy(monkeypatch):
         "status": "ok", "symbol": symbol, "timeframe": timeframe,
         "source": "test MT5", "candles": candles,
     })
+    # BTC signal routes use Binance providers, not the MT5 tick/candle helpers.
+    monkeypatch.setattr(main, "get_binance_ticker", lambda: {
+        "status": "ok", "symbol": "BTCUSDT", "price": 90000,
+        "age_seconds": 1,
+        "broker_execution": {"enabled": False, "orders_enabled": False},
+    })
+    monkeypatch.setattr(main, "get_binance_candles", lambda timeframe, count: {
+        "status": "ok", "symbol": "BTCUSDT", "timeframe": timeframe,
+        "source": "test Binance", "candles": candles,
+    })
     monkeypatch.setattr(main, "generate_btc_signal", lambda rows: {
         "status": "no_trade", "direction": "WAIT",
         "reason": "BTC strategy test result", "entry": None,
