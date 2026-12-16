@@ -115,10 +115,10 @@ def evaluate_strategy_profile(
         if not isinstance(values, dict):
             continue
         directional_breakdown[str(component)] = {
-            "points": _bounded_number(values.get(side), 0, 10) if side else 0,
+            "points": _bounded_number(values.get(side), 0, 10) if side else None,
             "opposing_points": _bounded_number(
                 values.get("SELL" if side == "BUY" else "BUY"), 0, 10
-            ) if side else 0,
+            ) if side else None,
         }
     directional_breakdown["profile_gate"] = {
         "points": score,
@@ -159,6 +159,11 @@ def evaluate_strategy_profile(
         },
         "input_validation": {
             "confluence_score_valid": score is not None,
+            "confluence_score_status": (
+                "valid" if score is not None
+                else "unavailable_direction_wait" if side is None
+                else "invalid_or_missing"
+            ),
             "adx_valid": adx is not None,
             "numeric_policy": "finite numeric values only; confluence 0-10 and ADX 0-100",
         },
