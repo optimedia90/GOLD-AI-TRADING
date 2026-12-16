@@ -578,7 +578,15 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 }
 
             return {"status": "ok", **quote_data}
-        except (OverflowError, OSError, TypeError, ValueError) as exc:
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith((
+                "MT5_TICK_TIMESTAMP_OFFSET_SECONDS",
+                "MT5_SERVER_UTC_OFFSET_SECONDS",
+            )):
+                return {"status": "configuration_error", "message": message}
+            return {"status": "data_unavailable", "message": f"Invalid MT5 quote data: {message}"}
+        except (OverflowError, OSError, TypeError) as exc:
             return {"status": "data_unavailable", "message": f"Invalid MT5 quote data: {exc}"}
         except Exception as exc:
             return {"status": "error", "message": str(exc)}
