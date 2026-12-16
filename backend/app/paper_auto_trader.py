@@ -33,6 +33,7 @@ from app.strategy_context import analyze_strategy_context
 
 logger = logging.getLogger(__name__)
 _REQUIRED_TIMEFRAMES = ("M5", "M15", "H1", "H4")
+_TIMEFRAME_MAX_AGE_SECONDS = {"M5": 600, "M15": 1800, "H1": 7200, "H4": 28800}
 _state: dict[str, Any] = {
     "running": False,
     "started_at": None,
@@ -64,6 +65,23 @@ def _state_db_path() -> Path:
     return Path(configured) if configured else (
         Path(__file__).resolve().parents[1] / "data" / "paper_auto_trader_state.sqlite3"
     )
+
+
+def _latest_candle_freshness(rows: list[dict[str, Any]], timeframe: str) -> tuple[bool, str | None]:
+    if not rows:
+        return False, f"{timeframe} has no completed candle."
+    raw_time = rows[-1].get("time")
+    try:
+        stamp = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("timezone missing")
+        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return False, f"{timeframe} latest candle timestamp is invalid."
+    maximum = _TIMEFRAME_MAX_AGE_SECONDS[timeframe]
+    if age < 0 or age > maximum:
+        return False, f"{timeframe} latest completed candle is future-dated or stale ({age:.0f}s; max {maximum}s)."
+    return True, None
 
 
 def _already_traded_this_candle(symbol: str, candle_time: str) -> bool:
@@ -163,6 +181,11 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
         timeframe: get_completed_candles(rows, timeframe)
         for timeframe, rows in raw_by_tf.items()
     }
+    for timeframe in _REQUIRED_TIMEFRAMES:
+        fresh, reason = _latest_candle_freshness(completed_by_tf[timeframe], timeframe)
+        if not fresh:
+            return {"status": "blocked", "reason": reason, "timeframe": timeframe,
+                    "trade_created": False, "broker_execution": broker}
     h1 = completed_by_tf["H1"]
     if len(h1) < 40:
         return {"status": "blocked", "reason": "At least 40 completed H1 candles are required.",
