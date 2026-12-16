@@ -29,11 +29,11 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
             )
             if calendar.get("status") != "ok":
                 return {"status": calendar.get("status", "unavailable"), "risk": "unknown",
-                        "reason": calendar.get("message", "FMP calendar unavailable; risk remains unknown."),
+                        "reason": calendar.get("message", "Economic calendar unavailable; risk remains unknown."),
                         "provider": calendar.get("provider", provider.upper())}
             if not calendar.get("events"):
                 return {"status": "empty_unverified", "risk": "unknown",
-                        "reason": "FMP returned no calendar events; completeness cannot be verified, so event risk remains unknown.",
+                        "reason": f"{calendar.get('provider', provider.upper())} returned no calendar events; completeness cannot be verified, so event risk remains unknown.",
                         "provider": calendar.get("provider", provider.upper())}
             relevant = []
             for event in calendar.get("events", []):
@@ -52,7 +52,8 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
                     "note": "USD events only. The free FXMacroData feed may be delayed by 15 minutes; an empty response does not prove event-free conditions."}
         except (TypeError, ValueError, KeyError) as exc:
             return {"status": "error", "risk": "unknown",
-                    "reason": f"FMP calendar assessment failed: {exc}"}
+                    "reason": f"{provider.upper()} calendar assessment failed: {exc}",
+                    "provider": provider.upper()}
     path_value = os.getenv("ECONOMIC_CALENDAR_JSON", "").strip()
     if not path_value:
         return {"status": "unavailable", "risk": "unknown",
