@@ -99,20 +99,29 @@ def list_fxmacrodata_calendar_events(
             "message": f"FXMacroData calendar unavailable ({type(exc).__name__}); news risk remains unknown.",
         }
 
-    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+    if not isinstance(payload, dict):
         return {
             "status": "provider_error", "provider": "FXMacroData", "events": [],
             "message": "FXMacroData returned an unsupported calendar response; news risk remains unknown.",
         }
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        rows = payload.get("events")
+    if not isinstance(rows, list):
+        return {
+            "status": "provider_error", "provider": "FXMacroData", "events": [],
+            "message": "FXMacroData calendar response did not contain a data/events array; news risk remains unknown.",
+        }
 
-    normalized = [_normalize_event(item) for item in payload["data"]]
+    normalized = [_normalize_event(item) for item in rows]
     invalid_count = sum(item is None for item in normalized)
     events = [item for item in normalized if item is not None]
     events.sort(key=lambda item: item["time"])
     quality = payload.get("data_quality") if isinstance(payload.get("data_quality"), dict) else {}
     known_gap = quality.get("known_source_gap") is True
     monitoring_incomplete = quality.get("source_monitoring_complete") is False
-    partial = invalid_count > 0 or known_gap or monitoring_incomplete
+    pagination_incomplete = payload.get("has_more") is True
+    partial = invalid_count > 0 or known_gap or monitoring_incomplete or pagination_incomplete
     status = "partial_unverified" if partial else "ok"
     result = {
         "status": status,
@@ -124,9 +133,10 @@ def list_fxmacrodata_calendar_events(
         "count": len(events),
         "invalid_event_count": invalid_count,
         "data_quality": quality,
+        "has_more": pagination_incomplete,
         "events": events,
         "message": (
-            "FXMacroData calendar has incomplete or uncertain rows; news risk remains unknown."
+            "FXMacroData calendar has incomplete, paginated, or uncertain rows; news risk remains unknown."
             if partial else
             "FXMacroData USD calendar loaded. Free access may be delayed by 15 minutes; verify source coverage."
         ),
