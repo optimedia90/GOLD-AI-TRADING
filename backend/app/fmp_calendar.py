@@ -57,7 +57,11 @@ def list_fmp_calendar_events(days_ahead: int = 7, now: datetime | None = None) -
     if not isinstance(days_ahead, int) or not 1 <= days_ahead <= 30:
         return {"status": "invalid_request", "provider": "FMP", "events": [],
                 "message": "days must be between 1 and 30."}
-    api_key = os.getenv("FMP_API_KEY", "").strip()
+    # Support the existing project .env name while retaining the canonical FMP name.
+    api_key = (
+        os.getenv("FMP_API_KEY", "").strip()
+        or os.getenv("FINANCE_CALENDAR_API_KEY", "").strip()
+    )
     if not api_key:
         return {"status": "not_configured", "provider": "FMP", "events": [],
                 "message": "FMP_API_KEY is not configured; no verified calendar is available."}
