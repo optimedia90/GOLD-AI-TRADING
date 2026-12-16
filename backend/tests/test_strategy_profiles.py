@@ -111,3 +111,22 @@ def test_invalid_adx_fails_closed(adx):
     assert result["checks"][1]["passed"] is False
     assert result["input_validation"]["adx_valid"] is False
     assert result["status"] == "criteria_not_met"
+
+
+def test_wait_direction_marks_directional_breakdown_unavailable():
+    confluence, mtf, context = _context()
+    confluence["direction"] = "WAIT"
+    confluence["contributions"] = {
+        "higher_timeframe": {"BUY": 2, "SELL": 3},
+        "order_block_fvg": {"BUY": 1, "SELL": 1},
+    }
+
+    result = evaluate_strategy_profile("balanced", confluence, mtf, context)
+
+    assert result["direction_context"] == "WAIT"
+    assert result["confluence_breakdown"]["higher_timeframe"]["points"] is None
+    assert result["confluence_breakdown"]["higher_timeframe"]["opposing_points"] is None
+    assert result["confluence_breakdown"]["profile_gate"]["points"] is None
+    assert result["input_validation"]["confluence_score_valid"] is False
+    assert result["input_validation"]["confluence_score_status"] == "unavailable_direction_wait"
+    assert result["broker_execution"]["orders_enabled"] is False
