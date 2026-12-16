@@ -156,3 +156,16 @@ def test_fxmacrodata_partial_feed_keeps_news_risk_unknown(monkeypatch):
 
     assert result["status"] == "partial_unverified"
     assert result["risk"] == "unknown"
+
+
+
+def test_calendar_listing_dispatches_to_fxmacrodata(monkeypatch):
+    from app import news_calendar
+
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "fxmacrodata")
+    expected = {"status": "ok", "provider": "FXMacroData", "events": []}
+    monkeypatch.setattr(news_calendar, "list_fxmacrodata_calendar_events", lambda **kwargs: expected)
+
+    result = news_calendar.list_calendar_events(days_ahead=3)
+
+    assert result is expected
