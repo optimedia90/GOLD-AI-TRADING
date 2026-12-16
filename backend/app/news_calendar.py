@@ -1,8 +1,7 @@
-"""Fail-closed economic calendar adapters for local JSON and FMP providers.
+"""Fail-closed economic calendar adapters for FXMacroData, FMP and local JSON.
 
-Select FMP with ECONOMIC_CALENDAR_PROVIDER=fmp or use the operator-supplied
-local JSON feed. Missing, stale, restricted, or incomplete data never clears
-news risk.
+Select a provider with ECONOMIC_CALENDAR_PROVIDER. Missing, stale, restricted,
+or incomplete data never clears news risk.
 """
 from __future__ import annotations
 import json
@@ -121,6 +120,8 @@ def list_calendar_events(days_ahead: int = 7, now: datetime | None = None) -> di
     provider = os.getenv("ECONOMIC_CALENDAR_PROVIDER", "local").strip().lower()
     if provider == "fmp":
         return list_fmp_calendar_events(days_ahead=days_ahead, now=now)
+    if provider == "fxmacrodata":
+        return list_fxmacrodata_calendar_events(days_ahead=days_ahead, now=now)
     if provider not in {"local", "json"}:
         return {"status": "invalid_provider", "provider": provider, "events": [],
                 "message": "Unsupported ECONOMIC_CALENDAR_PROVIDER; news risk remains unknown."}
