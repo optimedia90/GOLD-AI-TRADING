@@ -76,7 +76,7 @@ The reported net P/L is a price-point measure only. It is not USD/USDT account p
 
 ## Economic news calendar
 
-Set `ECONOMIC_CALENDAR_PROVIDER=fxmacrodata` in `backend/.env` to use the public USD release calendar without an API key. The free feed is limited to USD events and may be delayed by 15 minutes. The adapter accepts only events with an explicit release time and a recognized impact level; date-only, unknown-impact, incomplete, empty, or unavailable responses keep news risk `unknown` (fail-closed). The provider caches successful complete responses for 15 minutes.
+Set `ECONOMIC_CALENDAR_PROVIDER=fxmacrodata` in `backend/.env` to use the public USD release calendar without an API key. The free feed is limited to USD events and may be delayed by 15 minutes. The adapter accepts only events with an explicit release time and a recognized impact level; date-only, unknown-impact, incomplete, empty, or unavailable responses keep news risk `unknown` (fail-closed). Provider responses, including partial responses, are cached for 15 minutes to protect the free API quota; partial responses remain unverified and keep risk unknown.
 
 Use `ECONOMIC_CALENDAR_PROVIDER=fmp` only when the FMP Economic Calendar endpoint is enabled for the account, or `local` for an operator-maintained JSON calendar. Do not interpret an empty feed as a clear news window.
 
