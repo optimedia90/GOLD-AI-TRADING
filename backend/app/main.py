@@ -24,6 +24,7 @@ from app.signal_history import init_db, record_signal, resolve_outcomes, list_hi
 from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
 from app.paper_monitor import monitor_open_trades
 from app.paper_monitor_worker import run_paper_monitor_worker, get_paper_monitor_status, paper_monitor_enabled
+from app.paper_auto_trader import run_paper_auto_trader_worker, get_paper_auto_trader_status, paper_auto_trader_enabled
 from app.strategy_context import analyze_strategy_context
 from app.strategy_profiles import list_strategy_profiles, evaluate_strategy_profile, compare_strategy_profiles
 from app.intelligence import build_intelligence_report
@@ -52,18 +53,20 @@ def _cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def app_lifespan(application: FastAPI):
-    """Run the virtual SL/TP monitor while the API process is alive."""
-    enabled = paper_monitor_enabled()
-    monitor_task = None
-    if enabled:
-        monitor_task = asyncio.create_task(run_paper_monitor_worker())
+    """Run isolated paper position monitoring and the opt-in paper-entry worker."""
+    background_tasks = []
+    if paper_monitor_enabled():
+        background_tasks.append(asyncio.create_task(run_paper_monitor_worker()))
+    if paper_auto_trader_enabled():
+        background_tasks.append(asyncio.create_task(run_paper_auto_trader_worker()))
     try:
         yield
     finally:
-        if monitor_task is not None:
-            monitor_task.cancel()
+        for task in background_tasks:
+            task.cancel()
+        for task in background_tasks:
             with suppress(asyncio.CancelledError):
-                await monitor_task
+                await task
 
 
 app = FastAPI(
@@ -1479,6 +1482,12 @@ async def historical_backtest_export(
 async def paper_monitor_status() -> dict[str, Any]:
     """Report background paper-monitor health without running a monitoring cycle."""
     return get_paper_monitor_status()
+
+
+@app.get("/api/v1/paper/auto/status", tags=["paper-trading"])
+async def paper_auto_trader_status() -> dict[str, Any]:
+    """Report autonomous paper-entry worker state; never triggers an entry."""
+    return get_paper_auto_trader_status()
 
 
 @app.get("/api/v1/paper/account", tags=["paper-trading"])
