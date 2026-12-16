@@ -60,7 +60,7 @@ If the broker uses a symbol suffix (for example, `XAUUSD.` or `XAUUSDm`), use th
 
 ## Safety boundary
 
-This service is a local development API only. Do not add broker passwords, API keys, or account credentials to frontend code, Git, or chat. No order-placement endpoint exists.
+This service is a local development API only. Do not add broker passwords, API keys, or account credentials to frontend code, Git, or chat. No broker order-placement endpoint exists; paper-trade endpoints write only to the isolated SQLite virtual ledger.
 
 Indicator warm-up periods return `null` until enough real candles exist. The API labels the result `insufficient_data` until all configured indicators are available. These are deterministic technical calculations, not predictions or trading recommendations.
 
@@ -79,3 +79,19 @@ The reported net P/L is a price-point measure only. It is not USD/USDT account p
 Set `ECONOMIC_CALENDAR_PROVIDER=fxmacrodata` in `backend/.env` to use the public USD release calendar without an API key. The free feed is limited to USD events and may be delayed by 15 minutes. The adapter accepts only events with an explicit release time and a recognized impact level; date-only, unknown-impact, incomplete, empty, or unavailable responses keep news risk `unknown` (fail-closed). The provider caches successful complete responses for 15 minutes.
 
 Use `ECONOMIC_CALENDAR_PROVIDER=fmp` only when the FMP Economic Calendar endpoint is enabled for the account, or `local` for an operator-maintained JSON calendar. Do not interpret an empty feed as a clear news window.
+
+
+## Autonomous paper trading (XAUUSD only)
+
+Autonomous entries are opt-in and disabled by default. To enable the virtual paper-entry worker, add this to the local `backend/.env` file (never commit secrets):
+
+```dotenv
+PAPER_AUTO_TRADING_ENABLED=true
+PAPER_AUTO_TRADING_INTERVAL_SECONDS=15
+```
+
+Restart the backend after changing the setting. The worker evaluates XAUUSD every 15 seconds and opens a virtual position only when **both** the master decision and the independent SMC entry-confirmation checks approve the same direction. It requires completed M5/M15/H1/H4 data, confirmed BOS, a directional liquidity sweep, an order-block/FVG retest, aligned timeframes, a clear risk guard, verified news risk, a fresh quote no older than 120 seconds, and valid stop/target levels. It uses no more than 0.5% virtual-account risk, a maximum 2% daily-loss limit, one open paper position, and at most one entry per H1 candle. The second target (2R) is used for the simulated exit plan.
+
+The existing paper monitor continues to manage virtual SL/TP exits. Check worker state at `GET /api/v1/paper/auto/status`. If a required feed or safety check is unavailable, the worker records a blocked cycle and does not create a trade. In particular, an FXMacroData `partial_unverified` or `unknown` news state blocks entries; do not bypass this gate to force trades.
+
+This worker imports only the virtual paper ledger. `broker_execution.enabled=false` and `orders_enabled=false` remain hard-coded; no real broker order is submitted.
