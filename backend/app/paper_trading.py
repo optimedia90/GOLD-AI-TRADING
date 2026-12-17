@@ -96,8 +96,6 @@ def create_account(starting_balance: Any, currency: str = "USD",
         raise ValueError("risk_percent cannot exceed the locked 0.5% paper-trading limit.")
     if daily_limit > 2.0:
         raise ValueError("daily_loss_limit_percent cannot exceed the locked 2.0% limit.")
-    if currency.upper() != "AUD":
-        raise ValueError("The locked GOLD AI paper account currency must be AUD.")
     if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
         raise ValueError("currency must be a 3-letter code.")
     now = _now()
