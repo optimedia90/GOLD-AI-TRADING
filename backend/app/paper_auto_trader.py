@@ -51,6 +51,12 @@ def paper_auto_trader_enabled() -> bool:
         "1", "true", "yes", "on",
     }
 
+def paper_news_check_skipped() -> bool:
+    """Allow the operator to skip calendar gating for paper trades only."""
+    return os.getenv("PAPER_AUTO_TRADING_SKIP_NEWS_CHECK", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
 
 def _interval_seconds() -> float:
     try:
@@ -209,7 +215,10 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
         baseline.get("premium_discount", {}),
     )
     baseline["strategy_context"] = context
-    approved_signal = apply_master_decision(baseline, mtf, confluence)
+    skip_news_check = paper_news_check_skipped()
+    approved_signal = apply_master_decision(
+        baseline, mtf, confluence, skip_news_check=skip_news_check,
+    )
     master = approved_signal.get("master_decision") or {}
     if master.get("status") != "approved":
         return {"status": "blocked", "reason": approved_signal.get("reason", "Master decision did not approve the setup."),
@@ -225,9 +234,11 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
                 "trade_created": False, "broker_execution": broker}
 
     news = context.get("news_risk") or {}
-    if news.get("status") != "ok" or str(news.get("risk", "unknown")).lower() in {
-        "unknown", "high", "critical",
-    }:
+    if not skip_news_check and (
+        news.get("status") != "ok" or str(news.get("risk", "unknown")).lower() in {
+            "unknown", "high", "critical",
+        }
+    ):
         return {"status": "blocked", "reason": "News risk is not verified and clear.",
                 "news_risk": news, "trade_created": False, "broker_execution": broker}
 
@@ -258,7 +269,7 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
     result = open_paper_trade(
         symbol, direction, mid, stop, targets[1],
         spread_price=spread,
-        notes=f"Autonomous paper entry; H1 candle {candle_time}; master decision and SMC confirmation approved.",
+        notes=f"Autonomous paper entry; H1 candle {candle_time}; master decision and SMC confirmation approved; news_check_skipped={skip_news_check}.",
     )
     trade = result.get("trade") or {}
     _record_opened_trade(symbol, candle_time, int(trade["id"]))
@@ -269,6 +280,7 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
         "master_decision": master,
         "entry_confirmation_checks": confirmation.get("checks"),
         "news_risk": news,
+        "news_check_skipped": skip_news_check,
         "mode": "paper_only", "broker_execution": broker,
     }
 
