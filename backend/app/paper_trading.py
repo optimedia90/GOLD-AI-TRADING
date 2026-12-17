@@ -82,6 +82,8 @@ def init_paper_db() -> None:
         trade_columns = {row["name"] for row in conn.execute("PRAGMA table_info(paper_trades)").fetchall()}
         if "exit_reason" not in trade_columns:
             conn.execute("ALTER TABLE paper_trades ADD COLUMN exit_reason TEXT NOT NULL DEFAULT 'manual'")
+        if "volume_lots" not in trade_columns:
+            conn.execute("ALTER TABLE paper_trades ADD COLUMN volume_lots REAL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
 
 
@@ -90,10 +92,10 @@ def create_account(starting_balance: Any, currency: str = "USD",
     balance = _positive(starting_balance, "starting_balance")
     risk = _positive(risk_percent, "risk_percent")
     daily_limit = _positive(daily_loss_limit_percent, "daily_loss_limit_percent")
-    if risk > 2:
-        raise ValueError("risk_percent cannot exceed 2% in the paper account.")
-    if daily_limit > 10:
-        raise ValueError("daily_loss_limit_percent cannot exceed 10%.")
+    if risk > 0.5:
+        raise ValueError("risk_percent cannot exceed the locked 0.5% paper-trading limit.")
+    if daily_limit > 2.0:
+        raise ValueError("daily_loss_limit_percent cannot exceed the locked 2.0% limit.")
     if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
         raise ValueError("currency must be a 3-letter code.")
     now = _now()
@@ -138,9 +140,12 @@ def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
 
 def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
                take_profit: Any, spread_price: Any = 0.0, slippage_price: Any = 0.0,
-               notes: str = "") -> dict[str, Any]:
-    if not isinstance(symbol, str) or not symbol.strip() or len(symbol) > 20:
-        raise ValueError("symbol must be 1-20 characters.")
+               notes: str = "", volume_lots: Any = None,
+               estimated_risk_aud: Any = None) -> dict[str, Any]:
+    if not isinstance(symbol, str) or symbol.strip().upper() != "XAUUSD":
+        raise ValueError("GOLD AI paper trading is restricted to XAUUSD only.")
+    lots = _positive(volume_lots, "volume_lots") if volume_lots is not None else None
+    risk_override = _positive(estimated_risk_aud, "estimated_risk_aud") if estimated_risk_aud is not None else None
     direction = str(direction).upper()
     if direction not in {"BUY", "SELL"}:
         raise ValueError("direction must be BUY or SELL.")
@@ -165,16 +170,28 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         account = conn.execute("SELECT * FROM paper_account WHERE id=1").fetchone()
         if account is None:
             raise ValueError("Create a virtual paper account first.")
+        account_risk = float(account["risk_percent"])
+        daily_limit = float(account["daily_loss_limit_percent"])
+        balance = float(account["balance"])
+        if not math.isfinite(account_risk) or not 0 < account_risk <= 0.5:
+            raise ValueError("Paper account risk configuration is invalid or exceeds 0.5%; entry blocked.")
+        if not math.isfinite(daily_limit) or not 0 < daily_limit <= 2.0:
+            raise ValueError("Paper account daily loss configuration is invalid or exceeds 2%; entry blocked.")
+        if not math.isfinite(balance) or balance <= 0:
+            raise ValueError("Paper account balance is invalid; entry blocked.")
         if conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='open'").fetchone()[0]:
             raise ValueError("Only one open paper position is allowed.")
-        if _daily_loss_percent(conn, float(account["balance"])) >= float(account["daily_loss_limit_percent"]):
+        if _daily_loss_percent(conn, balance) >= daily_limit:
             raise ValueError("Daily paper loss limit reached; new trades are blocked.")
-        risk_amount = float(account["balance"]) * float(account["risk_percent"]) / 100
+        risk_budget = balance * account_risk / 100
+        risk_amount = risk_override if risk_override is not None else risk_budget
+        if risk_amount > risk_budget + 1e-8:
+            raise ValueError("Calculated AUD risk exceeds the paper account's 0.5% risk budget.")
         units = risk_amount / risk_distance
         cursor = conn.execute("""INSERT INTO paper_trades
-            (symbol,direction,entry,stop_loss,take_profit,units,risk_amount,status,entry_time,notes)
-            VALUES (?,?,?,?,?,?,?,'open',?,?)""",
-            (symbol.strip().upper(), direction, fill, sl, tp, units, risk_amount, _now(), notes.strip()))
+            (symbol,direction,entry,stop_loss,take_profit,units,risk_amount,volume_lots,status,entry_time,notes)
+            VALUES (?,?,?,?,?,?,?,?, 'open',?,?)""",
+            (symbol.strip().upper(), direction, fill, sl, tp, units, risk_amount, lots, _now(), notes.strip()))
         trade_id = int(cursor.lastrowid)
     return {"status": "ok", "trade": get_trade(trade_id), "risk_reward": round(rr, 4),
             "fill_model": "entry adjusted by half spread plus adverse slippage",

@@ -368,6 +368,158 @@ def get_symbol_specification(symbol: str) -> dict[str, Any]:
             return {"status": "error", "message": str(exc)}
 
 
+def calculate_paper_xauusd_position_size(
+    direction: str, entry: float, stop_loss: float,
+    paper_balance: float, paper_currency: str, risk_percent: float,
+) -> dict[str, Any]:
+    """Size an XAUUSD paper position from the virtual AUD account, never MT5 equity.
+
+    Broker-native P/L is returned in the connected MT5 account currency. This
+    implementation requires that currency to be USD and converts the loss to
+    AUD using the conservative AUDUSD bid. Both market quotes must be fresh.
+    """
+    try:
+        direction = str(direction).upper()
+        entry = float(entry)
+        stop_loss = float(stop_loss)
+        balance = float(paper_balance)
+        risk_percent = float(risk_percent)
+        if direction not in {"BUY", "SELL"}:
+            raise ValueError("direction must be BUY or SELL")
+        if not all(math.isfinite(v) and v > 0 for v in (entry, stop_loss, balance, risk_percent)):
+            raise ValueError("paper sizing inputs must be finite positive numbers")
+        if str(paper_currency).upper() != "AUD" or risk_percent > 0.5:
+            raise ValueError("paper sizing requires AUD currency and risk no greater than 0.5%")
+        if (direction == "BUY" and stop_loss >= entry) or (direction == "SELL" and stop_loss <= entry):
+            raise ValueError("stop loss is on the wrong side of entry")
+
+        xau_quote = get_tick("XAUUSD")
+        fx_quote = get_tick("AUDUSD")
+
+        if xau_quote.get("status") != "ok" or fx_quote.get("status") != "ok":
+            return {
+                "status": "blocked",
+                "reason": "Fresh XAUUSD and AUDUSD quotes are required for AUD paper sizing.",
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
+
+        xau_age = float(xau_quote.get("age_seconds", float("inf")))
+        fx_age = float(fx_quote.get("age_seconds", float("inf")))
+
+        if not all(math.isfinite(v) and 0 <= v <= 120 for v in (xau_age, fx_age)):
+            return {
+                "status": "blocked",
+                "reason": "XAUUSD or AUDUSD quote is stale or invalid.",
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
+
+        xau_time = datetime.fromisoformat(
+            str(xau_quote.get("time", "")).replace("Z", "+00:00")
+        )
+        fx_time = datetime.fromisoformat(
+            str(fx_quote.get("time", "")).replace("Z", "+00:00")
+        )
+
+        if xau_time.tzinfo is None or fx_time.tzinfo is None:
+            return {
+                "status": "blocked",
+                "reason": "Quote timestamps must include timezone information.",
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
+
+        quote_time_difference = abs((xau_time - fx_time).total_seconds())
+
+        if quote_time_difference > 5:
+            return {
+                "status": "blocked",
+                "reason": "XAUUSD and AUDUSD quotes are not synchronized.",
+                "quote_time_difference_seconds": round(quote_time_difference, 3),
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
+
+        mt5 = _load_mt5()
+        if mt5 is None:
+            return {"status": "blocked", "reason": "MetaTrader5 calculator is unavailable."}
+        with _mt5_lock:
+            if not _ensure_initialized(mt5):
+                return {"status": "blocked", "reason": "MT5 connection unavailable for paper risk calculation."}
+            account = mt5.account_info()
+            info = mt5.symbol_info("XAUUSD")
+            if account is None or info is None:
+                return {"status": "blocked", "reason": "MT5 account currency or XAUUSD contract specification unavailable."}
+            broker_currency = str(getattr(account, "currency", "") or "").upper()
+            if broker_currency != "USD":
+                return {"status": "blocked", "reason": "AUD conversion currently supports USD-denominated MT5 P/L only."}
+            order_type = getattr(mt5, "ORDER_TYPE_BUY" if direction == "BUY" else "ORDER_TYPE_SELL", None)
+            calculator = getattr(mt5, "order_calc_profit", None)
+            if order_type is None or not callable(calculator):
+                return {"status": "blocked", "reason": "Broker-native P/L calculator unavailable."}
+            volume_min = float(getattr(info, "volume_min", 0) or 0)
+            volume_max = float(getattr(info, "volume_max", 0) or 0)
+            volume_step = float(getattr(info, "volume_step", 0) or 0)
+            if not all(math.isfinite(v) and v > 0 for v in (volume_min, volume_max, volume_step)) or volume_max < volume_min:
+                return {"status": "blocked", "reason": "XAUUSD broker volume specification is invalid."}
+            loss_one_lot_usd = calculator(order_type, "XAUUSD", 1.0, entry, stop_loss)
+            if loss_one_lot_usd is None or not math.isfinite(float(loss_one_lot_usd)) or float(loss_one_lot_usd) >= 0:
+                return {"status": "blocked", "reason": "Broker did not return a valid adverse stop-loss calculation."}
+            audusd_bid = float(fx_quote.get("bid", 0) or 0)
+            if not math.isfinite(audusd_bid) or audusd_bid <= 0:
+                return {"status": "blocked", "reason": "AUDUSD bid is invalid; USD-to-AUD conversion unavailable."}
+            loss_one_lot_aud = abs(float(loss_one_lot_usd)) / audusd_bid
+            budget_aud = balance * risk_percent / 100.0
+            raw_lots = budget_aud / loss_one_lot_aud
+            lots = math.floor((raw_lots + 1e-12) / volume_step) * volume_step
+            decimals = min(8, max(0, len(str(volume_step).split(".")[-1])))
+            lots = round(lots, decimals)
+            min_loss_usd = calculator(
+                order_type, "XAUUSD", volume_min, entry, stop_loss
+            )
+
+            if min_loss_usd is None:
+                return {
+                    "status": "blocked",
+                    "reason": "Minimum-volume broker risk calculation unavailable.",
+                    "broker_execution": {"enabled": False, "orders_enabled": False},
+                }
+
+            min_loss_usd = float(min_loss_usd)
+
+            if not math.isfinite(min_loss_usd) or min_loss_usd >= 0:
+                return {
+                    "status": "blocked",
+                    "reason": "Minimum-volume broker risk calculation is invalid.",
+                    "broker_execution": {"enabled": False, "orders_enabled": False},
+                }
+
+            min_loss_aud = abs(min_loss_usd) / audusd_bid
+            if lots < volume_min:
+                return {"status": "blocked", "reason": "Minimum XAUUSD volume would exceed the AUD paper risk budget.",
+                        "minimum_volume_lots": volume_min, "minimum_volume_risk_aud": round(min_loss_aud, 4),
+                        "risk_budget_aud": round(budget_aud, 2)}
+            if lots > volume_max:
+                return {"status": "blocked", "reason": "Calculated paper volume exceeds broker maximum."}
+            actual_usd = calculator(order_type, "XAUUSD", lots, entry, stop_loss)
+            if actual_usd is None or not math.isfinite(float(actual_usd)) or float(actual_usd) >= 0:
+                return {"status": "blocked", "reason": "Final broker P/L calculation failed."}
+            actual_aud = abs(float(actual_usd)) / audusd_bid
+            if actual_aud > budget_aud + 1e-8:
+                return {"status": "blocked", "reason": "Rounded XAUUSD volume exceeds the AUD paper risk budget."}
+            return {"status": "ok", "symbol": "XAUUSD", "direction": direction,
+                    "volume_lots": lots, "estimated_risk_aud": round(actual_aud, 6),
+                    "risk_budget_aud": round(budget_aud, 2),
+                    "loss_per_lot_usd": round(abs(float(loss_one_lot_usd)), 6),
+                    "audusd_bid": audusd_bid, "xau_quote_age_seconds": xau_age,
+                    "audusd_quote_age_seconds": fx_age, "broker_account_currency": broker_currency,
+                    "sizing_source": "MT5 order_calc_profit + AUDUSD bid; paper balance only",
+                    "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_calculation"}}
+    except (TypeError, ValueError, OverflowError) as exc:
+        return {"status": "blocked", "reason": f"Invalid paper sizing inputs: {exc}",
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
+    except Exception as exc:
+        return {"status": "blocked", "reason": f"Paper sizing failed closed: {exc}",
+                "broker_execution": {"enabled": False, "orders_enabled": False}}
+
+
 def calculate_position_size(
     symbol: str,
     direction: str,

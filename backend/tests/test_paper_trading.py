@@ -96,3 +96,29 @@ def test_migrates_legacy_account_schema_and_preserves_explicit_reconfiguration(t
     assert account["daily_loss_limit_percent"] == 2
     assert account["open_positions"] == 0
     assert account["closed_trades"] == 0
+
+
+def test_account_rejects_risk_above_locked_cap(isolated_paper_db):
+    with pytest.raises(ValueError, match="0.5%"):
+        paper.create_account(10000, "AUD", 0.51, 2)
+
+
+def test_account_rejects_daily_limit_above_locked_cap(isolated_paper_db):
+    with pytest.raises(ValueError, match="2.0%"):
+        paper.create_account(10000, "AUD", 0.5, 2.01)
+
+
+def test_direct_open_trade_rejects_non_xauusd_symbol(isolated_paper_db):
+    paper.create_account(10000, "AUD", 0.5, 2)
+    with pytest.raises(ValueError, match="XAUUSD only"):
+        paper.open_trade("XAGUSD", "BUY", 30, 29, 32)
+
+
+def test_open_trade_records_virtual_lot_and_aud_risk(isolated_paper_db):
+    paper.create_account(10000, "AUD", 0.5, 2)
+    result = paper.open_trade(
+        "XAUUSD", "BUY", 2000, 1990, 2020,
+        volume_lots=0.01, estimated_risk_aud=15.55,
+    )
+    assert result["trade"]["volume_lots"] == pytest.approx(0.01)
+    assert result["trade"]["risk_amount"] == pytest.approx(15.55)

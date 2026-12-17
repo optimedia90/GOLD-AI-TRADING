@@ -7,8 +7,8 @@ def _setup_approved_cycle(monkeypatch, tmp_path, *, quote_age=1, news_status="ok
     monkeypatch.setenv("PAPER_AUTO_TRADING_ENABLED", "true")
     monkeypatch.setenv("PAPER_AUTO_TRADER_STATE_DB_PATH", str(tmp_path / "auto-state.sqlite3"))
     account = {
-        "status": "ok", "open_positions": 0, "risk_percent": 0.5,
-        "daily_loss_limit_percent": 2.0, "balance": 10000,
+        "status": "ok", "open_positions": 0, "currency": "AUD", "risk_percent": 0.5,
+        "daily_loss_limit_percent": 2.0, "daily_loss_percent": 0.0, "balance": 10000,
     }
     now = datetime.now(timezone.utc)
     timeframe_minutes = {"M5": 5, "M15": 15, "H1": 60, "H4": 240}
@@ -43,7 +43,7 @@ def _setup_approved_cycle(monkeypatch, tmp_path, *, quote_age=1, news_status="ok
         "status": "ok", "alignment": "aligned",
     })
     monkeypatch.setattr(auto, "build_confluence_analysis", lambda *args: {"direction": "BUY"})
-    monkeypatch.setattr(auto, "apply_master_decision", lambda signal, mtf, confluence: {
+    monkeypatch.setattr(auto, "apply_master_decision", lambda signal, mtf, confluence, **kwargs: {
         **signal, "direction": "BUY", "master_decision": {"status": "approved"},
     })
     monkeypatch.setattr(auto, "analyze_entry_confirmation", lambda candles, risk, paper: {
@@ -55,6 +55,7 @@ def _setup_approved_cycle(monkeypatch, tmp_path, *, quote_age=1, news_status="ok
     monkeypatch.setattr(auto, "get_tick", lambda symbol: {
         "status": "ok", "bid": 100.9, "ask": 101.1, "age_seconds": quote_age,
     })
+    monkeypatch.setattr(auto, "calculate_paper_xauusd_position_size", lambda *args, **kwargs: {"status": "ok", "volume_lots": 0.01, "estimated_risk_aud": 15.55})
     opened = []
     monkeypatch.setattr(auto, "open_paper_trade", lambda *args, **kwargs: (
         opened.append((args, kwargs)) or {
@@ -102,6 +103,8 @@ def test_auto_paper_trader_opens_only_virtual_trade_after_all_gates(monkeypatch,
     assert args[:4] == ("XAUUSD", "BUY", 101.0, 100.0)
     assert args[4] == 104.0  # second target (2R)
     assert abs(kwargs["spread_price"] - 0.2) < 1e-8
+    assert kwargs["volume_lots"] == 0.01
+    assert kwargs["estimated_risk_aud"] == 15.55
     assert result["broker_execution"] == {
         "enabled": False, "orders_enabled": False, "mode": "paper_only",
     }

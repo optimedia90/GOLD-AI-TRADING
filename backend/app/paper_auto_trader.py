@@ -18,7 +18,7 @@ from typing import Any
 from app.candle_utils import get_completed_candles
 from app.entry_confirmation import analyze_entry_confirmation
 from app.master_decision import apply_master_decision
-from app.mt5_market_data import get_candles, get_tick
+from app.mt5_market_data import calculate_paper_xauusd_position_size, get_candles, get_tick
 from app.paper_trading import (
     get_account as get_paper_account,
     open_trade as open_paper_trade,
@@ -156,14 +156,28 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
     if account.get("status") != "ok":
         return {"status": "blocked", "reason": "Virtual paper account is not initialized.",
                 "trade_created": False, "broker_execution": broker}
+    if str(account.get("currency", "")).upper() != "AUD":
+        return {"status": "blocked", "reason": "Paper account must be AUD-denominated.",
+                "trade_created": False, "broker_execution": broker}
+    try:
+        paper_risk = float(account.get("risk_percent"))
+        paper_daily_limit = float(account.get("daily_loss_limit_percent"))
+        paper_daily_loss = float(account.get("daily_loss_percent"))
+        paper_balance = float(account.get("balance"))
+    except (TypeError, ValueError):
+        return {"status": "blocked", "reason": "Paper account risk or balance fields are invalid.",
+                "trade_created": False, "broker_execution": broker}
+    if not all(math.isfinite(v) for v in (paper_risk, paper_daily_limit, paper_daily_loss, paper_balance)):
+        return {"status": "blocked", "reason": "Paper account contains non-finite risk values.",
+                "trade_created": False, "broker_execution": broker}
+    if not 0 < paper_risk <= 0.5 or not 0 < paper_daily_limit <= 2.0 or paper_balance <= 0:
+        return {"status": "blocked", "reason": "Paper account configuration exceeds locked risk limits.",
+                "trade_created": False, "broker_execution": broker}
+    if paper_daily_loss < 0 or paper_daily_loss >= paper_daily_limit:
+        return {"status": "blocked", "reason": "Paper daily loss limit reached or invalid; new entries blocked.",
+                "trade_created": False, "broker_execution": broker}
     if int(account.get("open_positions", 0)) != 0:
         return {"status": "blocked", "reason": "A paper position is already open.",
-                "trade_created": False, "broker_execution": broker}
-    if float(account.get("risk_percent", 0)) > 0.5:
-        return {"status": "blocked", "reason": "Paper risk exceeds the 0.5% autonomous cap.",
-                "trade_created": False, "broker_execution": broker}
-    if float(account.get("daily_loss_limit_percent", 99)) > 2.0:
-        return {"status": "blocked", "reason": "Paper daily-loss limit exceeds the 2% autonomous cap.",
                 "trade_created": False, "broker_execution": broker}
 
     risk_guard = get_risk_guard_state()
@@ -263,13 +277,25 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
     if stop is None or len(targets) < 2:
         return {"status": "blocked", "reason": "A validated stop and 2R target are required.",
                 "trade_created": False, "broker_execution": broker}
-    # Use the second target (2R) so simulated spread costs do not turn a nominal 1R
-    # setup into a sub-1R trade. open_paper_trade independently revalidates the fill.
+    # Size from the AUD paper balance using broker-native XAUUSD stop P/L and
+    # a fresh AUDUSD conversion. MT5 demo equity is never used as the risk budget.
     mid = (bid + ask) / 2.0
+    simulated_entry = mid + spread / 2.0 if direction == "BUY" else mid - spread / 2.0
+    sizing = calculate_paper_xauusd_position_size(
+        direction, simulated_entry, float(stop), paper_balance,
+        account["currency"], paper_risk,
+    )
+    if sizing.get("status") != "ok":
+        return {"status": "blocked", "reason": sizing.get("reason", "AUD paper position sizing failed."),
+                "position_sizing": sizing, "trade_created": False, "broker_execution": broker}
+    # Ledger stores AUD risk and virtual lot size; P/L is modeled in AUD using
+    # the entry-time AUD risk-per-price-unit, without any broker order execution.
     result = open_paper_trade(
         symbol, direction, mid, stop, targets[1],
         spread_price=spread,
-        notes=f"Autonomous paper entry; H1 candle {candle_time}; master decision and SMC confirmation approved; news_check_skipped={skip_news_check}.",
+        volume_lots=sizing["volume_lots"],
+        estimated_risk_aud=sizing["estimated_risk_aud"],
+        notes=f"Autonomous paper entry; {sizing['volume_lots']} lots; estimated risk {sizing['estimated_risk_aud']} AUD; H1 candle {candle_time}; master decision and SMC confirmation approved; news_check_skipped={skip_news_check}.",
     )
     trade = result.get("trade") or {}
     _record_opened_trade(symbol, candle_time, int(trade["id"]))
