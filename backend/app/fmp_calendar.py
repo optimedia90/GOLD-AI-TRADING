@@ -117,13 +117,22 @@ def list_fmp_calendar_events(days_ahead: int = 7, now: datetime | None = None) -
     invalid_count = sum(item is None for item in normalized)
     events = [item for item in normalized if item is not None]
     events.sort(key=lambda item: item["time"])
+    partial = invalid_count > 0
     result = {
-        "status": "ok", "provider": "FMP", "source": "FMP Economic Data Releases Calendar",
+        "status": "partial_unverified" if partial else "ok",
+        "provider": "FMP", "source": "FMP Economic Data Releases Calendar",
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "from": start, "to": end, "count": len(events),
         "invalid_event_count": invalid_count, "events": events,
-        "message": "FMP calendar loaded. Verify endpoint entitlement and feed coverage before relying on event-risk clearance.",
-        "limitations": ["Only events returned by FMP are represented; an empty response is not proof of no market risk."],
+        "message": (
+            "FMP returned invalid or incomplete event rows; calendar risk remains unknown."
+            if partial else
+            "FMP calendar loaded. Verify endpoint entitlement and feed coverage before relying on event-risk clearance."
+        ),
+        "limitations": [
+            "Only events returned by FMP are represented; an empty response is not proof of no market risk.",
+            "Any invalid event row makes the feed partial and prevents news-risk clearance.",
+        ],
     }
     _CACHE[cache_key] = (time.monotonic(), result)
     return result
