@@ -32,6 +32,59 @@ def _normalize_mtf_direction(value: Any) -> str:
         "sell": "SELL",
     }.get(normalized, "WAIT")
 
+def _is_current_zone_retest(zone: dict[str, Any], latest_time: Any) -> bool:
+    """Accept only a valid zone first touched by the latest completed candle."""
+    return bool(
+        latest_time is not None
+        and zone.get("first_retest_time") == latest_time
+        and not zone.get("mitigated", False)
+        and not zone.get("invalidated", False)
+    )
+
+
+def _build_mtf_alignment(
+    mtf_rows: dict[str, Any],
+    required_mtf: tuple[str, ...],
+    direction: str,
+) -> tuple[list[str], bool, str, bool]:
+    """Report MTF consensus independently; keep trade alignment strict."""
+    all_available = all(
+        (mtf_rows.get(tf) or {}).get("status") == "ok"
+        for tf in required_mtf
+    )
+    biases = {
+        tf: _normalize_mtf_direction(
+            (mtf_rows.get(tf) or {}).get("trend",
+                                          (mtf_rows.get(tf) or {}).get("bias"))
+        )
+        for tf in required_mtf
+    }
+
+    buy_count = sum(bias == "BUY" for bias in biases.values())
+    sell_count = sum(bias == "SELL" for bias in biases.values())
+
+    if buy_count > sell_count and buy_count >= 2:
+        diagnostic_direction = "BUY"
+    elif sell_count > buy_count and sell_count >= 2:
+        diagnostic_direction = "SELL"
+    else:
+        diagnostic_direction = "WAIT"
+
+    aligned_timeframes = (
+        [tf for tf in required_mtf if biases[tf] == diagnostic_direction]
+        if diagnostic_direction in {"BUY", "SELL"}
+        else []
+    )
+
+    # Trade eligibility requires an actual BOS and all four TFs matching it.
+    mtf_aligned = (
+        all_available
+        and direction in {"BUY", "SELL"}
+        and all(biases[tf] == direction for tf in required_mtf)
+    )
+
+    return aligned_timeframes, mtf_aligned, diagnostic_direction, all_available
+
 
 def build_entry_confirmation(
     candles: list[dict[str, Any]],
@@ -86,6 +139,7 @@ def build_entry_confirmation(
         or (direction == "SELL" and sweep.get("type") == "buy_side")
     )
     retest_candidates: list[dict[str, Any]] = []
+    latest_time = latest.get("time")
     if direction in {"BUY", "SELL"}:
         bullish = direction == "BUY"
         for key in (("bullish_order_blocks", "bullish_fvgs") if bullish
@@ -94,36 +148,29 @@ def build_entry_confirmation(
                 z_low, z_high = _valid_price(zone.get("low")), _valid_price(zone.get("high"))
                 if z_low is None or z_high is None or z_high <= z_low:
                     continue
+                if not _is_current_zone_retest(zone, latest_time):
+                    continue
                 touched_now = low <= z_high and high >= z_low
-                close_reclaimed = close >= (z_low + z_high) / 2 if bullish else close <= (z_low + z_high) / 2
-                if touched_now and close_reclaimed and not zone.get("invalidated"):
+                midpoint = (z_low + z_high) / 2
+                close_reclaimed = close >= midpoint if bullish else close <= midpoint
+                if touched_now and close_reclaimed:
                     retest_candidates.append({
                         "type": "order_block" if "order_blocks" in key else "fair_value_gap",
                         "low": z_low, "high": z_high,
                         "created_at": zone.get("time"),
+                        "first_retest_time": zone.get("first_retest_time"),
                         "mitigation_percent": zone.get("mitigation_percent"),
                     })
     retest = retest_candidates[-1] if retest_candidates else None
 
     mtf_rows = (multi_timeframe or {}).get("timeframes") or {}
     required_mtf = ("M5", "M15", "H1", "H4")
-    aligned_timeframes = []
-    for timeframe in required_mtf:
-        result = mtf_rows.get(timeframe) or {}
-        bias = _normalize_mtf_direction(
-            result.get("trend", result.get("bias"))
-        )
-        if direction in {"BUY", "SELL"} and bias == direction:
-            aligned_timeframes.append(timeframe)
-
-    all_mtf_available = all(
-        (mtf_rows.get(tf) or {}).get("status") == "ok" for tf in required_mtf
-    )
-    mtf_aligned = (
-        all_mtf_available
-        and len(aligned_timeframes) == len(required_mtf)
-        and direction in {"BUY", "SELL"}
-    )
+    (
+        aligned_timeframes,
+        mtf_aligned,
+        mtf_diagnostic_direction,
+        all_mtf_available,
+    ) = _build_mtf_alignment(mtf_rows, required_mtf, direction)
 
     account_ok = (paper_account or {}).get("status") == "ok"
     risk_percent = float((paper_account or {}).get("risk_percent", 0.5)) if account_ok else 0.5
@@ -184,6 +231,7 @@ def build_entry_confirmation(
             "liquidity": liquidity,
             "retest_zone": retest,
             "aligned_timeframes": aligned_timeframes,
+            "mtf_diagnostic_direction": mtf_diagnostic_direction,
             "required_timeframes": list(required_mtf),
         },
         "plan": {
