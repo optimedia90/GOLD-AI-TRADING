@@ -747,6 +747,17 @@ function App() {
   const formattedGoldPrice = hasVerifiedCandlePrice && Number.isFinite(Number(marketFeed.price))
     ? "$" + Number(marketFeed.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : "—"
+  const marketOverviewStatus = marketFeed.status === 'connected'
+    ? dataProviderLabel.toUpperCase() + ' LIVE QUOTE VERIFIED'
+    : marketFeed.status === 'stale'
+      ? dataProviderLabel.toUpperCase() + ' LIVE QUOTE STALE · HISTORICAL CANDLES AVAILABLE'
+      : marketFeed.status === 'candles_only'
+        ? dataProviderLabel.toUpperCase() + ' HISTORICAL CANDLES · LIVE QUOTE UNAVAILABLE'
+        : marketFeed.status === 'checking'
+          ? 'CHECKING ' + dataProviderLabel.toUpperCase() + ' MARKET FEED'
+          : terminalStatus === 'connected' || terminalStatus === 'terminal_ready'
+            ? dataProviderLabel.toUpperCase() + ' TERMINAL CONNECTED · QUOTE UNAVAILABLE'
+            : dataProviderLabel.toUpperCase() + ' MARKET FEED OFFLINE'
   const [dashboardAnalysis, setDashboardAnalysis] = useState({ status: 'loading', sentiment: null, trend: null, rsi: null, atr: null, message: null, timestamp: null })
   const [dashboardStructure, setDashboardStructure] = useState({ status: 'loading', structure: null, liquidity: null, message: null, completedCandles: 0, timestamp: null })
   useEffect(() => {
@@ -878,7 +889,7 @@ function App() {
           {activeNav === 'Dashboard' ? (
           <>
           <div className="page-title-row">
-            <div><div className="eyebrow">MARKET OVERVIEW <span className="live-dot" /> {marketFeed.status === 'connected' ? dataProviderLabel.toUpperCase() + ' LIVE MARKET DATA' : 'DEMO / FEED UNAVAILABLE'}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
+            <div><div className="eyebrow">MARKET OVERVIEW <span className={'live-dot ' + (marketFeed.status === 'connected' ? 'is-live' : marketFeed.status === 'stale' ? 'is-stale' : 'is-muted')} /> {marketOverviewStatus}</div><h1>{activeNav === 'Dashboard' ? 'Trading Dashboard' : activeNav}</h1></div>
             <div className="date-chip"><CalendarDays size={15} /> Demo workspace</div>
           </div>
 
@@ -903,7 +914,7 @@ function App() {
                 <button className="chart-tool" onClick={() => setActiveNav("Live Chart")}><SlidersHorizontal size={15} /> Indicators</button>
                 <button className="square-tool" aria-label="Open full chart" title="Open full chart" onClick={() => setActiveNav("Live Chart")}><LineChart size={16} /></button>
               </div>
-              <div className="chart-caption"><strong>{symbolLabel} · {timeframe} · {hasVerifiedCandlePrice ? dataProviderLabel.toUpperCase() + ' CANDLE DATA' : 'FEED UNAVAILABLE'}</strong><span>{hasVerifiedCandlePrice ? 'Last candle close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || dataProviderLabel) + (marketFeed.status === 'connected' ? ' · Live tick verified' : ' · Live tick not currently verified') : 'Waiting for verified market candle data'}</span></div>
+              <div className="chart-caption"><strong>{symbolLabel} · {timeframe} · {hasVerifiedCandlePrice ? dataProviderLabel.toUpperCase() + ' HISTORICAL CANDLES' : 'CANDLE FEED UNAVAILABLE'}</strong><span>{marketFeed.status === 'connected' ? 'Chart: historical candles · Current quote: ' + formattedGoldPrice + ' · Live tick verified' : marketFeed.status === 'stale' ? 'Chart: historical candles · Last received tick: ' + formattedGoldPrice + ' · Quote stale; not a live price' : marketFeed.status === 'candles_only' ? 'Last candle close: ' + formattedGoldPrice + ' · Source: ' + (marketFeed.source || dataProviderLabel) + ' · Live quote unavailable' : 'Waiting for verified market candle data'}</span></div>
               <GoldChart timeframe={timeframe} symbol={selectedSymbol} onFeedUpdate={handleFeedUpdate} />
               <div className="rsi-block"><div className="rsi-label"><b>RSI (14)</b> <strong>{dashboardAnalysis.rsi !== null ? dashboardAnalysis.rsi.toFixed(2) : dashboardAnalysis.status === 'loading' ? 'Calculating…' : 'Not available'}</strong></div><small>{dashboardAnalysis.rsi !== null ? 'Calculated from ' + dataProviderLabel + ' historical candles for ' + timeframe + (dashboardAnalysis.timestamp ? ' · Candle: ' + new Date(dashboardAnalysis.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : '') : dashboardAnalysis.message || 'RSI requires sufficient verified candle history. No simulated value is displayed.'}</small></div>
             </div>
