@@ -32,7 +32,8 @@ def _risk_levels_valid(signal: dict[str, Any], direction: str) -> bool:
 
 
 def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any],
-                          confluence: dict[str, Any]) -> dict[str, Any]:
+                          confluence: dict[str, Any], *,
+                          skip_news_check: bool = False) -> dict[str, Any]:
     """Approve a setup only when MTF, SMC quality, risk levels and specialist evidence agree."""
     result = dict(signal)
     candidate = str(result.get("direction", "WAIT")).upper()
@@ -72,7 +73,7 @@ def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any
         "confluence_score": candidate in {"BUY", "SELL"} and int(scores.get(candidate, 0)) >= 5 and int(scores.get(candidate, 0)) - int(scores.get(opposing, 0)) >= 2,
         "smc_events_not_weak": smc_events_not_weak,
         "risk_levels_valid_minimum_1r": _risk_levels_valid(result, candidate),
-        "news_feed_verified": news.get("status") == "ok" and str(news.get("risk", "")).lower() not in {"unknown", "high", "critical"},
+        "news_feed_verified": skip_news_check or (news.get("status") == "ok" and str(news.get("risk", "")).lower() not in {"unknown", "high", "critical"}),
         "volatility_not_extreme": not (volatility.get("status") == "ok" and str(volatility.get("label", "")).lower() == "extreme"),
     }
     approved = candidate in {"BUY", "SELL"} and all(checks.values())
@@ -90,6 +91,7 @@ def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any
             "block_high_or_critical_news_risk": True, "block_extreme_volatility": True,
         },
         "score_is_probability": False, "broker_execution": False,
+        "news_check_skipped": bool(skip_news_check),
     }
     result["direction"] = direction
     if not approved and candidate in {"BUY", "SELL"}:
