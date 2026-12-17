@@ -154,3 +154,70 @@ def test_fmp_uses_existing_finance_calendar_api_key_name(monkeypatch):
     assert result["status"] == "ok"
     assert captured["query"]["apikey"] == ["test-fmp-key"]
     assert captured["timeout"] == 8
+
+
+
+def test_fxmacrodata_partial_feed_exposes_date_only_high_impact_without_clearing_risk(monkeypatch):
+    from app import news_calendar
+
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "fxmacrodata")
+    monkeypatch.setattr(news_calendar, "list_fxmacrodata_calendar_events", lambda **kwargs: {
+        "status": "partial_unverified",
+        "provider": "FXMacroData",
+        "message": "Provider row count mismatch.",
+        "events": [],
+        "date_only_events": [{
+            "date": "2026-12-17",
+            "currency": "USD",
+            "impact": "high",
+            "title": "20-Year Bond Reopening Auction",
+            "time_announced": False,
+            "release_time_status": "not_announced",
+        }],
+    })
+
+    result = assess_news_risk("2026-12-17T12:00:00+00:00")
+
+    assert result["status"] == "partial_unverified"
+    assert result["risk"] == "unknown"
+    assert result["observed_risk"] == "high"
+    assert result["date_only_events"][0]["title"] == "20-Year Bond Reopening Auction"
+    assert result["date_only_events"][0]["time_announced"] is False
+    assert "time" not in result["date_only_events"][0]
+    assert result["events"] == []
+
+
+def test_fxmacrodata_partial_feed_keeps_exact_time_and_date_only_observations_separate(monkeypatch):
+    from app import news_calendar
+
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "fxmacrodata")
+    monkeypatch.setattr(news_calendar, "list_fxmacrodata_calendar_events", lambda **kwargs: {
+        "status": "partial_unverified",
+        "provider": "FXMacroData",
+        "message": "Provider row count mismatch.",
+        "events": [{
+            "time": "2026-12-17T12:10:00+00:00",
+            "currency": "USD",
+            "impact": "high",
+            "title": "Core PCE",
+            "time_announced": True,
+        }],
+        "date_only_events": [{
+            "date": "2026-12-17",
+            "currency": "USD",
+            "impact": "medium",
+            "title": "Treasury Bill Auction",
+            "time_announced": False,
+            "release_time_status": "not_announced",
+        }],
+    })
+
+    result = assess_news_risk("2026-12-17T12:00:00+00:00")
+
+    assert result["status"] == "partial_unverified"
+    assert result["risk"] == "unknown"
+    assert result["observed_risk"] == "high"
+    assert result["events"][0]["title"] == "Core PCE"
+    assert result["events"][0]["minutes_from_candle"] == 10.0
+    assert result["date_only_events"][0]["title"] == "Treasury Bill Auction"
+    assert "time" not in result["date_only_events"][0]
