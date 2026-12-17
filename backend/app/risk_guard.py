@@ -1,14 +1,19 @@
 """Persistent, fail-closed signal risk guard. No broker execution."""
 from __future__ import annotations
 
+import math
 import os
 import sqlite3
 from pathlib import Path
 from typing import Any
 
+MAX_DAILY_LOSS_PERCENT = 2.0
+
+
 def _db_path() -> Path:
     configured = os.getenv("RISK_GUARD_DB_PATH", "").strip()
     return Path(configured) if configured else Path("data") / "risk_guard.sqlite3"
+
 
 def _connect():
     path = _db_path()
@@ -19,44 +24,58 @@ def _connect():
     conn.commit()
     return conn
 
+
+def _daily_limit() -> float:
+    raw = os.getenv("DAILY_LOSS_LIMIT_PERCENT", "2.0")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        raise ValueError("DAILY_LOSS_LIMIT_PERCENT must be a number no greater than 2.0.")
+    if not math.isfinite(value) or value <= 0 or value > MAX_DAILY_LOSS_PERCENT:
+        raise ValueError("DAILY_LOSS_LIMIT_PERCENT must be greater than 0 and no greater than 2.0.")
+    return value
+
+
 def get_risk_guard_state() -> dict[str, Any]:
     try:
+        limit = _daily_limit()
         with _connect() as conn:
             row = conn.execute("SELECT kill_switch, updated_at FROM risk_guard_state WHERE id=1").fetchone()
         if row is None:
-            return {"status": "unavailable", "reason": "Risk guard state row is missing."}
+            return {"status": "unavailable", "reason": "Risk guard state row is missing.",
+                    "kill_switch_enabled": True, "broker_execution": {"enabled": False, "orders_enabled": False}}
         return {"status": "ok", "kill_switch_enabled": bool(row[0]), "updated_at": row[1],
-                "daily_loss_limit_percent": float(os.getenv("DAILY_LOSS_LIMIT_PERCENT", "3.0")),
+                "daily_loss_limit_percent": limit,
                 "broker_execution": {"enabled": False, "orders_enabled": False}}
     except Exception as exc:
         return {"status": "unavailable", "reason": str(exc), "kill_switch_enabled": True,
                 "broker_execution": {"enabled": False, "orders_enabled": False}}
+
 
 def set_kill_switch(enabled: bool) -> dict[str, Any]:
     with _connect() as conn:
         conn.execute("UPDATE risk_guard_state SET kill_switch=?, updated_at=CURRENT_TIMESTAMP WHERE id=1", (int(enabled),))
     return get_risk_guard_state()
 
+
 def evaluate_signal_risk(account: dict[str, Any]) -> dict[str, Any]:
     state = get_risk_guard_state()
     if state.get("status") != "ok":
-        return {"allowed": False, "reason": "Risk guard state unavailable; fail-closed.", "status": "blocked"}
+        return {"allowed": False, "reason": "Risk guard state/configuration unavailable; fail-closed.", "status": "blocked"}
     if state["kill_switch_enabled"]:
         return {"allowed": False, "reason": "Emergency kill switch is enabled.", "status": "blocked"}
     if account.get("status") != "ok":
         return {"allowed": False, "reason": "MT5 account snapshot unavailable; risk cannot be verified.", "status": "blocked"}
     loss = account.get("daily_loss_percent_estimate")
-    if loss is None:
-        return {"allowed": False, "reason": "Daily account P/L unavailable; daily loss limit cannot be verified.", "status": "blocked"}
     try:
         loss = float(loss)
-        limit = float(os.getenv("DAILY_LOSS_LIMIT_PERCENT", "3.0"))
+        limit = float(state["daily_loss_limit_percent"])
     except (TypeError, ValueError):
-        return {"allowed": False, "reason": "Invalid daily loss guard configuration.", "status": "blocked"}
-    if not (0 <= limit <= 100) or not (loss >= 0):
-        return {"allowed": False, "reason": "Invalid daily loss data or configuration.", "status": "blocked"}
+        return {"allowed": False, "reason": "Invalid daily loss data.", "status": "blocked"}
+    if not math.isfinite(loss) or loss < 0:
+        return {"allowed": False, "reason": "Invalid daily loss data.", "status": "blocked"}
     if loss >= limit:
-        return {"allowed": False, "reason": f"Daily loss limit reached ({loss:.2f}% >= {limit:.2f}%).", "status": "blocked",
-                "daily_loss_percent": loss, "daily_loss_limit_percent": limit}
+        return {"allowed": False, "reason": f"Daily loss limit reached ({loss:.2f}% >= {limit:.2f}%).",
+                "status": "blocked", "daily_loss_percent": loss, "daily_loss_limit_percent": limit}
     return {"allowed": True, "status": "ok", "daily_loss_percent": loss,
             "daily_loss_limit_percent": limit, "kill_switch_enabled": False}
