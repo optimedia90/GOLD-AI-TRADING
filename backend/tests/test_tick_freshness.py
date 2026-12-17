@@ -155,3 +155,26 @@ def test_agent_analysis_uses_historical_candles_without_checking_live_tick(monke
     assert payload["historical_only"] is True
     assert payload["agents"] == []
     assert payload["master_controller"]["broker_execution"] is False
+
+
+def test_tick_uses_canonical_server_offset_instead_of_legacy_tick_offset(monkeypatch):
+    fixed_now = FrozenDateTime.now(timezone.utc)
+    quote_timestamp = fixed_now.timestamp() + 7200
+    fake_mt5 = SimpleNamespace(
+        symbol_select=lambda symbol, enabled: True,
+        symbol_info_tick=lambda symbol: SimpleNamespace(
+            bid=2000.0, ask=2000.2, last=0.0,
+            time=int(quote_timestamp), time_msc=int(quote_timestamp * 1000),
+        ),
+    )
+    monkeypatch.setattr(market_data, "_load_mt5", lambda: fake_mt5)
+    monkeypatch.setattr(market_data, "_ensure_initialized", lambda mt5: True)
+    monkeypatch.setattr(market_data, "datetime", FrozenDateTime)
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "7200")
+    monkeypatch.setenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "-3600")
+
+    result = market_data.get_tick("XAUUSD")
+
+    assert result["status"] == "ok"
+    assert result["timestamp_offset_seconds"] == -7200
+    assert result["age_seconds"] == 0
