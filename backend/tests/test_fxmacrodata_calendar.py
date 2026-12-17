@@ -63,6 +63,7 @@ def test_fxmacrodata_date_only_or_unknown_impact_makes_feed_partial(monkeypatch)
     monkeypatch.setattr(fxmacrodata_calendar, "urlopen", lambda *args, **kwargs: FakeResponse({
         "data": [{
             "announcement_datetime": "2026-12-16T00:00:00+00:00",
+            "announcement_date": "2026-12-16",
             "time_announced": False,
             "event_importance": "high",
             "name": "Date only event",
@@ -79,7 +80,11 @@ def test_fxmacrodata_date_only_or_unknown_impact_makes_feed_partial(monkeypatch)
     )
 
     assert result["status"] == "partial_unverified"
-    assert result["invalid_event_count"] == 2
+    assert result["invalid_event_count"] == 1
+    assert result["date_only_event_count"] == 1
+    assert result["date_only_events"][0]["date"] == "2026-12-16"
+    assert result["date_only_events"][0]["time_announced"] is False
+    assert "time" not in result["date_only_events"][0]
     assert result["events"] == []
 
 
@@ -253,3 +258,78 @@ def test_fxmacrodata_row_count_mismatch_keeps_feed_partial(monkeypatch):
     assert result["status"] == "partial_unverified"
     assert result["count"] == 1
     assert result["total_rows"] == 2
+
+
+
+def test_fxmacrodata_date_only_treasury_auction_is_preserved_without_fake_time(monkeypatch):
+    monkeypatch.setattr(fxmacrodata_calendar, "_CACHE", {})
+    monkeypatch.setattr(fxmacrodata_calendar, "urlopen", lambda *args, **kwargs: FakeResponse({
+        "data_quality": {"known_source_gap": False, "source_monitoring_complete": True},
+        "total_rows": 1,
+        "has_more": False,
+        "data": [{
+            "announcement_datetime": 1797483600,
+            "announcement_date": "2026-12-17",
+            "time_announced": False,
+            "release_time_status": "not_announced",
+            "event_importance": "high",
+            "name": "20-Year Bond Reopening Auction",
+            "calendar_event_id": "auction-1",
+        }],
+    }))
+
+    result = fxmacrodata_calendar.list_fxmacrodata_calendar_events(
+        days_ahead=1, now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    )
+
+    assert result["status"] == "partial_unverified"
+    assert result["count"] == 0
+    assert result["date_only_event_count"] == 1
+    assert result["date_only_events"][0]["title"] == "20-Year Bond Reopening Auction"
+    assert result["date_only_events"][0]["date"] == "2026-12-17"
+    assert "time" not in result["date_only_events"][0]
+    assert result["invalid_event_count"] == 0
+
+
+def test_fxmacrodata_total_rows_mismatch_is_reported_and_keeps_feed_partial(monkeypatch):
+    monkeypatch.setattr(fxmacrodata_calendar, "_CACHE", {})
+    monkeypatch.setattr(fxmacrodata_calendar, "urlopen", lambda *args, **kwargs: FakeResponse({
+        "data_quality": {"known_source_gap": False, "source_monitoring_complete": True},
+        "total_rows": 38,
+        "has_more": False,
+        "data": [{
+            "announcement_datetime_utc": "2026-12-16T13:30:00+00:00",
+            "time_announced": True,
+            "event_importance": "high",
+            "name": "CPI",
+        }],
+    }))
+
+    result = fxmacrodata_calendar.list_fxmacrodata_calendar_events(
+        days_ahead=1, now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    )
+
+    assert result["status"] == "partial_unverified"
+    assert result["returned_row_count"] == 1
+    assert result["total_rows"] == 38
+    assert result["row_count_mismatch"] is True
+
+
+def test_fxmacrodata_missing_time_announced_flag_is_rejected(monkeypatch):
+    monkeypatch.setattr(fxmacrodata_calendar, "_CACHE", {})
+    monkeypatch.setattr(fxmacrodata_calendar, "urlopen", lambda *args, **kwargs: FakeResponse({
+        "data_quality": {"known_source_gap": False, "source_monitoring_complete": True},
+        "data": [{
+            "announcement_datetime_utc": "2026-12-16T13:30:00+00:00",
+            "event_importance": "high",
+            "name": "CPI",
+        }],
+    }))
+
+    result = fxmacrodata_calendar.list_fxmacrodata_calendar_events(
+        days_ahead=1, now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    )
+
+    assert result["status"] == "partial_unverified"
+    assert result["invalid_event_count"] == 1
+    assert result["events"] == []
