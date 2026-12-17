@@ -121,9 +121,13 @@ def list_fxmacrodata_calendar_events(
     events.sort(key=lambda item: item["time"])
     quality = payload.get("data_quality") if isinstance(payload.get("data_quality"), dict) else {}
     known_gap = quality.get("known_source_gap") is True
-    monitoring_incomplete = quality.get("source_monitoring_complete") is False
+    monitoring_incomplete = quality.get("source_monitoring_complete") is not True
+    quality_unverified = (
+        quality.get("known_source_gap") is not False
+        or quality.get("source_monitoring_complete") is not True
+    )
     pagination_incomplete = payload.get("has_more") is True
-    partial = invalid_count > 0 or known_gap or monitoring_incomplete or pagination_incomplete
+    partial = invalid_count > 0 or known_gap or monitoring_incomplete or quality_unverified or pagination_incomplete
     status = "partial_unverified" if partial else "ok"
     result = {
         "status": status,
