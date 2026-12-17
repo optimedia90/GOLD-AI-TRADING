@@ -574,3 +574,33 @@ def test_historical_loader_rejects_non_finite_ohlc(monkeypatch):
     assert result["status"] == "invalid_data"
     assert result["candles"] == []
     mt5_market_data._shutdown_mt5()
+
+
+def test_historical_loader_applies_verified_mt5_server_utc_offset(monkeypatch):
+    rates = [{
+        # Broker-server wall time: 2025-01-01 02:01:00 at UTC+2.
+        "time": 1735696860, "open": 1.0, "high": 2.0, "low": 0.5,
+        "close": 1.5, "tick_volume": 10, "spread": 8, "real_volume": 0,
+    }]
+    fake = SimpleNamespace(
+        TIMEFRAME_M15=15,
+        initialize=lambda: True,
+        shutdown=lambda: None,
+        symbol_select=lambda symbol, enabled: True,
+        copy_rates_range=lambda *args: rates,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "7200")
+    mt5_market_data._mt5_module = None
+    mt5_market_data._mt5_initialized = False
+
+    result = mt5_market_data.get_historical_candles(
+        "XAUUSD", "M15",
+        datetime(2025, 1, 1, tzinfo=timezone.utc),
+        datetime(2025, 1, 2, tzinfo=timezone.utc),
+    )
+
+    assert result["status"] == "ok"
+    assert result["candles"][0]["time"] == "2025-01-01T00:01:00+00:00"
+    mt5_market_data._shutdown_mt5()
