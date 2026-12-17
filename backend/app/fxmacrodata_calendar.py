@@ -31,12 +31,40 @@ def _event_time(item: dict[str, Any]) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _normalize_date_only_event(item: Any) -> dict[str, Any] | None:
+    """Preserve dated events without inventing an exact release time."""
+    if not isinstance(item, dict) or item.get("time_announced") is not False:
+        return None
+    event_date = item.get("announcement_date")
+    title = str(item.get("name") or item.get("name_original") or item.get("release") or "").strip()
+    impact = str(item.get("event_importance") or "").strip().lower()
+    if not isinstance(event_date, str) or not event_date.strip():
+        return None
+    try:
+        datetime.fromisoformat(event_date)
+    except ValueError:
+        return None
+    if impact not in {"high", "medium", "low"} or not title:
+        return None
+    return {
+        "date": event_date,
+        "currency": "USD",
+        "impact": impact,
+        "title": title[:160],
+        "calendar_event_id": item.get("calendar_event_id"),
+        "time_announced": False,
+        "release_time_status": "not_announced",
+        "source": item.get("source"),
+        "source_url": item.get("source_url"),
+    }
+
+
 def _normalize_event(item: Any) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
     try:
-        # A date-only placeholder is not an exact release time.
-        if item.get("time_announced") is False:
+        # Only an explicit Boolean true permits an exact-time event.
+        if item.get("time_announced") is not True:
             return None
         event_time = _event_time(item)
         impact = str(item.get("event_importance") or "").strip().lower()
@@ -120,10 +148,22 @@ def list_fxmacrodata_calendar_events(
             "message": "FXMacroData calendar response did not contain a data/events array; news risk remains unknown.",
         }
 
-    normalized = [_normalize_event(item) for item in rows]
-    invalid_count = sum(item is None for item in normalized)
-    events = [item for item in normalized if item is not None]
+    events = []
+    date_only_events = []
+    invalid_count = 0
+    for row in rows:
+        timed_event = _normalize_event(row)
+        if timed_event is not None:
+            events.append(timed_event)
+            continue
+        date_only_event = _normalize_date_only_event(row)
+        if date_only_event is not None:
+            date_only_events.append(date_only_event)
+            continue
+        invalid_count += 1
     events.sort(key=lambda item: item["time"])
+    date_only_events.sort(key=lambda item: (item["date"], item["title"]))
+    date_only_count = len(date_only_events)
     quality = payload.get("data_quality") if isinstance(payload.get("data_quality"), dict) else {}
     known_gap = quality.get("known_source_gap") is True
     monitoring_incomplete = quality.get("source_monitoring_complete") is not True
@@ -137,7 +177,7 @@ def list_fxmacrodata_calendar_events(
         isinstance(total_rows, int) and total_rows != len(rows)
         and not pagination_incomplete
     )
-    partial = invalid_count > 0 or known_gap or monitoring_incomplete or quality_unverified or pagination_incomplete or row_count_mismatch
+    partial = invalid_count > 0 or date_only_count > 0 or known_gap or monitoring_incomplete or quality_unverified or pagination_incomplete or row_count_mismatch
     status = "partial_unverified" if partial else "ok"
     result = {
         "status": status,
@@ -148,6 +188,10 @@ def list_fxmacrodata_calendar_events(
         "to": (current + timedelta(days=days_ahead)).isoformat(),
         "count": len(events),
         "invalid_event_count": invalid_count,
+        "date_only_event_count": date_only_count,
+        "date_only_events": date_only_events,
+        "returned_row_count": len(rows),
+        "row_count_mismatch": row_count_mismatch,
         "data_quality": quality,
         "has_more": pagination_incomplete,
         "total_rows": total_rows if isinstance(total_rows, int) else None,
@@ -159,7 +203,8 @@ def list_fxmacrodata_calendar_events(
         ),
         "limitations": [
             "Free endpoint returns USD calendar rows only and may delay data by 15 minutes.",
-            "Only rows with an explicit release time and recognized impact are normalized.",
+            "Exact-time events require an explicit time_announced=true flag.",
+            "Date-only events are retained separately and never assigned a release time.",
             "An empty response is not proof of no market risk.",
         ],
     }
