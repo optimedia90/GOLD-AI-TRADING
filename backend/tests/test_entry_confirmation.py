@@ -1,6 +1,8 @@
 from app.entry_confirmation import (
     build_entry_confirmation,
     _normalize_mtf_direction,
+    _is_current_zone_retest,
+    _build_mtf_alignment,
 )
 
 
@@ -92,3 +94,95 @@ def test_mtf_unknown_or_mixed_trend_does_not_align():
     assert _normalize_mtf_direction("ranging") == "WAIT"
     assert _normalize_mtf_direction("unknown") == "WAIT"
     assert _normalize_mtf_direction(None) == "WAIT"
+
+
+
+def test_current_partial_zone_retest_is_accepted():
+    zone = {
+        "first_retest_time": "2026-12-17T04:00:00+00:00",
+        "mitigated": False,
+        "invalidated": False,
+        "partially_mitigated": True,
+    }
+
+    assert _is_current_zone_retest(zone, "2026-12-17T04:00:00+00:00") is True
+
+
+def test_old_zone_retest_is_rejected():
+    zone = {
+        "first_retest_time": "2026-12-17T03:00:00+00:00",
+        "mitigated": False,
+        "invalidated": False,
+    }
+
+    assert _is_current_zone_retest(zone, "2026-12-17T04:00:00+00:00") is False
+
+
+def test_fully_mitigated_zone_retest_is_rejected():
+    zone = {
+        "first_retest_time": "2026-12-17T04:00:00+00:00",
+        "mitigated": True,
+        "invalidated": False,
+    }
+
+    assert _is_current_zone_retest(zone, "2026-12-17T04:00:00+00:00") is False
+
+
+def test_invalidated_zone_retest_is_rejected():
+    zone = {
+        "first_retest_time": "2026-12-17T04:00:00+00:00",
+        "mitigated": False,
+        "invalidated": True,
+    }
+
+    assert _is_current_zone_retest(zone, "2026-12-17T04:00:00+00:00") is False
+
+
+def test_mtf_diagnostics_show_consensus_without_bos():
+    rows = {
+        tf: {"status": "ok", "trend": "bearish"}
+        for tf in ("M5", "M15", "H1", "H4")
+    }
+
+    aligned, trade_aligned, diagnostic_direction, available = (
+        _build_mtf_alignment(rows, ("M5", "M15", "H1", "H4"), "WAIT")
+    )
+
+    assert aligned == ["M5", "M15", "H1", "H4"]
+    assert diagnostic_direction == "SELL"
+    assert available is True
+    assert trade_aligned is False
+
+
+def test_mtf_trade_alignment_still_requires_bos_direction():
+    rows = {
+        tf: {"status": "ok", "trend": "bearish"}
+        for tf in ("M5", "M15", "H1", "H4")
+    }
+
+    aligned, trade_aligned, diagnostic_direction, available = (
+        _build_mtf_alignment(rows, ("M5", "M15", "H1", "H4"), "SELL")
+    )
+
+    assert aligned == ["M5", "M15", "H1", "H4"]
+    assert diagnostic_direction == "SELL"
+    assert available is True
+    assert trade_aligned is True
+
+
+def test_mtf_conflict_does_not_report_full_alignment():
+    rows = {
+        "M5": {"status": "ok", "trend": "bullish"},
+        "M15": {"status": "ok", "trend": "bearish"},
+        "H1": {"status": "ok", "trend": "bearish"},
+        "H4": {"status": "ok", "trend": "bearish"},
+    }
+
+    aligned, trade_aligned, diagnostic_direction, available = (
+        _build_mtf_alignment(rows, ("M5", "M15", "H1", "H4"), "SELL")
+    )
+
+    assert aligned == ["M15", "H1", "H4"]
+    assert diagnostic_direction == "SELL"
+    assert available is True
+    assert trade_aligned is False
