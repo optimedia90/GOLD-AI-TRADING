@@ -402,6 +402,30 @@ def analyze_multi_timeframe(
 
 
 
+# Zone-quality limits used only for confluence scoring. Entry confirmation has
+# separate mandatory BOS, sweep, retest, timeframe, and risk gates.
+MAX_CONFLUENCE_ZONE_AGE_BARS = 20
+MAX_CONFLUENCE_ZONE_MITIGATION_PERCENT = 50.0
+
+
+def _is_eligible_confluence_zone(zone: Any) -> bool:
+    """Return whether a zone is recent, uninvalidated, and not deeply mitigated."""
+    if not isinstance(zone, dict) or zone.get("mitigated", False) or zone.get("invalidated", False):
+        return False
+
+    age_bars = zone.get("age_bars")
+    mitigation_percent = zone.get("mitigation_percent")
+    if (isinstance(age_bars, bool) or not isinstance(age_bars, (int, float))
+            or isinstance(mitigation_percent, bool)
+            or not isinstance(mitigation_percent, (int, float))):
+        return False
+
+    return (
+        0 <= age_bars <= MAX_CONFLUENCE_ZONE_AGE_BARS
+        and 0 <= mitigation_percent <= MAX_CONFLUENCE_ZONE_MITIGATION_PERCENT
+    )
+
+
 def build_confluence_analysis(
     multi_timeframe: dict[str, Any],
     market_structure: dict[str, Any],
@@ -463,12 +487,16 @@ def build_confluence_analysis(
 
     bullish_zones = order_blocks_fvg.get("bullish_order_blocks", []) + order_blocks_fvg.get("bullish_fvgs", [])
     bearish_zones = order_blocks_fvg.get("bearish_order_blocks", []) + order_blocks_fvg.get("bearish_fvgs", [])
-    if any(isinstance(zone, dict) and not zone.get("mitigated", False)
-           and not zone.get("invalidated", False) for zone in bullish_zones):
-        award("order_block_fvg", "BUY", 1, "An unmitigated bullish order-block/FVG candidate exists")
-    if any(isinstance(zone, dict) and not zone.get("mitigated", False)
-           and not zone.get("invalidated", False) for zone in bearish_zones):
-        award("order_block_fvg", "SELL", 1, "An unmitigated bearish order-block/FVG candidate exists")
+    if any(_is_eligible_confluence_zone(zone) for zone in bullish_zones):
+        award(
+            "order_block_fvg", "BUY", 1,
+            "A recent bullish order-block/FVG candidate is uninvalidated and no more than 50% mitigated",
+        )
+    if any(_is_eligible_confluence_zone(zone) for zone in bearish_zones):
+        award(
+            "order_block_fvg", "SELL", 1,
+            "A recent bearish order-block/FVG candidate is uninvalidated and no more than 50% mitigated",
+        )
 
     zone = premium_discount.get("zone")
     if zone == "discount":
