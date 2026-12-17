@@ -85,6 +85,29 @@ def test_fmp_invalid_events_are_counted_and_not_included(monkeypatch):
         1, datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc)
     )
 
-    assert result["status"] == "ok"
+    assert result["status"] == "partial_unverified"
     assert result["count"] == 1
     assert result["invalid_event_count"] == 1
+    assert "risk remains unknown" in result["message"]
+
+
+def test_fmp_partial_calendar_keeps_news_risk_unknown(monkeypatch):
+    from app import news_calendar
+
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "fmp")
+    monkeypatch.setattr(news_calendar, "list_fmp_calendar_events", lambda **kwargs: {
+        "status": "partial_unverified",
+        "provider": "FMP",
+        "events": [{
+            "time": "2026-12-09T12:15:00+00:00",
+            "currency": "USD",
+            "impact": "high",
+            "title": "CPI",
+        }],
+        "message": "Invalid event rows were excluded.",
+    })
+
+    result = news_calendar.assess_news_risk("2026-12-09T12:00:00+00:00")
+
+    assert result["status"] == "partial_unverified"
+    assert result["risk"] == "unknown"
