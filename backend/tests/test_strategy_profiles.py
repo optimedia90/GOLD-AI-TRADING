@@ -130,3 +130,27 @@ def test_wait_direction_marks_directional_breakdown_unavailable():
     assert result["input_validation"]["confluence_score_valid"] is False
     assert result["input_validation"]["confluence_score_status"] == "unavailable_direction_wait"
     assert result["broker_execution"]["orders_enabled"] is False
+
+
+
+def test_partial_date_only_high_impact_news_is_visible_and_keeps_profile_blocked():
+    confluence, mtf, context = _context("partial_unverified", "unknown")
+    context["news_risk"]["observed_risk"] = "high"
+    context["news_risk"]["date_only_events"] = [{
+        "date": "2026-12-17",
+        "currency": "USD",
+        "impact": "high",
+        "title": "20-Year Bond Reopening Auction",
+        "time_announced": False,
+        "release_time_status": "not_announced",
+    }]
+
+    result = evaluate_strategy_profile("balanced", confluence, mtf, context)
+
+    assert result["status"] == "manual_review_required"
+    assert result["news_gate"]["blocks_clearance"] is True
+    assert result["news_gate"]["risk"] == "unknown"
+    assert result["news_gate"]["observed_risk"] == "high"
+    assert result["news_gate"]["date_only_events"][0]["title"] == "20-Year Bond Reopening Auction"
+    assert "release timing is unverified" in result["news_gate"]["reason"]
+    assert result["broker_execution"]["orders_enabled"] is False
