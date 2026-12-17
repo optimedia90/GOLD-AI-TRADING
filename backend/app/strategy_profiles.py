@@ -126,14 +126,17 @@ def evaluate_strategy_profile(
         "passed": checks[0]["passed"],
     }
 
+    observed_news_risk = str(news.get("observed_risk", "unknown")).lower()
     news_reason = (
         "High-impact USD event in the configured event window; clearance is blocked."
         if news_status == "ok" and news_risk == "high"
         else "Medium-impact USD event requires manual review."
         if news_status == "ok" and news_risk == "medium"
+        else "A date-only or nearby high-impact USD event was observed, but feed coverage or release timing is unverified; clearance remains blocked."
+        if not news_clear and observed_news_risk == "high"
         else "News feed is unavailable, stale, invalid, or risk is unknown; manual review is required."
         if not news_clear
-        else "Configured calendar reports no or low-impact USD event in the configured window."
+        else "Configured calendar reports no or low-impact USD event in the configured event window."
     )
 
     return {
@@ -154,6 +157,11 @@ def evaluate_strategy_profile(
         "news_gate": {
             "status": news_status,
             "risk": news_risk,
+            "observed_risk": str(news.get("observed_risk", "unknown")).lower(),
+            "date_only_events": (
+                news.get("date_only_events", [])[:20]
+                if isinstance(news.get("date_only_events", []), list) else []
+            ),
             "blocks_clearance": not news_clear,
             "reason": news_reason,
         },
