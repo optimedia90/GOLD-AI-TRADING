@@ -379,7 +379,9 @@ def test_confluence_analysis_scores_aligned_bullish_context():
         {"higher_timeframe_bias": "bullish", "lower_timeframe_bias": "bullish"},
         {"trend": "bullish", "bos": {"direction": "bullish"}, "choch": None},
         {"liquidity_sweep": {"type": "sell_side"}},
-        {"bullish_order_blocks": [{"mitigated": False}], "bullish_fvgs": []},
+        {"bullish_order_blocks": [{"mitigated": False, "invalidated": False,
+                                   "age_bars": 2, "mitigation_percent": 0.0}],
+         "bullish_fvgs": []},
         {"zone": "discount"},
     )
 
@@ -478,9 +480,63 @@ def test_invalidated_zones_do_not_add_confluence_points():
 
     result = build_confluence_analysis(
         {}, {}, {},
-        {"bullish_order_blocks": [{"mitigated": False, "invalidated": True}],
+        {"bullish_order_blocks": [{"mitigated": False, "invalidated": True,
+                                    "age_bars": 2, "mitigation_percent": 0.0}],
          "bullish_fvgs": []},
         {},
     )
 
     assert result["scores"]["BUY"] == 0
+
+
+
+def test_confluence_zone_allows_fresh_and_shallow_first_retest():
+    from app.signals import build_confluence_analysis
+
+    zones = {
+        "bullish_order_blocks": [
+            {"mitigated": False, "invalidated": False, "age_bars": 20,
+             "mitigation_percent": 50.0},
+        ],
+        "bullish_fvgs": [],
+    }
+
+    result = build_confluence_analysis({}, {}, {}, zones, {})
+
+    assert result["scores"]["BUY"] == 1
+    assert "no more than 50% mitigated" in result["reasons"]["BUY"][0]
+
+
+def test_confluence_zone_rejects_deeply_mitigated_old_or_unknown_zones():
+    from app.signals import build_confluence_analysis
+
+    zones = {
+        "bullish_order_blocks": [
+            {"mitigated": False, "invalidated": False, "age_bars": 3,
+             "mitigation_percent": 50.1},
+            {"mitigated": False, "invalidated": False, "age_bars": 21,
+             "mitigation_percent": 10.0},
+            {"mitigated": False, "invalidated": False},
+        ],
+        "bullish_fvgs": [],
+    }
+
+    result = build_confluence_analysis({}, {}, {}, zones, {})
+
+    assert result["scores"]["BUY"] == 0
+
+
+def test_confluence_zone_rejects_fully_mitigated_even_if_not_invalidated():
+    from app.signals import build_confluence_analysis
+
+    zones = {
+        "bearish_order_blocks": [
+            {"mitigated": True, "invalidated": False, "age_bars": 1,
+             "mitigation_percent": 100.0},
+        ],
+        "bearish_fvgs": [],
+    }
+
+    result = build_confluence_analysis({}, {}, {}, zones, {})
+
+    assert result["scores"]["SELL"] == 0
