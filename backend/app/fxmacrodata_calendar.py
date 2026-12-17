@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-FXMACRODATA_CALENDAR_URL = "https://api.fxmacrodata.com/v1/calendar"
+FXMACRODATA_CALENDAR_URL = "https://api.fxmacrodata.com/v1/calendar/usd"
 _CACHE: dict[int, tuple[float, dict[str, Any]]] = {}
 CACHE_TTL_SECONDS = 900
 
@@ -77,7 +77,12 @@ def list_fxmacrodata_calendar_events(
     if cached and time.monotonic() - cached[0] < CACHE_TTL_SECONDS:
         return {**cached[1], "cache": "hit"}
 
-    params = urlencode({"hours": days_ahead * 24, "currencies": "usd", "limit": 500})
+    # Use the documented USD-specific route and its inclusive date-window contract.
+    params = urlencode({
+        "start_date": current.date().isoformat(),
+        "end_date": (current + timedelta(days=days_ahead)).date().isoformat(),
+        "limit": 500,
+    })
     request = Request(
         f"{FXMACRODATA_CALENDAR_URL}?{params}",
         headers={"Accept": "application/json", "User-Agent": "GoldAITrading/1.0"},
@@ -127,7 +132,12 @@ def list_fxmacrodata_calendar_events(
         or quality.get("source_monitoring_complete") is not True
     )
     pagination_incomplete = payload.get("has_more") is True
-    partial = invalid_count > 0 or known_gap or monitoring_incomplete or quality_unverified or pagination_incomplete
+    total_rows = payload.get("total_rows")
+    row_count_mismatch = (
+        isinstance(total_rows, int) and total_rows != len(rows)
+        and not pagination_incomplete
+    )
+    partial = invalid_count > 0 or known_gap or monitoring_incomplete or quality_unverified or pagination_incomplete or row_count_mismatch
     status = "partial_unverified" if partial else "ok"
     result = {
         "status": status,
@@ -140,6 +150,7 @@ def list_fxmacrodata_calendar_events(
         "invalid_event_count": invalid_count,
         "data_quality": quality,
         "has_more": pagination_incomplete,
+        "total_rows": total_rows if isinstance(total_rows, int) else None,
         "events": events,
         "message": (
             "FXMacroData calendar has incomplete, paginated, or uncertain rows; news risk remains unknown."
