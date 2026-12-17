@@ -47,7 +47,8 @@ def test_fxmacrodata_calendar_uses_public_usd_endpoint_and_normalizes(monkeypatc
     )
 
     query = parse_qs(urlparse(captured["url"]).query)
-    assert query == {"hours": ["168"], "currencies": ["usd"], "limit": ["500"]}
+    assert urlparse(captured["url"]).path == "/v1/calendar/usd"
+    assert query == {"start_date": ["2026-12-16"], "end_date": ["2026-12-23"], "limit": ["500"]}
     assert captured["timeout"] == 8
     assert result["status"] == "ok"
     assert result["provider"] == "FXMacroData"
@@ -225,3 +226,30 @@ def test_fxmacrodata_missing_quality_metadata_keeps_feed_unverified(monkeypatch)
 
     assert risk["status"] == "partial_unverified"
     assert risk["risk"] == "unknown"
+
+
+
+def test_fxmacrodata_row_count_mismatch_keeps_feed_partial(monkeypatch):
+    monkeypatch.setattr(fxmacrodata_calendar, "_CACHE", {})
+    monkeypatch.setattr(fxmacrodata_calendar, "urlopen", lambda *args, **kwargs: FakeResponse({
+        "data_quality": {
+            "known_source_gap": False,
+            "source_monitoring_complete": True,
+        },
+        "total_rows": 2,
+        "has_more": False,
+        "data": [{
+            "announcement_datetime_utc": "2026-12-16T13:30:00+00:00",
+            "time_announced": True,
+            "event_importance": "high",
+            "name": "CPI",
+        }],
+    }))
+
+    result = fxmacrodata_calendar.list_fxmacrodata_calendar_events(
+        days_ahead=1, now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    )
+
+    assert result["status"] == "partial_unverified"
+    assert result["count"] == 1
+    assert result["total_rows"] == 2
