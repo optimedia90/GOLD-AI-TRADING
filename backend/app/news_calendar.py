@@ -27,9 +27,62 @@ def assess_news_risk(as_of: str | None, window_minutes: int = 30) -> dict[str, A
                 else list_fxmacrodata_calendar_events(days_ahead=1)
             )
             if calendar.get("status") != "ok":
-                return {"status": calendar.get("status", "unavailable"), "risk": "unknown",
-                        "reason": calendar.get("message", "Economic calendar unavailable; risk remains unknown."),
-                        "provider": calendar.get("provider", provider.upper())}
+                # Incomplete feeds cannot clear risk, but preserve observable nearby
+                # timed events and date-only events for conservative operator review.
+                window_start = stamp.astimezone(timezone.utc) - timedelta(minutes=window_minutes)
+                window_end = stamp.astimezone(timezone.utc) + timedelta(minutes=window_minutes)
+                relevant_timed = []
+                for event in calendar.get("events", []):
+                    if not isinstance(event, dict) or str(event.get("currency", "")).upper() != "USD":
+                        continue
+                    try:
+                        event_time = datetime.fromisoformat(str(event.get("time", "")).replace("Z", "+00:00"))
+                        if event_time.tzinfo is None:
+                            continue
+                        event_time = event_time.astimezone(timezone.utc)
+                    except (TypeError, ValueError):
+                        continue
+                    minutes = (event_time - stamp.astimezone(timezone.utc)).total_seconds() / 60
+                    if abs(minutes) <= window_minutes:
+                        relevant_timed.append({**event, "minutes_from_candle": round(minutes, 1)})
+
+                relevant_date_only = []
+                for event in calendar.get("date_only_events", []):
+                    if not isinstance(event, dict) or str(event.get("currency", "")).upper() != "USD":
+                        continue
+                    try:
+                        event_date = datetime.fromisoformat(str(event.get("date", ""))).date()
+                    except (TypeError, ValueError):
+                        continue
+                    # A date-only event is relevant when its calendar date overlaps
+                    # the assessment window. Never synthesize a timestamp for it.
+                    if window_start.date() <= event_date <= window_end.date():
+                        relevant_date_only.append({
+                            "date": event_date.isoformat(),
+                            "currency": "USD",
+                            "impact": str(event.get("impact", "")).lower(),
+                            "title": str(event.get("title", "USD date-only event"))[:160],
+                            "time_announced": False,
+                            "release_time_status": "not_announced",
+                        })
+
+                observed = relevant_timed + relevant_date_only
+                observed_risk = (
+                    "high" if any(str(item.get("impact", "")).lower() == "high" for item in observed)
+                    else "medium" if any(str(item.get("impact", "")).lower() == "medium" for item in observed)
+                    else "low" if any(str(item.get("impact", "")).lower() == "low" for item in observed)
+                    else "unknown"
+                )
+                return {
+                    "status": calendar.get("status", "unavailable"),
+                    "risk": "unknown",
+                    "observed_risk": observed_risk,
+                    "events": sorted(relevant_timed, key=lambda item: abs(item["minutes_from_candle"]))[:20],
+                    "date_only_events": relevant_date_only[:20],
+                    "window_minutes": window_minutes,
+                    "reason": calendar.get("message", "Economic calendar unavailable; risk remains unknown."),
+                    "provider": calendar.get("provider", provider.upper()),
+                }
             if not calendar.get("events"):
                 return {"status": "empty_unverified", "risk": "unknown",
                         "reason": f"{calendar.get('provider', provider.upper())} returned no calendar events; completeness cannot be verified, so event risk remains unknown.",
