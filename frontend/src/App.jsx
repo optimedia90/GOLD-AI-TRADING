@@ -39,6 +39,8 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
     let cancelled = false
     let candleRequestInFlight = false
     let tickRequestInFlight = false
+    // Preserve a recently verified quote when a candle snapshot refresh completes.
+    let lastSuccessfulTickAt = 0
     let indicatorRequestInFlight = false
     let initialized = false
     let chartLoadFailed = false
@@ -213,7 +215,11 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
           }
           latestBar = { ...latestRow }
         }
-        onFeedUpdate({ status: 'candles_only', price: Number(latestCandle.close), time: latestCandle.time, source: candleData.source || 'MetaTrader 5 terminal' })
+        // Candle history refreshes must not overwrite a recently verified live quote.
+        // Fall back to the candle close only after no successful quote has been seen for 120s.
+        if (!lastSuccessfulTickAt || Date.now() - lastSuccessfulTickAt > 120000) {
+          onFeedUpdate({ status: 'candles_only', price: Number(latestCandle.close), time: latestCandle.time, source: candleData.source || 'MetaTrader 5 terminal' })
+        }
         chartRef.current?.setAttribute('data-feed-status', 'connected')
       } catch (error) {
         if (!cancelled && error.name !== 'AbortError') {
@@ -245,6 +251,7 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
           // Binance ticker has no exchange event timestamp. Apply the latest observed
           // quote to the active chart candle immediately; OHLC history remains kline-derived.
           const observedAt = Date.now()
+          lastSuccessfulTickAt = observedAt
           onFeedUpdate({ status: 'connected', price, time: new Date(observedAt).toISOString(), source: tick.source || 'Binance Spot public API', roundTripMs: requestRttMs, tickAgeMs: null })
           const activeBarTime = Math.floor(Math.floor(observedAt / 1000) / periodSeconds) * periodSeconds
           if (activeBarTime > latestBar.time) {
@@ -267,6 +274,7 @@ function GoldChart({ timeframe, symbol, onFeedUpdate }) {
           return
         }
         const tickAgeMs = Math.max(0, Date.now() - tickTimeMsc)
+        lastSuccessfulTickAt = Date.now()
         onFeedUpdate({
           status: tickAgeMs > 5000 ? 'stale' : 'connected',
           price, time: tick.time, source: tick.source || 'MetaTrader 5 terminal',
