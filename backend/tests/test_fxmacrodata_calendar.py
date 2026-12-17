@@ -198,3 +198,30 @@ def test_fxmacrodata_partial_response_is_cached_but_remains_unverified(monkeypat
     assert second["status"] == "partial_unverified"
     assert second["cache"] == "hit"
     assert calls["count"] == 1
+
+
+def test_fxmacrodata_missing_quality_metadata_keeps_feed_unverified(monkeypatch):
+    from app import news_calendar
+
+    monkeypatch.setattr(fxmacrodata_calendar, "_CACHE", {})
+    monkeypatch.setattr(fxmacrodata_calendar, "urlopen", lambda *args, **kwargs: FakeResponse({
+        "data": [{
+            "announcement_datetime_utc": "2026-12-16T13:30:00+00:00",
+            "time_announced": True,
+            "event_importance": "high",
+            "name": "CPI",
+        }],
+    }))
+
+    result = fxmacrodata_calendar.list_fxmacrodata_calendar_events(
+        days_ahead=1, now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    )
+
+    assert result["status"] == "partial_unverified"
+
+    monkeypatch.setenv("ECONOMIC_CALENDAR_PROVIDER", "fxmacrodata")
+    monkeypatch.setattr(news_calendar, "list_fxmacrodata_calendar_events", lambda **kwargs: result)
+    risk = news_calendar.assess_news_risk("2026-12-16T12:00:00+00:00")
+
+    assert risk["status"] == "partial_unverified"
+    assert risk["risk"] == "unknown"
