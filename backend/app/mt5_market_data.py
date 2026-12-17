@@ -395,12 +395,47 @@ def calculate_paper_xauusd_position_size(
 
         xau_quote = get_tick("XAUUSD")
         fx_quote = get_tick("AUDUSD")
+
         if xau_quote.get("status") != "ok" or fx_quote.get("status") != "ok":
-            return {"status": "blocked", "reason": "Fresh XAUUSD and AUDUSD quotes are required for AUD paper sizing."}
+            return {
+                "status": "blocked",
+                "reason": "Fresh XAUUSD and AUDUSD quotes are required for AUD paper sizing.",
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
+
         xau_age = float(xau_quote.get("age_seconds", float("inf")))
         fx_age = float(fx_quote.get("age_seconds", float("inf")))
+
         if not all(math.isfinite(v) and 0 <= v <= 120 for v in (xau_age, fx_age)):
-            return {"status": "blocked", "reason": "XAUUSD or AUDUSD quote is stale or invalid."}
+            return {
+                "status": "blocked",
+                "reason": "XAUUSD or AUDUSD quote is stale or invalid.",
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
+
+        xau_time = datetime.fromisoformat(
+            str(xau_quote.get("time", "")).replace("Z", "+00:00")
+        )
+        fx_time = datetime.fromisoformat(
+            str(fx_quote.get("time", "")).replace("Z", "+00:00")
+        )
+
+        if xau_time.tzinfo is None or fx_time.tzinfo is None:
+            return {
+                "status": "blocked",
+                "reason": "Quote timestamps must include timezone information.",
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
+
+        quote_time_difference = abs((xau_time - fx_time).total_seconds())
+
+        if quote_time_difference > 5:
+            return {
+                "status": "blocked",
+                "reason": "XAUUSD and AUDUSD quotes are not synchronized.",
+                "quote_time_difference_seconds": round(quote_time_difference, 3),
+                "broker_execution": {"enabled": False, "orders_enabled": False},
+            }
 
         mt5 = _load_mt5()
         if mt5 is None:
@@ -436,8 +471,27 @@ def calculate_paper_xauusd_position_size(
             lots = math.floor((raw_lots + 1e-12) / volume_step) * volume_step
             decimals = min(8, max(0, len(str(volume_step).split(".")[-1])))
             lots = round(lots, decimals)
-            min_loss_usd = calculator(order_type, "XAUUSD", volume_min, entry, stop_loss)
-            min_loss_aud = abs(float(min_loss_usd)) / audusd_bid if min_loss_usd is not None else float("inf")
+            min_loss_usd = calculator(
+                order_type, "XAUUSD", volume_min, entry, stop_loss
+            )
+
+            if min_loss_usd is None:
+                return {
+                    "status": "blocked",
+                    "reason": "Minimum-volume broker risk calculation unavailable.",
+                    "broker_execution": {"enabled": False, "orders_enabled": False},
+                }
+
+            min_loss_usd = float(min_loss_usd)
+
+            if not math.isfinite(min_loss_usd) or min_loss_usd >= 0:
+                return {
+                    "status": "blocked",
+                    "reason": "Minimum-volume broker risk calculation is invalid.",
+                    "broker_execution": {"enabled": False, "orders_enabled": False},
+                }
+
+            min_loss_aud = abs(min_loss_usd) / audusd_bid
             if lots < volume_min:
                 return {"status": "blocked", "reason": "Minimum XAUUSD volume would exceed the AUD paper risk budget.",
                         "minimum_volume_lots": volume_min, "minimum_volume_risk_aud": round(min_loss_aud, 4),
