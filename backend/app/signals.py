@@ -160,6 +160,12 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
             "rule": "two consecutive completed closes beyond swing level and latest close in outer 40% of candle",
         }
 
+    if bos and len(candles) >= 3:
+        earlier = float(candles[-3]["close"])
+        level = bos["level"]
+        repeated = (earlier > level and prior_close > level if bos["direction"] == "bullish" else earlier < level and prior_close < level)
+        if repeated:
+            bos_validation["status"] = "repeated"
     # MSS is an advisory reversal candidate, not a second independent signal.
     mss = None
     atr = prior_atr(candles, len(candles)-1)
@@ -414,6 +420,18 @@ def detect_order_blocks_and_fvg(
             zone["width_price"] = round(zone["high"] - zone["low"], 5)
             creation = zone["index"] + (1 if group is bullish_obs or group is bearish_obs else 0)
             baseline = prior_atr(data, creation)
+            bullish = group is bullish_obs or group is bullish_fvgs
+            if group is bullish_obs or group is bearish_obs:
+                prior = detect_market_structure(data[:creation])
+                pivots = prior["swing_highs" if bullish else "swing_lows"]
+                close = float(data[creation]["close"])
+                zone["structure_linked"] = bool(pivots and (close > pivots[-1]["price"] if bullish else close < pivots[-1]["price"]))
+            else:
+                middle = data[creation-1]
+                middle_atr = prior_atr(data, creation-1)
+                body = float(middle["close"]) - float(middle["open"])
+                zone["impulse_displacement_atr"] = round((body if bullish else -body) / middle_atr, 4) if middle_atr else None
+                zone["impulse_validation"] = "unscored" if middle_atr is None else "passed" if (body if bullish else -body) >= displacement_atr_multiple * middle_atr else "weak"
             zone["width_atr"] = round(zone["width_price"] / baseline, 4) if baseline else None
             zone["strength_status"] = ("unscored" if baseline is None else
                 "weak" if zone["width_price"] < 0.1 * baseline else "passed")
@@ -442,8 +460,11 @@ def detect_premium_discount(
     if not data:
         return {"status": "insufficient_data", "range_high": None, "range_low": None,
                 "equilibrium": None, "zone": "unknown", "position_percent": None}
-    range_high = max(float(c["high"]) for c in data)
-    range_low = min(float(c["low"]) for c in data)
+    structure = detect_market_structure(data)
+    highs, lows = structure["swing_highs"], structure["swing_lows"]
+    confirmed = bool(highs and lows and highs[-1]["price"] > lows[-1]["price"])
+    range_high = highs[-1]["price"] if confirmed else max(float(c["high"]) for c in data)
+    range_low = lows[-1]["price"] if confirmed else min(float(c["low"]) for c in data)
     close = float(data[-1]["close"])
     span = range_high - range_low
     if span <= 0:
@@ -457,6 +478,8 @@ def detect_premium_discount(
         "range_low": round(range_low, 5), "equilibrium": round(equilibrium, 5),
         "zone": zone, "position_percent": round(position, 2),
         "lookback": len(data),
+        "range_source": "confirmed_swings" if confirmed else "rolling_extrema",
+        "outside_range": not range_low <= close <= range_high,
     }
 
 
@@ -537,7 +560,7 @@ def _is_eligible_confluence_zone(zone: Any) -> bool:
     if not isinstance(zone, dict) or zone.get("mitigated", False) or zone.get("invalidated", False):
         return False
 
-    if zone.get("strength_status") == "weak":
+    if zone.get("strength_status") == "weak" or zone.get("impulse_validation") == "weak":
         return False
     age_bars = zone.get("age_bars")
     mitigation_percent = zone.get("mitigation_percent")
@@ -624,7 +647,7 @@ def build_confluence_analysis(
             "A recent bearish order-block/FVG candidate is uninvalidated and no more than 50% mitigated",
         )
 
-    zone = premium_discount.get("zone")
+    zone = premium_discount.get("zone") if not premium_discount.get("outside_range") else None
     if zone == "discount":
         award("premium_discount", "BUY", 1, "Price is in the discount half of the dealing range")
     elif zone == "premium":
