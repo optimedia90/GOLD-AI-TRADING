@@ -333,3 +333,26 @@ def test_kill_switch_serializes_with_entry(isolated_paper_db):
             risk_guard.set_kill_switch(True)
         future.result(timeout=5)
     assert paper.get_account()["open_positions"] == 0
+
+
+def test_verified_manual_entry_uses_server_sizing(isolated_paper_db, monkeypatch):
+    from app import mt5_market_data
+    paper.create_account(10000, "AUD")
+    def sizing(direction, entry, stop, balance, currency, risk):
+        assert (direction, entry, stop, balance, currency, risk) == ("BUY", 2001, 1991, 10000, "AUD", 0.5)
+        return {"status": "ok", "contract_size": 100, "audusd_bid": 0.5,
+                "volume_lots": 0.01, "estimated_risk_aud": 20}
+    monkeypatch.setattr(mt5_market_data, "calculate_paper_xauusd_position_size", sizing)
+    trade = paper.open_verified_manual_trade("XAUUSD", "BUY", 2000, 1991, 2020, 2)["trade"]
+    assert trade["risk_amount"] == pytest.approx(20)
+    assert trade["units"] == pytest.approx(2)
+
+
+def test_verified_manual_entry_blocks_unavailable_sizing(isolated_paper_db, monkeypatch):
+    from app import mt5_market_data
+    paper.create_account(10000, "AUD")
+    monkeypatch.setattr(mt5_market_data, "calculate_paper_xauusd_position_size",
+                        lambda *args: {"status": "blocked", "reason": "Stale FX"})
+    with pytest.raises(ValueError, match="Stale FX"):
+        paper.open_verified_manual_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    assert paper.get_account()["open_positions"] == 0
