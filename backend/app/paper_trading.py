@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.risk_guard import get_risk_guard_state
+
 
 def _db_path() -> Path:
     configured = os.getenv("PAPER_TRADING_DB_PATH", "").strip()
@@ -85,6 +87,9 @@ def init_paper_db() -> None:
         if "volume_lots" not in trade_columns:
             conn.execute("ALTER TABLE paper_trades ADD COLUMN volume_lots REAL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS paper_signal_entries (
+            symbol TEXT NOT NULL, candle_time TEXT NOT NULL, trade_id INTEGER NOT NULL,
+            PRIMARY KEY(symbol,candle_time))""")
 
 
 def create_account(starting_balance: Any, currency: str = "USD",
@@ -145,9 +150,14 @@ def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
 def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
                take_profit: Any, spread_price: Any = 0.0, slippage_price: Any = 0.0,
                notes: str = "", volume_lots: Any = None,
-               estimated_risk_aud: Any = None) -> dict[str, Any]:
+               estimated_risk_aud: Any = None, *, signal_candle_time: str | None = None) -> dict[str, Any]:
     if not isinstance(symbol, str) or symbol.strip().upper() != "XAUUSD":
         raise ValueError("GOLD AI paper trading is restricted to XAUUSD only.")
+    if signal_candle_time is not None:
+        stamp = datetime.fromisoformat(signal_candle_time.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("Signal candle timestamp must include timezone.")
+        signal_candle_time = stamp.astimezone(timezone.utc).isoformat()
     lots = _positive(volume_lots, "volume_lots") if volume_lots is not None else None
     risk_override = _positive(estimated_risk_aud, "estimated_risk_aud") if estimated_risk_aud is not None else None
     direction = str(direction).upper()
@@ -175,6 +185,14 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         account = conn.execute("SELECT * FROM paper_account WHERE id=1").fetchone()
         if account is None:
             raise ValueError("Create a virtual paper account first.")
+        guard = get_risk_guard_state()
+        if guard.get("status") != "ok" or guard.get("kill_switch_enabled") is not False:
+            raise ValueError("Risk guard unavailable or kill switch enabled; entry blocked.")
+        if signal_candle_time is not None and conn.execute(
+            "SELECT 1 FROM paper_signal_entries WHERE symbol=? AND candle_time=?",
+            ("XAUUSD", signal_candle_time),
+        ).fetchone():
+            raise ValueError("A paper entry was already opened for this signal candle.")
         account_risk = float(account["risk_percent"])
         daily_limit = float(account["daily_loss_limit_percent"])
         balance = float(account["balance"])
@@ -208,6 +226,9 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
             VALUES (?,?,?,?,?,?,?,?, 'open',?,?)""",
             (symbol.strip().upper(), direction, fill, sl, tp, units, risk_amount, lots, _now(), notes.strip()))
         trade_id = int(cursor.lastrowid)
+        if signal_candle_time is not None:
+            conn.execute("INSERT INTO paper_signal_entries VALUES (?,?,?)",
+                         ("XAUUSD", signal_candle_time, trade_id))
     return {"status": "ok", "trade": get_trade(trade_id), "risk_reward": round(rr, 4),
             "fill_model": "entry adjusted by half spread plus adverse slippage",
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
