@@ -196,3 +196,38 @@ def test_signal_identity_survives_trade_close(isolated_paper_db):
     with pytest.raises(ValueError, match="already opened"):
         paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
                          signal_candle_time="2026-12-10T15:30:00+05:30")
+
+
+def test_global_daily_limit_blocks_remaining_budget(isolated_paper_db, monkeypatch):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    paper.close_trade(trade["id"], 1990)
+    monkeypatch.setenv("DAILY_LOSS_LIMIT_PERCENT", "0.75")
+    with pytest.raises(ValueError, match="remaining daily"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    monkeypatch.setenv("DAILY_LOSS_LIMIT_PERCENT", "0.5")
+    with pytest.raises(ValueError, match="Daily paper loss limit"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+
+
+def test_combined_risk_uses_global_limit_and_fails_closed(isolated_paper_db, monkeypatch):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    paper.close_trade(trade["id"], 1990)
+    paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    account = paper.get_account()
+    monkeypatch.setenv("DAILY_LOSS_LIMIT_PERCENT", "1")
+    result = paper.evaluate_daily_paper_risk(account, -60, 1)
+    assert result["daily_loss_percent"] == pytest.approx(1.1)
+    assert result["remaining_daily_risk"] == 0
+    assert result["entry_allowed"] is False
+    assert paper.evaluate_daily_paper_risk(account, 0, 0)["status"] == "unavailable"
+    assert paper.evaluate_daily_paper_risk(account, float("nan"), 1)["status"] == "unavailable"
+
+
+def test_combined_risk_respects_kill_switch(isolated_paper_db):
+    from app.risk_guard import set_kill_switch
+    paper.create_account(10000, "AUD")
+    assert paper.evaluate_daily_paper_risk(paper.get_account(), 0, 0)["entry_allowed"] is True
+    set_kill_switch(True)
+    assert paper.evaluate_daily_paper_risk(paper.get_account(), 0, 0)["entry_allowed"] is False
