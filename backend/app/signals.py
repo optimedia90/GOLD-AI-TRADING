@@ -29,6 +29,29 @@ def prior_atr(candles: list[dict[str, Any]], index: int, period: int = 14) -> fl
         return None
 
 
+def cluster_levels(points: list[dict[str, Any]], tolerance: float) -> list[dict[str, Any]]:
+    groups = []
+    for price in sorted(float(p["price"]) for p in points):
+        if groups and price - groups[-1][0] <= tolerance:
+            groups[-1].append(price)
+        else:
+            groups.append([price])
+    return [{"low": g[0], "high": g[-1], "level": sum(g)/len(g), "touches": len(g)}
+            for g in groups]
+
+
+def detect_market_regime(candles: list[dict[str, Any]]) -> dict[str, Any]:
+    atr = prior_atr(candles, len(candles))
+    baseline = prior_atr(candles, len(candles)-14)
+    if atr is None or baseline is None:
+        return {"status": "insufficient_data", "label": "unknown"}
+    structure = detect_market_structure(candles)
+    ratio = atr / baseline
+    label = ("high_volatility" if ratio >= 1.5 else
+             "trending" if structure.get("trend") in {"bullish", "bearish"} else "ranging")
+    return {"status": "ok", "label": label, "atr_ratio": round(ratio, 4), "advisory_only": True}
+
+
 def detect_price_action(candles: list[dict[str, Any]]) -> dict[str, Any]:
     """Advisory patterns from the latest two completed bars only."""
     if len(candles) < 2:
@@ -244,6 +267,8 @@ def detect_support_resistance_and_liquidity(
     return {
         "status": "ok",
         "sweep_candidates": sweep_candidates,
+        "support_clusters": cluster_levels(lows, max(tolerance, 0.15 * (prior_atr(candles, len(candles)-1) or 0))),
+        "resistance_clusters": cluster_levels(highs, max(tolerance, 0.15 * (prior_atr(candles, len(candles)-1) or 0))),
         "support": zones(lows),
         "resistance": zones(highs),
         "equal_highs": equal_highs[-5:],
@@ -693,6 +718,7 @@ def generate_signal(candles: list[dict[str, Any]], forming_candle_present: bool 
             "atr_14": round(float(atr), 5),
         },
         "price_action": detect_price_action(completed),
+        "market_regime": detect_market_regime(completed),
         "market_structure": detect_market_structure(completed),
         "support_resistance_liquidity": detect_support_resistance_and_liquidity(completed),
         "order_blocks_fvg": detect_order_blocks_and_fvg(completed),
