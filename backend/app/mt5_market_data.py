@@ -210,6 +210,8 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
                 ):
                     return {"status": "invalid_data", "message": "MT5 returned inconsistent OHLC values.", "candles": []}
                 utc_stamp = stamp - server_offset_seconds
+                if utc_stamp <= 0 or utc_stamp > datetime.now(timezone.utc).timestamp():
+                    return {"status": "invalid_data", "message": "MT5 candle timestamp is invalid or in the future.", "candles": []}
                 by_time[stamp] = {
                     "time": datetime.fromtimestamp(utc_stamp, tz=timezone.utc).isoformat(),
                     **ohlc,
@@ -298,6 +300,8 @@ def get_historical_candles(
                 ):
                     return {"status": "invalid_data", "message": "MT5 historical data contains inconsistent OHLC values.", "candles": []}
                 utc_stamp = stamp - server_offset_seconds
+                if utc_stamp <= 0 or not start_utc.timestamp() <= utc_stamp <= min(end_utc.timestamp(), datetime.now(timezone.utc).timestamp()):
+                    return {"status": "invalid_data", "message": "MT5 historical candle timestamp is outside the requested UTC range.", "candles": []}
                 by_time[stamp] = {
                     "time": datetime.fromtimestamp(utc_stamp, tz=timezone.utc).isoformat(),
                     **ohlc,
