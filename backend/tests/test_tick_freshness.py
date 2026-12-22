@@ -10,6 +10,13 @@ import app.mt5_market_data as market_data
 client = TestClient(main.app)
 
 
+@pytest.fixture(autouse=True)
+def isolate_mt5_timestamp_offsets(monkeypatch):
+    """Synthetic UTC ticks must not inherit live broker offsets."""
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "0")
+    monkeypatch.setenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "0")
+
+
 class FrozenDateTime(datetime):
     @classmethod
     def now(cls, tz=None):
