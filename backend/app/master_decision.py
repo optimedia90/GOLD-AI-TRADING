@@ -15,6 +15,16 @@ def _valid_price(value: Any) -> bool:
     return math.isfinite(number) and number > 0
 
 
+def _score_margin_valid(scores: Any, candidate: str, opposing: str) -> bool:
+    if not isinstance(scores, dict):
+        return False
+    values = [scores.get(candidate), scores.get(opposing)]
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
+        return False
+    own, other = values
+    return all(math.isfinite(v) and v >= 0 for v in values) and own >= 5 and own - other >= 2
+
+
 def _risk_levels_valid(signal: dict[str, Any], direction: str) -> bool:
     entry, stop = signal.get("entry"), signal.get("stop_loss")
     targets = signal.get("take_profits") or []
@@ -70,11 +80,11 @@ def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any
         "multi_timeframe_aligned": multi_timeframe.get("alignment") == "aligned",
         "multi_timeframe_direction": candidate in {"BUY", "SELL"} and multi_timeframe.get("higher_timeframe_bias") == expected_bias,
         "confluence_direction": candidate in {"BUY", "SELL"} and confluence.get("direction") == candidate,
-        "confluence_score": candidate in {"BUY", "SELL"} and int(scores.get(candidate, 0)) >= 5 and int(scores.get(candidate, 0)) - int(scores.get(opposing, 0)) >= 2,
+        "confluence_score": candidate in {"BUY", "SELL"} and _score_margin_valid(scores, candidate, opposing),
         "smc_events_not_weak": smc_events_not_weak,
         "risk_levels_valid_minimum_1r": _risk_levels_valid(result, candidate),
-        "news_feed_verified": skip_news_check or (news.get("status") == "ok" and str(news.get("risk", "")).lower() not in {"unknown", "high", "critical"}),
-        "volatility_not_extreme": not (volatility.get("status") == "ok" and str(volatility.get("label", "")).lower() == "extreme"),
+        "news_feed_verified": skip_news_check or (news.get("status") == "ok" and str(news.get("risk", "")).lower() in {"low", "medium", "moderate", "none"}),
+        "volatility_not_extreme": volatility.get("status") == "ok" and str(volatility.get("label", "")).lower() in {"low", "normal", "high"},
     }
     approved = candidate in {"BUY", "SELL"} and all(checks.values())
     direction = candidate if approved else "WAIT"
