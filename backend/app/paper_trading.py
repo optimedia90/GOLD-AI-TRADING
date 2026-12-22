@@ -100,10 +100,10 @@ def create_account(starting_balance: Any, currency: str = "USD",
         raise ValueError("currency must be a 3-letter code.")
     now = _now()
     with _connect() as conn:
-        existing = conn.execute("SELECT COUNT(*) AS n FROM paper_trades").fetchone()["n"]
+        conn.execute("BEGIN IMMEDIATE")
         account = conn.execute("SELECT id FROM paper_account WHERE id=1").fetchone()
-        if account and existing:
-            raise ValueError("Account already has trade history; reset is disabled to preserve the journal.")
+        if account:
+            raise ValueError("Account already exists; reset is disabled to preserve the journal. An audited migration is required.")
         conn.execute("""INSERT INTO paper_account
             (id,currency,starting_balance,balance,risk_percent,daily_loss_limit_percent,created_at,updated_at)
             VALUES (1,?,?,?,?,?,?,?)
@@ -135,7 +135,11 @@ def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
     today = datetime.now(timezone.utc).date().isoformat()
     row = conn.execute("""SELECT COALESCE(SUM(pnl),0) AS pnl FROM paper_trades
         WHERE status='closed' AND substr(exit_time,1,10)=?""", (today,)).fetchone()
-    return max(0.0, -float(row["pnl"] or 0) / balance * 100)
+    pnl = float(row["pnl"] or 0)
+    reference = balance - pnl
+    if not math.isfinite(reference) or reference <= 0 or not math.isfinite(pnl):
+        return 100.0
+    return max(0.0, -pnl / reference * 100)
 
 
 def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
@@ -167,6 +171,7 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
     if rr < 1.0:
         raise ValueError("Take Profit must provide at least 1:1 risk/reward.")
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         account = conn.execute("SELECT * FROM paper_account WHERE id=1").fetchone()
         if account is None:
             raise ValueError("Create a virtual paper account first.")
@@ -184,6 +189,8 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         if _daily_loss_percent(conn, balance) >= daily_limit:
             raise ValueError("Daily paper loss limit reached; new trades are blocked.")
         risk_budget = balance * account_risk / 100
+        if str(account["currency"]).upper() == "AUD":
+            risk_budget = min(risk_budget, 50.0)
         risk_amount = risk_override if risk_override is not None else risk_budget
         if risk_amount > risk_budget + 1e-8:
             raise ValueError("Calculated AUD risk exceeds the paper account's 0.5% risk budget.")
@@ -212,6 +219,7 @@ def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
     spread = _nonnegative(spread_price, "spread_price")
     slippage = _nonnegative(slippage_price, "slippage_price")
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         trade = conn.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
         if trade is None:
             raise ValueError("Paper trade not found.")
