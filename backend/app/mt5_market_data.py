@@ -707,10 +707,10 @@ def get_tick(symbol: str) -> dict[str, Any]:
             quote_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
             age_seconds = (datetime.now(timezone.utc) - quote_time).total_seconds()
 
-            # Allow only a tightly bounded 200ms clock skew.
+            # Allow only a tightly bounded 500ms clock skew.
             # Preserve the measured skew, but expose a non-negative age
             # to downstream consumers such as the paper monitor.
-            future_skew_tolerance_seconds = 0.2
+            future_skew_tolerance_seconds = 0.5
             timestamp_skew_seconds = max(0.0, -age_seconds)
             reported_age_seconds = (
                 0.0
@@ -731,6 +731,7 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 "age_seconds": round(reported_age_seconds, 2),
                 "timestamp_skew_seconds": round(timestamp_skew_seconds, 3),
                 "max_age_seconds": 120,
+                "future_skew_tolerance_seconds": future_skew_tolerance_seconds,
                 "source": "MetaTrader 5 terminal",
                 "broker_execution": {
                     "enabled": False,
