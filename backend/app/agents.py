@@ -58,7 +58,8 @@ def build_agent_report(
             {"bullish_order_blocks": len(zones.get("bullish_order_blocks", [])),
              "bearish_order_blocks": len(zones.get("bearish_order_blocks", [])),
              "bullish_fvgs": len(zones.get("bullish_fvgs", [])),
-             "bearish_fvgs": len(zones.get("bearish_fvgs", []))},
+             "bearish_fvgs": len(zones.get("bearish_fvgs", [])), "dealing_range": premium_discount,
+             "zone_details": zones},
         ),
         _agent(
             "Liquidity", "Structure",
@@ -87,7 +88,9 @@ def build_agent_report(
             f"Higher timeframe: {mtf.get('higher_timeframe_bias', 'unknown')}; lower timeframe: {mtf.get('lower_timeframe_bias', 'unknown')}; alignment: {mtf.get('alignment', 'unknown')}.",
             {"timeframes": mtf.get("timeframes", {}),
              "confluence_score": mtf.get("confluence_score"),
-             "max_confluence_score": mtf.get("max_confluence_score")},
+             "max_confluence_score": mtf.get("max_confluence_score"),
+             "timeframe_roles": mtf.get("timeframe_roles"), "macro_bias": mtf.get("macro_bias"),
+             "strategy_alignment": mtf.get("strategy_alignment")},
         ),
         _agent(
             "News Intelligence", "News",
