@@ -259,7 +259,11 @@ def test_verified_contract_pnl(isolated_paper_db, direction, stop, target, exit_
                              volume_lots=0.01, estimated_risk_aud=20,
                              verified_sizing=evidence)["trade"]
     assert trade["units"] == pytest.approx(2)
-    assert paper.close_trade(trade["id"], exit_price)["trade"]["pnl"] == pytest.approx(40)
+    assert trade["entry_fx_rate"] == pytest.approx(0.5)
+    quote = lambda symbol: {"status": "ok", "bid": 0.6, "ask": 0.625, "age_seconds": 1}
+    closed = paper.close_trade(trade["id"], exit_price, quote_provider=quote)["trade"]
+    assert closed["pnl"] == pytest.approx(32)
+    assert closed["exit_fx_rate"] == pytest.approx(0.625)
 
 
 def test_verified_contract_rejects_understated_risk(isolated_paper_db):
@@ -356,3 +360,20 @@ def test_verified_manual_entry_blocks_unavailable_sizing(isolated_paper_db, monk
     with pytest.raises(ValueError, match="Stale FX"):
         paper.open_verified_manual_trade("XAUUSD", "BUY", 2000, 1990, 2020)
     assert paper.get_account()["open_positions"] == 0
+
+
+def test_dynamic_fx_stale_preserves_open_trade(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    evidence = {"status": "ok", "contract_size": 100, "audusd_bid": 0.5, "volume_lots": 0.01}
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
+                             volume_lots=0.01, estimated_risk_aud=20,
+                             verified_sizing=evidence)["trade"]
+    with pytest.raises(ValueError, match="Fresh AUDUSD"):
+        paper.close_trade(trade["id"], 1990, quote_provider=lambda _: {
+            "status": "ok", "bid": 0.4, "ask": 0.41, "age_seconds": 121})
+    assert paper.get_trade(trade["id"])["status"] == "open"
+    assert paper.get_account()["balance"] == 10000
+    pnl, rate = paper.value_paper_trade(trade, 1990, lambda _: {
+        "status": "ok", "bid": 0.4, "ask": 0.41, "age_seconds": 1})
+    assert pnl == pytest.approx(-25)
+    assert rate == pytest.approx(0.4)
