@@ -9,6 +9,8 @@ from app import paper_trading as paper
 @pytest.fixture
 def isolated_paper_db(tmp_path, monkeypatch):
     monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.db"))
+    monkeypatch.setenv("RISK_GUARD_DB_PATH", str(tmp_path / "risk.db"))
+    monkeypatch.setenv("DAILY_LOSS_LIMIT_PERCENT", "2.0")
     paper.init_paper_db()
 
 
@@ -174,3 +176,23 @@ def test_planned_risk_cannot_exceed_remaining_daily_budget(isolated_paper_db):
     with pytest.raises(ValueError, match="remaining daily"):
         paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
     assert paper.get_account()["open_positions"] == 0
+
+
+def test_kill_switch_blocks_entry_but_not_exit(isolated_paper_db):
+    from app.risk_guard import set_kill_switch
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    set_kill_switch(True)
+    paper.close_trade(trade["id"], 2000)
+    with pytest.raises(ValueError, match="kill switch"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+
+
+def test_signal_identity_survives_trade_close(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
+                             signal_candle_time="2026-12-10T10:00:00Z")["trade"]
+    paper.close_trade(trade["id"], 2000)
+    with pytest.raises(ValueError, match="already opened"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
+                         signal_candle_time="2026-12-10T15:30:00+05:30")
