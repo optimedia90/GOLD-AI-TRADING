@@ -9,9 +9,11 @@ import math
 from typing import Any, Callable
 
 from app.mt5_market_data import get_tick
+from app.risk_guard import serialize_paper_safety
 from app.paper_trading import close_trade, list_trades, get_account, evaluate_daily_paper_risk
 
 
+@serialize_paper_safety
 def monitor_open_trades(
     symbol: str | None = None,
     slippage_price: float = 0.0,
