@@ -1,3 +1,5 @@
+import pytest
+
 from app.master_decision import apply_master_decision
 
 
@@ -118,3 +120,25 @@ def test_master_blocks_less_than_one_r_reward():
     signal["take_profits"][0]["price"] = 101.5
     result = apply_master_decision(signal, mtf, confluence)
     assert result["direction"] == "WAIT"
+
+
+@pytest.mark.parametrize("score", [None, "invalid", float("nan"), float("inf"), True, -1])
+def test_master_blocks_invalid_confluence_score(score):
+    mtf, confluence = _evidence()
+    confluence["scores"]["BUY"] = score
+    assert apply_master_decision(_signal(), mtf, confluence)["direction"] == "WAIT"
+
+
+@pytest.mark.parametrize("volatility", [{}, {"status": "unavailable"}, {"status": "ok", "label": "unknown"}, {"status": "ok", "label": "extreme"}])
+def test_master_blocks_unverified_volatility(volatility):
+    mtf, confluence = _evidence()
+    signal = _signal()
+    signal["strategy_context"]["volatility_regime"] = volatility
+    assert apply_master_decision(signal, mtf, confluence)["direction"] == "WAIT"
+
+
+def test_master_blocks_missing_news_risk_label():
+    mtf, confluence = _evidence()
+    signal = _signal()
+    signal["strategy_context"]["news_risk"] = {"status": "ok"}
+    assert apply_master_decision(signal, mtf, confluence)["direction"] == "WAIT"
