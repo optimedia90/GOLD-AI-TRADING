@@ -4,10 +4,23 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
+from threading import RLock
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
 MAX_DAILY_LOSS_PERCENT = 2.0
+_paper_safety_lock = RLock()
+
+
+def serialize_paper_safety(fn):
+    """Serialize safety mutations within the single backend process."""
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        with _paper_safety_lock:
+            return fn(*args, **kwargs)
+    return wrapped
+
 
 
 def _db_path() -> Path:
@@ -52,6 +65,7 @@ def get_risk_guard_state() -> dict[str, Any]:
                 "broker_execution": {"enabled": False, "orders_enabled": False}}
 
 
+@serialize_paper_safety
 def set_kill_switch(enabled: bool) -> dict[str, Any]:
     with _connect() as conn:
         conn.execute("UPDATE risk_guard_state SET kill_switch=?, updated_at=CURRENT_TIMESTAMP WHERE id=1", (int(enabled),))
