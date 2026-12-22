@@ -377,3 +377,29 @@ def test_dynamic_fx_stale_preserves_open_trade(isolated_paper_db):
         "status": "ok", "bid": 0.4, "ask": 0.41, "age_seconds": 1})
     assert pnl == pytest.approx(-25)
     assert rate == pytest.approx(0.4)
+
+
+def test_flat_equity_reference_persists(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    paper.init_paper_db()
+    with paper._connect() as conn:
+        row = conn.execute("SELECT equity,source FROM paper_daily_equity WHERE day=?",
+                           (paper._utc_day(),)).fetchone()
+        assert row["equity"] == 10000
+        assert row["source"] == "flat_utc_start"
+
+
+def test_missing_overnight_reference_fails_closed(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    with paper._connect() as conn:
+        conn.execute("UPDATE paper_trades SET entry_time=? WHERE id=?",
+                     ("2000-01-01T00:00:00+00:00", trade["id"]))
+        conn.execute("DELETE FROM paper_daily_equity")
+    risk = paper.evaluate_daily_paper_risk(paper.get_account(), -10, 1)
+    assert risk["entry_allowed"] is False
+    assert risk["reason"] == "overnight_equity_reference_missing"
+    paper.close_trade(trade["id"], 2000)
+    with pytest.raises(ValueError, match="Overnight UTC equity"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
