@@ -6,9 +6,39 @@ It never places, modifies, or closes broker orders.
 from __future__ import annotations
 
 from typing import Any
+import math
 
 from app.indicators import calculate_indicators
 from app.candle_utils import get_completed_candles
+
+
+def detect_price_action(candles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Advisory patterns from the latest two completed bars only."""
+    if len(candles) < 2:
+        return {"status": "insufficient_data", "patterns": []}
+    try:
+        po, ph, pl, pc = (float(candles[-2][k]) for k in ("open", "high", "low", "close"))
+        o, h, l, c = (float(candles[-1][k]) for k in ("open", "high", "low", "close"))
+    except (KeyError, TypeError, ValueError):
+        return {"status": "invalid_data", "patterns": []}
+    if not all(math.isfinite(v) and v > 0 for v in (po, ph, pl, pc, o, h, l, c)) or not (pl <= min(po, pc) <= max(po, pc) <= ph and l <= min(o, c) <= max(o, c) <= h):
+        return {"status": "invalid_data", "patterns": []}
+    patterns = []
+    body = abs(c - o)
+    span = h - l
+    if pc < po and c > o and o <= pc and c >= po:
+        patterns.append("bullish_engulfing")
+    if pc > po and c < o and o >= pc and c <= po:
+        patterns.append("bearish_engulfing")
+    if span > 0 and body > 0 and body <= span / 3:
+        if min(o, c) - l >= 2 * body and h - max(o, c) <= span * 0.2:
+            patterns.append("bullish_pin_bar")
+        if h - max(o, c) >= 2 * body and min(o, c) - l <= span * 0.2:
+            patterns.append("bearish_pin_bar")
+    if h < ph and l > pl:
+        patterns.append("inside_bar")
+    return {"status": "ok", "patterns": patterns, "time": candles[-1].get("time"),
+            "advisory_only": True}
 
 
 def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2) -> dict[str, Any]:
@@ -28,9 +58,9 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
         hw = highs[i - swing_length:i + swing_length + 1]
         lw = lows[i - swing_length:i + swing_length + 1]
         if highs[i] == max(hw) and hw.count(highs[i]) == 1:
-            swing_highs.append({"index": i, "time": candles[i].get("time"), "price": highs[i]})
+            swing_highs.append({"index": i, "time": candles[i].get("time"), "confirmed_index": i + swing_length, "price": highs[i]})
         if lows[i] == min(lw) and lw.count(lows[i]) == 1:
-            swing_lows.append({"index": i, "time": candles[i].get("time"), "price": lows[i]})
+            swing_lows.append({"index": i, "time": candles[i].get("time"), "confirmed_index": i + swing_length, "price": lows[i]})
 
     high_structure = "unknown"
     low_structure = "unknown"
@@ -60,14 +90,17 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
     prior_close = float(candles[-2]["close"])
     bos = None
     choch = None
-    if swing_highs and last_close > swing_highs[-1]["price"]:
-        bos = {"direction": "bullish", "level": swing_highs[-1]["price"]}
+    # Both confirmation closes must occur after the pivot became knowable.
+    eligible_highs = [p for p in swing_highs if p["confirmed_index"] < len(candles) - 2]
+    eligible_lows = [p for p in swing_lows if p["confirmed_index"] < len(candles) - 2]
+    if eligible_highs and last_close > eligible_highs[-1]["price"]:
+        bos = {"direction": "bullish", "level": eligible_highs[-1]["price"]}
         if prior_trend == "bearish":
-            choch = {"direction": "bullish", "level": swing_highs[-1]["price"]}
-    elif swing_lows and last_close < swing_lows[-1]["price"]:
-        bos = {"direction": "bearish", "level": swing_lows[-1]["price"]}
+            choch = {"direction": "bullish", "level": eligible_highs[-1]["price"]}
+    elif eligible_lows and last_close < eligible_lows[-1]["price"]:
+        bos = {"direction": "bearish", "level": eligible_lows[-1]["price"]}
         if prior_trend == "bullish":
-            choch = {"direction": "bearish", "level": swing_lows[-1]["price"]}
+            choch = {"direction": "bearish", "level": eligible_lows[-1]["price"]}
 
     bos_validation = {"status": "not_present", "confirmation_closes": 0, "required_closes": 2}
     if bos:
@@ -614,6 +647,7 @@ def generate_signal(candles: list[dict[str, Any]], forming_candle_present: bool 
             "rsi_14": round(float(rsi), 2),
             "atr_14": round(float(atr), 5),
         },
+        "price_action": detect_price_action(completed),
         "market_structure": detect_market_structure(completed),
         "support_resistance_liquidity": detect_support_resistance_and_liquidity(completed),
         "order_blocks_fvg": detect_order_blocks_and_fvg(completed),
