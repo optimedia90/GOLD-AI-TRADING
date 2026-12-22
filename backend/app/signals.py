@@ -12,6 +12,23 @@ from app.indicators import calculate_indicators
 from app.candle_utils import get_completed_candles
 
 
+def prior_atr(candles: list[dict[str, Any]], index: int, period: int = 14) -> float | None:
+    """Simple true-range average strictly before the evaluated bar."""
+    if index < period + 1:
+        return None
+    try:
+        ranges = []
+        for i in range(index - period, index):
+            h, l, p = float(candles[i]["high"]), float(candles[i]["low"]), float(candles[i-1]["close"])
+            if not all(math.isfinite(v) and v > 0 for v in (h, l, p)) or h < l:
+                return None
+            ranges.append(max(h-l, abs(h-p), abs(l-p)))
+        value = sum(ranges) / period
+        return value if value > 0 else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def detect_price_action(candles: list[dict[str, Any]]) -> dict[str, Any]:
     """Advisory patterns from the latest two completed bars only."""
     if len(candles) < 2:
@@ -122,8 +139,12 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
 
     # MSS is an advisory reversal candidate, not a second independent signal.
     mss = None
-    if choch and bos_validation["status"] == "confirmed":
-        mss = {**choch, "confirmation": "two_closes_and_directional_close",
+    atr = prior_atr(candles, len(candles)-1)
+    body = last_close - float(candles[-1].get("open", last_close))
+    displacement = (body if choch and choch["direction"] == "bullish" else -body)
+    if choch and bos_validation["status"] == "confirmed" and atr is not None and displacement >= 0.8 * atr:
+        mss = {**choch, "confirmation": "two_closes_and_directional_displacement",
+               "displacement_atr": round(displacement / atr, 4),
                "time": candles[-1].get("time")}
     return {"status": "ok", "trend": trend, "mss": mss, "swing_highs": swing_highs[-5:],
             "swing_lows": swing_lows[-5:], "high_structure": high_structure,
@@ -214,6 +235,8 @@ def detect_support_resistance_and_liquidity(
         if math.isfinite(atr) and atr > 0:
             sweep_validation["penetration_atr"] = round(abs(sweep["wick_extreme"] - sweep["level"]) / atr, 4)
             sweep_validation["prior_atr"] = round(atr, 5)
+            if abs(sweep["wick_extreme"] - sweep["level"]) < 0.1 * atr:
+                sweep_validation["status"] = "weak"
     if len(sweep_candidates) > 1:
         sweep = None
         sweep_validation = {"status": "ambiguous", "rule": "both sides swept in one candle"}
@@ -364,6 +387,11 @@ def detect_order_blocks_and_fvg(
     for group in (bullish_obs, bearish_obs, bullish_fvgs, bearish_fvgs):
         for zone in group:
             zone["width_price"] = round(zone["high"] - zone["low"], 5)
+            creation = zone["index"] + (1 if group is bullish_obs or group is bearish_obs else 0)
+            baseline = prior_atr(data, creation)
+            zone["width_atr"] = round(zone["width_price"] / baseline, 4) if baseline else None
+            zone["strength_status"] = ("unscored" if baseline is None else
+                "weak" if zone["width_price"] < 0.1 * baseline else "passed")
             zone["quality_state"] = ("invalidated" if zone["invalidated"] else
                                      "mitigated" if zone["mitigated"] else
                                      "retested" if zone["partially_mitigated"] else "fresh")
@@ -484,6 +512,8 @@ def _is_eligible_confluence_zone(zone: Any) -> bool:
     if not isinstance(zone, dict) or zone.get("mitigated", False) or zone.get("invalidated", False):
         return False
 
+    if zone.get("strength_status") == "weak":
+        return False
     age_bars = zone.get("age_bars")
     mitigation_percent = zone.get("mitigation_percent")
     if (isinstance(age_bars, bool) or not isinstance(age_bars, (int, float))
