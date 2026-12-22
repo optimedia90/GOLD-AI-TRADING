@@ -300,6 +300,28 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
 
 
+def open_verified_manual_trade(symbol, direction, entry, stop_loss, take_profit,
+                               spread_price=0.0, slippage_price=0.0, notes=""):
+    """Server-side sizing for AUD manual entries; no client sizing evidence."""
+    from app.mt5_market_data import calculate_paper_xauusd_position_size
+    account = get_account()
+    if account.get("status") != "ok" or account.get("currency") != "AUD":
+        raise ValueError("Verified manual entry requires an AUD paper account.")
+    if str(symbol).upper() != "XAUUSD":
+        raise ValueError("Only XAUUSD is supported.")
+    direction = str(direction).upper()
+    raw = _positive(entry, "entry")
+    adjustment = _nonnegative(spread_price, "spread_price") / 2 + _nonnegative(slippage_price, "slippage_price")
+    fill = raw + adjustment if direction == "BUY" else raw - adjustment
+    sizing = calculate_paper_xauusd_position_size(direction, fill, _positive(stop_loss, "stop_loss"),
+                                                   account["balance"], "AUD", account["risk_percent"])
+    if sizing.get("status") != "ok":
+        raise ValueError(sizing.get("reason", "Verified manual sizing unavailable."))
+    return open_trade(symbol, direction, entry, stop_loss, take_profit, spread_price,
+                      slippage_price, notes, volume_lots=sizing["volume_lots"],
+                      estimated_risk_aud=sizing["estimated_risk_aud"], verified_sizing=sizing)
+
+
 def get_trade(trade_id: int) -> dict[str, Any] | None:
     with _connect() as conn:
         row = conn.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
