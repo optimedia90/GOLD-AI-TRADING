@@ -143,6 +143,7 @@ def detect_support_resistance_and_liquidity(
                 })
 
     sweep = None
+    sweep_candidates = []
     # The current completed candle is excluded from pivot candidates by the
     # confirmed-pivot detector, preventing the candle from defining its own level.
     prior_high = highs[-1] if highs else None
@@ -150,9 +151,15 @@ def detect_support_resistance_and_liquidity(
     if prior_high and high > float(prior_high["price"]) and close < float(prior_high["price"]):
         sweep = {"type": "buy_side", "level": float(prior_high["price"]),
                  "wick_extreme": high, "close": close, "confirmation": "wick_above_close_below"}
-    elif prior_low and low < float(prior_low["price"]) and close > float(prior_low["price"]):
-        sweep = {"type": "sell_side", "level": float(prior_low["price"]),
+    if sweep:
+        sweep_candidates.append(sweep)
+    if prior_low and low < float(prior_low["price"]) and close > float(prior_low["price"]):
+        sell_sweep = {"type": "sell_side", "level": float(prior_low["price"]),
                  "wick_extreme": low, "close": close, "confirmation": "wick_below_close_above"}
+
+        sweep_candidates.append(sell_sweep)
+        if sweep is None:
+            sweep = sell_sweep
 
     sweep_validation = {"status": "not_present", "rule": "wick crosses confirmed pivot and close returns beyond it"}
     if sweep:
@@ -165,8 +172,13 @@ def detect_support_resistance_and_liquidity(
             "rule": "wick crosses prior confirmed swing, close returns beyond level, rejection closes in outer 40% of candle",
         }
 
+    if len(sweep_candidates) > 1:
+        sweep = None
+        sweep_validation = {"status": "ambiguous", "rule": "both sides swept in one candle"}
+
     return {
         "status": "ok",
+        "sweep_candidates": sweep_candidates,
         "support": zones(lows),
         "resistance": zones(highs),
         "equal_highs": equal_highs[-5:],
