@@ -629,3 +629,24 @@ def test_nonpositive_ohlc_rejected_by_both_loaders(monkeypatch):
                 assert result["candles"] == []
         finally:
             mt5_market_data._shutdown_mt5()
+
+
+def test_candle_timestamp_rejects_future_and_out_of_range(monkeypatch):
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "0")
+    rates = [{"time": 4102444800, "open": 2, "high": 3, "low": 1,
+              "close": 2, "tick_volume": 1, "spread": 1, "real_volume": 0}]
+    fake = SimpleNamespace(TIMEFRAME_M1=1, initialize=lambda: True,
+        shutdown=lambda: None, symbol_select=lambda *args: True,
+        copy_rates_from_pos=lambda *args: rates, copy_rates_range=lambda *args: rates,
+        last_error=lambda: (0, "ok"))
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._shutdown_mt5()
+    try:
+        assert mt5_market_data.get_candles("XAUUSD", "M1", 1)["status"] == "invalid_data"
+        rates[0]["time"] = 1735689540
+        result = mt5_market_data.get_historical_candles("XAUUSD", "M1",
+            datetime(2025, 1, 1, tzinfo=timezone.utc), datetime(2025, 1, 2, tzinfo=timezone.utc))
+        assert result["status"] == "invalid_data"
+        assert result["candles"] == []
+    finally:
+        mt5_market_data._shutdown_mt5()
