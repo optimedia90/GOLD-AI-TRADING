@@ -295,6 +295,7 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
         spread_price=spread,
         volume_lots=sizing["volume_lots"],
         estimated_risk_aud=sizing["estimated_risk_aud"],
+        signal_candle_time=candle_time,
         notes=f"Autonomous paper entry; {sizing['volume_lots']} lots; estimated risk {sizing['estimated_risk_aud']} AUD; H1 candle {candle_time}; master decision and SMC confirmation approved; news_check_skipped={skip_news_check}.",
     )
     trade = result.get("trade") or {}
