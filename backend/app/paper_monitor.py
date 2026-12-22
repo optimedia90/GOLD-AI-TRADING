@@ -9,7 +9,7 @@ import math
 from typing import Any, Callable
 
 from app.mt5_market_data import get_tick
-from app.paper_trading import close_trade, list_trades, get_account
+from app.paper_trading import close_trade, list_trades, get_account, evaluate_daily_paper_risk
 
 
 def monitor_open_trades(
@@ -119,15 +119,8 @@ def monitor_open_trades(
 
     account = get_account()
     risk = {"status": "unavailable", "entry_allowed": False}
-    if symbol is None and account.get('status') == 'ok' and not skipped and valued_positions == account['open_positions']:
-        balance = float(account['balance'])
-        realized = float(account['daily_realized_pnl'])
-        reference = balance - realized
-        total = realized + floating_pnl
-        if reference > 0 and all(math.isfinite(v) for v in (reference, total)):
-            loss = max(0.0, -total / reference * 100)
-            risk = {"status": "ok", "floating_pnl": floating_pnl, "daily_total_pnl": total,
-                    "daily_loss_percent": loss, "entry_allowed": account['open_positions'] == 0 and loss < min(2.0, float(account['daily_loss_limit_percent']))}
+    if symbol is None and not skipped:
+        risk = evaluate_daily_paper_risk(account, floating_pnl, valued_positions)
     return {
         "daily_risk": risk,
         "status": "ok",
