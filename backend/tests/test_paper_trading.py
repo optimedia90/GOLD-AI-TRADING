@@ -1,4 +1,6 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from app import paper_trading as paper
@@ -75,7 +77,7 @@ def test_rejects_reward_below_one_r(isolated_paper_db):
 
 
 
-def test_migrates_legacy_account_schema_and_preserves_explicit_reconfiguration(tmp_path, monkeypatch):
+def test_migrates_legacy_account_schema_without_reset(tmp_path, monkeypatch):
     db_path = tmp_path / "legacy-paper.db"
     monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(db_path))
     with sqlite3.connect(db_path) as conn:
@@ -87,11 +89,13 @@ def test_migrates_legacy_account_schema_and_preserves_explicit_reconfiguration(t
         )
 
     paper.init_paper_db()
-    account = paper.create_account(10000, "AUD", 0.5, 2)
+    with pytest.raises(ValueError, match="reset is disabled"):
+        paper.create_account(10000, "AUD", 0.5, 2)
+    account = paper.get_account()
 
-    assert account["balance"] == 10000
-    assert account["starting_balance"] == 10000
-    assert account["currency"] == "AUD"
+    assert account["balance"] == 1000
+    assert account["starting_balance"] == 1000
+    assert account["currency"] == "USD"
     assert account["risk_percent"] == 0.5
     assert account["daily_loss_limit_percent"] == 2
     assert account["open_positions"] == 0
@@ -122,3 +126,41 @@ def test_open_trade_records_virtual_lot_and_aud_risk(isolated_paper_db):
     )
     assert result["trade"]["volume_lots"] == pytest.approx(0.01)
     assert result["trade"]["risk_amount"] == pytest.approx(15.55)
+
+
+def test_empty_existing_account_cannot_be_reset(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    with pytest.raises(ValueError, match="reset is disabled"):
+        paper.create_account(20000, "AUD")
+    assert paper.get_account()["balance"] == 10000
+
+
+def test_aud_absolute_risk_cap(isolated_paper_db):
+    paper.create_account(20000, "AUD")
+    with pytest.raises(ValueError, match="risk budget"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020, estimated_risk_aud=51)
+    assert paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]["risk_amount"] == 50
+
+
+def test_concurrent_entries_allow_only_one(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    barrier = Barrier(2)
+    def attempt():
+        barrier.wait(timeout=5)
+        try:
+            paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+            return True
+        except ValueError as exc:
+            assert "Only one open" in str(exc)
+            return False
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: attempt(), range(2)))
+    assert sum(results) == 1
+    assert paper.get_account()["open_positions"] == 1
+
+
+def test_daily_loss_uses_start_of_day_balance(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    paper.close_trade(trade["id"], 1990)
+    assert paper.get_account()["daily_loss_percent"] == pytest.approx(0.5)
