@@ -650,3 +650,28 @@ def test_candle_timestamp_rejects_future_and_out_of_range(monkeypatch):
         assert result["candles"] == []
     finally:
         mt5_market_data._shutdown_mt5()
+
+
+def test_tick_bounded_clock_skew(monkeypatch):
+    from datetime import timedelta
+    fixed = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+    monkeypatch.setattr(mt5_market_data, "datetime", FixedDatetime)
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "0")
+    monkeypatch.setenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "0")
+    for skew, expected in [(0.321, "ok"), (0.5, "ok"), (0.501, "stale"), (-121, "stale")]:
+        fake = _fake_tick_terminal((fixed + timedelta(seconds=skew)).timestamp())
+        monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+        mt5_market_data._shutdown_mt5()
+        try:
+            result = mt5_market_data.get_tick("XAUUSD")
+            assert result["status"] == expected
+            if expected == "ok":
+                assert result["age_seconds"] == 0
+                assert result["timestamp_skew_seconds"] > 0
+            assert result["broker_execution"]["orders_enabled"] is False
+        finally:
+            mt5_market_data._shutdown_mt5()
