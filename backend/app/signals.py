@@ -87,7 +87,12 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
             "rule": "two consecutive completed closes beyond swing level and latest close in outer 40% of candle",
         }
 
-    return {"status": "ok", "trend": trend, "swing_highs": swing_highs[-5:],
+    # MSS is an advisory reversal candidate, not a second independent signal.
+    mss = None
+    if choch and bos_validation["status"] == "confirmed":
+        mss = {**choch, "confirmation": "two_closes_and_directional_close",
+               "time": candles[-1].get("time")}
+    return {"status": "ok", "trend": trend, "mss": mss, "swing_highs": swing_highs[-5:],
             "swing_lows": swing_lows[-5:], "high_structure": high_structure,
             "low_structure": low_structure, "bos": bos, "choch": choch,
             "bos_validation": bos_validation}
@@ -355,6 +360,10 @@ def analyze_multi_timeframe(
                                    "structure_trend": "unknown", "ema_bias": "unknown"}
             continue
         completed = get_completed_candles(candles, timeframe)
+        if len(completed) < 30:
+            analyses[timeframe] = {"status": "insufficient_data", "trend": "unknown",
+                                   "structure_trend": "unknown", "ema_bias": "unknown"}
+            continue
         indicator_result = calculate_indicators(completed)
         structure = detect_market_structure(completed)
         ema_bias = "unknown"
@@ -375,6 +384,8 @@ def analyze_multi_timeframe(
         analyses[timeframe] = {
             "status": "ok", "trend": trend, "ema_bias": ema_bias,
             "structure_trend": structure_trend,
+            "bos": structure.get("bos"), "choch": structure.get("choch"),
+            "mss": structure.get("mss"),
             "last_completed_candle_time": completed[-1].get("time"),
         }
 
