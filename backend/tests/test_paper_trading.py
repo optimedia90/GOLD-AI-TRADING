@@ -231,3 +231,19 @@ def test_combined_risk_respects_kill_switch(isolated_paper_db):
     assert paper.evaluate_daily_paper_risk(paper.get_account(), 0, 0)["entry_allowed"] is True
     set_kill_switch(True)
     assert paper.evaluate_daily_paper_risk(paper.get_account(), 0, 0)["entry_allowed"] is False
+
+
+def test_nonpositive_exit_preserves_open_trade(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    with pytest.raises(ValueError, match="exit fill"):
+        paper.close_trade(trade["id"], 1, spread_price=4)
+    assert paper.get_trade(trade["id"])["status"] == "open"
+    assert paper.get_account()["balance"] == 10000
+
+
+def test_nonfinite_entry_fill_rejected(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    with pytest.raises(ValueError):
+        paper.open_trade("XAUUSD", "BUY", 1e308, 1990, 2020, slippage_price=1e308)
+    assert paper.get_account()["open_positions"] == 0
