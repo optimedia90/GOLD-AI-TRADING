@@ -148,6 +148,33 @@ def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
     return max(0.0, -pnl / reference * 100)
 
 
+def evaluate_daily_paper_risk(account: dict[str, Any], floating_pnl: float, valued_positions: int) -> dict[str, Any]:
+    """Fail closed unless all open positions are valued; never authorizes a second position."""
+    blocked = {"status": "unavailable", "entry_allowed": False}
+    guard = get_risk_guard_state()
+    if account.get("status") != "ok" or guard.get("status") != "ok":
+        return blocked
+    try:
+        count = int(account["open_positions"])
+        realized = float(account["daily_realized_pnl"])
+        reference = float(account["balance"]) - realized
+        floating = float(floating_pnl)
+        limits = (float(account["daily_loss_limit_percent"]), float(guard["daily_loss_limit_percent"]))
+        if count < 0 or count != valued_positions or (count == 0 and floating != 0):
+            return blocked
+        if not all(math.isfinite(v) for v in (reference, realized, floating, *limits)) or reference <= 0 or not all(0 < v <= 2 for v in limits):
+            return blocked
+        total = realized + floating
+        loss = max(0.0, -total / reference * 100)
+        limit = min(limits)
+        return {"status": "ok", "floating_pnl": floating, "daily_total_pnl": total,
+                "daily_loss_percent": loss, "daily_loss_limit_percent": limit,
+                "remaining_daily_risk": max(0.0, reference * (limit - loss) / 100),
+                "entry_allowed": count == 0 and loss < limit and guard.get("kill_switch_enabled") is False}
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return blocked
+
+
 def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
                take_profit: Any, spread_price: Any = 0.0, slippage_price: Any = 0.0,
                notes: str = "", volume_lots: Any = None,
@@ -201,6 +228,10 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
             raise ValueError("Paper account risk configuration is invalid or exceeds 0.5%; entry blocked.")
         if not math.isfinite(daily_limit) or not 0 < daily_limit <= 2.0:
             raise ValueError("Paper account daily loss configuration is invalid or exceeds 2%; entry blocked.")
+        global_limit = float(guard.get("daily_loss_limit_percent", float("nan")))
+        if not math.isfinite(global_limit) or not 0 < global_limit <= 2:
+            raise ValueError("Global daily risk configuration is invalid; entry blocked.")
+        daily_limit = min(daily_limit, global_limit)
         if not math.isfinite(balance) or balance <= 0:
             raise ValueError("Paper account balance is invalid; entry blocked.")
         if conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='open'").fetchone()[0]:
