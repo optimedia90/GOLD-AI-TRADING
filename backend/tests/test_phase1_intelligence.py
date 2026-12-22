@@ -64,3 +64,36 @@ def test_fvg_zone_metadata():
     zone = result["bullish_fvgs"][0]
     assert zone["width_price"] == 3
     assert zone["quality_state"] == "fresh"
+
+
+def test_prior_atr_excludes_evaluated_bar():
+    candles = [bar(100, 105, 95, 100)] * 15 + [bar(100, 150, 50, 100)]
+    assert signals.prior_atr(candles, 15) == 10
+    assert signals.prior_atr(candles, 14) is None
+
+
+def test_tiny_sweep_is_weak(monkeypatch):
+    monkeypatch.setattr(signals, "detect_market_structure", lambda *a: {
+        "status": "ok", "swing_highs": [{"price": 110, "time": "a"}], "swing_lows": []
+    })
+    candles = [bar(100, 105, 95, 100)] * 15 + [bar(100, 110.5, 95, 100)]
+    assert signals.detect_support_resistance_and_liquidity(candles)["sweep_validation"]["status"] == "weak"
+
+
+def test_weak_zone_excluded():
+    assert not signals._is_eligible_confluence_zone({
+        "age_bars": 1, "mitigation_percent": 0, "strength_status": "weak"
+    })
+
+
+def test_level_clusters_do_not_chain():
+    result = signals.cluster_levels([{"price": p} for p in (100, 101, 102)], 1)
+    assert [g["touches"] for g in result] == [2, 1]
+
+
+def test_regime_requires_history():
+    assert signals.detect_market_regime([bar(100, 105, 95, 100)] * 15)["status"] == "insufficient_data"
+
+
+def test_flat_structure_regime():
+    assert signals.detect_market_regime([bar(100, 105, 95, 100)] * 40)["label"] == "ranging"
