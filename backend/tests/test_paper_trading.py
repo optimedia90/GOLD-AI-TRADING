@@ -164,3 +164,13 @@ def test_daily_loss_uses_start_of_day_balance(isolated_paper_db):
     trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
     paper.close_trade(trade["id"], 1990)
     assert paper.get_account()["daily_loss_percent"] == pytest.approx(0.5)
+
+
+def test_planned_risk_cannot_exceed_remaining_daily_budget(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    paper.close_trade(trade["id"], 1965)
+    assert paper.get_account()["daily_loss_percent"] == pytest.approx(1.75)
+    with pytest.raises(ValueError, match="remaining daily"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    assert paper.get_account()["open_positions"] == 0
