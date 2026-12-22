@@ -203,7 +203,7 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
     fill = raw_entry + fill_adjustment if direction == "BUY" else raw_entry - fill_adjustment
     risk_distance = fill - sl if direction == "BUY" else sl - fill
     reward_distance = tp - fill if direction == "BUY" else fill - tp
-    if risk_distance <= 0 or reward_distance <= 0:
+    if not all(math.isfinite(v) and v > 0 for v in (fill, risk_distance, reward_distance)):
         raise ValueError("Stop Loss and Take Profit must be on the correct side of the simulated entry.")
     rr = reward_distance / risk_distance
     if rr < 1.0:
@@ -290,9 +290,15 @@ def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
         fill_adjustment = spread / 2 + slippage
         fill = raw_exit - fill_adjustment if direction == "BUY" else raw_exit + fill_adjustment
         points = fill - float(trade["entry"]) if direction == "BUY" else float(trade["entry"]) - fill
+        if not math.isfinite(fill) or fill <= 0:
+            raise ValueError("Simulated exit fill must be finite and positive.")
         pnl = points * float(trade["units"])
+        if not math.isfinite(pnl):
+            raise ValueError("Simulated P&L must be finite.")
         account = conn.execute("SELECT balance FROM paper_account WHERE id=1").fetchone()
         new_balance = float(account["balance"]) + pnl
+        if not math.isfinite(new_balance):
+            raise ValueError("Resulting paper balance must be finite.")
         now = _now()
         conn.execute("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',exit_time=?,exit_reason=? WHERE id=?",
                      (fill, pnl, now, exit_reason, trade_id))
