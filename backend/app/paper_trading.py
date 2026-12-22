@@ -86,6 +86,9 @@ def init_paper_db() -> None:
             conn.execute("ALTER TABLE paper_trades ADD COLUMN exit_reason TEXT NOT NULL DEFAULT 'manual'")
         if "volume_lots" not in trade_columns:
             conn.execute("ALTER TABLE paper_trades ADD COLUMN volume_lots REAL")
+        for column in ("contract_size", "entry_fx_rate", "exit_fx_rate"):
+            if column not in trade_columns:
+                conn.execute(f"ALTER TABLE paper_trades ADD COLUMN {column} REAL")
         conn.execute("""CREATE TABLE IF NOT EXISTS paper_daily_breaches (
             day TEXT PRIMARY KEY, recorded_at TEXT NOT NULL, loss_percent REAL NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
@@ -292,6 +295,8 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
             VALUES (?,?,?,?,?,?,?,?, 'open',?,?)""",
             (symbol.strip().upper(), direction, fill, sl, tp, units, risk_amount, lots, _now(), notes.strip()))
         trade_id = int(cursor.lastrowid)
+        if verified_sizing is not None:
+            conn.execute("UPDATE paper_trades SET contract_size=?,entry_fx_rate=? WHERE id=?", (contract, fx, trade_id))
         if signal_candle_time is not None:
             conn.execute("INSERT INTO paper_signal_entries VALUES (?,?,?)",
                          ("XAUUSD", signal_candle_time, trade_id))
@@ -328,9 +333,29 @@ def get_trade(trade_id: int) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
+def value_paper_trade(trade, price, quote_provider=None):
+    """Return P&L and conversion rate; legacy trades retain their original units."""
+    points = price - float(trade["entry"]) if trade["direction"] == "BUY" else float(trade["entry"]) - price
+    if trade["contract_size"] is None:
+        return points * float(trade["units"]), None
+    from app.mt5_market_data import get_tick
+    quote = (quote_provider or get_tick)("AUDUSD")
+    try:
+        age = float(quote["age_seconds"])
+        bid = _positive(quote["bid"], "AUDUSD bid")
+        ask = _positive(quote["ask"], "AUDUSD ask")
+        if quote["status"] != "ok" or not 0 <= age <= 120 or ask < bid:
+            raise ValueError("Invalid FX quote")
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Fresh AUDUSD quote required for paper valuation.") from None
+    usd = points * _positive(trade["volume_lots"], "lots") * _positive(trade["contract_size"], "contract size")
+    rate = ask if usd >= 0 else bid
+    return usd / rate, rate
+
+
 @serialize_paper_safety
 def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
-                slippage_price: Any = 0.0, exit_reason: str = "manual") -> dict[str, Any]:
+                slippage_price: Any = 0.0, exit_reason: str = "manual", *, quote_provider=None) -> dict[str, Any]:
     raw_exit = _positive(exit_price, "exit_price")
     if not isinstance(exit_reason, str) or exit_reason not in {"manual", "stop_loss", "take_profit"}:
         raise ValueError("exit_reason must be manual, stop_loss or take_profit.")
@@ -349,7 +374,7 @@ def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
         points = fill - float(trade["entry"]) if direction == "BUY" else float(trade["entry"]) - fill
         if not math.isfinite(fill) or fill <= 0:
             raise ValueError("Simulated exit fill must be finite and positive.")
-        pnl = points * float(trade["units"])
+        pnl, exit_fx = value_paper_trade(trade, fill, quote_provider)
         if not math.isfinite(pnl):
             raise ValueError("Simulated P&L must be finite.")
         account = conn.execute("SELECT balance FROM paper_account WHERE id=1").fetchone()
@@ -357,8 +382,8 @@ def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
         if not math.isfinite(new_balance):
             raise ValueError("Resulting paper balance must be finite.")
         now = _now()
-        conn.execute("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',exit_time=?,exit_reason=? WHERE id=?",
-                     (fill, pnl, now, exit_reason, trade_id))
+        conn.execute("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',exit_time=?,exit_reason=?,exit_fx_rate=? WHERE id=?",
+                     (fill, pnl, now, exit_reason, exit_fx, trade_id))
         conn.execute("UPDATE paper_account SET balance=?,updated_at=? WHERE id=1", (new_balance, now))
         limits = conn.execute("SELECT daily_loss_limit_percent FROM paper_account WHERE id=1").fetchone()
         guard = get_risk_guard_state()
