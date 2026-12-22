@@ -53,3 +53,31 @@ def get_completed_candles(
     if latest_time + timedelta(seconds=seconds) > current:
         return list(candles[:-1]) if len(candles) > 1 else []
     return list(candles)
+
+
+def validate_live_candles(candles: list[dict[str, Any]], timeframe: str,
+                          now: datetime | None = None) -> dict[str, Any]:
+    """Strict live-only validation; historical callers retain their own clock."""
+    import math
+    current = now or datetime.now(timezone.utc)
+    seconds = TIMEFRAME_SECONDS.get(timeframe)
+    if not seconds or not candles or current.tzinfo is None:
+        return {"status": "invalid"}
+    previous = None
+    for row in candles:
+        stamp = _parse_utc(row.get("time"))
+        try:
+            o, h, l, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+        except (KeyError, TypeError, ValueError):
+            return {"status": "invalid"}
+        if (stamp is None or stamp > current or (previous is not None and stamp <= previous)
+                or not all(math.isfinite(v) and v > 0 for v in (o,h,l,c))
+                or not l <= min(o,c) <= max(o,c) <= h):
+            return {"status": "invalid"}
+        previous = stamp
+    completed = get_completed_candles(candles, timeframe, current)
+    if not completed:
+        return {"status": "insufficient_data"}
+    age = (current - _parse_utc(completed[-1]["time"])).total_seconds()
+    return {"status": "fresh" if seconds <= age <= 2*seconds else "stale",
+            "age_seconds": age, "max_age_seconds": 2*seconds}
