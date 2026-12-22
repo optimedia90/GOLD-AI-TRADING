@@ -86,10 +86,23 @@ def init_paper_db() -> None:
             conn.execute("ALTER TABLE paper_trades ADD COLUMN exit_reason TEXT NOT NULL DEFAULT 'manual'")
         if "volume_lots" not in trade_columns:
             conn.execute("ALTER TABLE paper_trades ADD COLUMN volume_lots REAL")
+        conn.execute("""CREATE TABLE IF NOT EXISTS paper_daily_breaches (
+            day TEXT PRIMARY KEY, recorded_at TEXT NOT NULL, loss_percent REAL NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
         conn.execute("""CREATE TABLE IF NOT EXISTS paper_signal_entries (
             symbol TEXT NOT NULL, candle_time TEXT NOT NULL, trade_id INTEGER NOT NULL,
             PRIMARY KEY(symbol,candle_time))""")
+
+
+def _utc_day() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def _daily_latch(conn: sqlite3.Connection, day: str, loss: float, limit: float) -> bool:
+    if loss >= limit:
+        conn.execute("INSERT OR IGNORE INTO paper_daily_breaches(day, recorded_at, loss_percent) VALUES (?,?,?)",
+                     (day, _now(), loss))
+    return conn.execute("SELECT 1 FROM paper_daily_breaches WHERE day=?", (day,)).fetchone() is not None
 
 
 def create_account(starting_balance: Any, currency: str = "USD",
@@ -167,10 +180,13 @@ def evaluate_daily_paper_risk(account: dict[str, Any], floating_pnl: float, valu
         total = realized + floating
         loss = max(0.0, -total / reference * 100)
         limit = min(limits)
-        return {"status": "ok", "floating_pnl": floating, "daily_total_pnl": total,
+        with _connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            latched = _daily_latch(conn, _utc_day(), loss, limit)
+        return {"status": "ok", "daily_breach_locked": latched, "floating_pnl": floating, "daily_total_pnl": total,
                 "daily_loss_percent": loss, "daily_loss_limit_percent": limit,
-                "remaining_daily_risk": max(0.0, reference * (limit - loss) / 100),
-                "entry_allowed": count == 0 and loss < limit and guard.get("kill_switch_enabled") is False}
+                "remaining_daily_risk": 0.0 if latched else max(0.0, reference * (limit - loss) / 100),
+                "entry_allowed": not latched and count == 0 and loss < limit and guard.get("kill_switch_enabled") is False}
     except (KeyError, TypeError, ValueError, OverflowError):
         return blocked
 
@@ -236,6 +252,8 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
             raise ValueError("Paper account balance is invalid; entry blocked.")
         if conn.execute("SELECT COUNT(*) FROM paper_trades WHERE status='open'").fetchone()[0]:
             raise ValueError("Only one open paper position is allowed.")
+        if conn.execute("SELECT 1 FROM paper_daily_breaches WHERE day=?", (_utc_day(),)).fetchone():
+            raise ValueError("Daily paper loss limit locked for this UTC day.")
         if _daily_loss_percent(conn, balance) >= daily_limit:
             raise ValueError("Daily paper loss limit reached; new trades are blocked.")
         risk_budget = balance * account_risk / 100
@@ -316,6 +334,14 @@ def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
         conn.execute("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',exit_time=?,exit_reason=? WHERE id=?",
                      (fill, pnl, now, exit_reason, trade_id))
         conn.execute("UPDATE paper_account SET balance=?,updated_at=? WHERE id=1", (new_balance, now))
+        limits = conn.execute("SELECT daily_loss_limit_percent FROM paper_account WHERE id=1").fetchone()
+        guard = get_risk_guard_state()
+        limit = float(limits[0])
+        if guard.get("status") == "ok":
+            global_limit = float(guard.get("daily_loss_limit_percent", limit))
+            if math.isfinite(global_limit) and 0 < global_limit <= 2:
+                limit = min(limit, global_limit)
+        _daily_latch(conn, now[:10], _daily_loss_percent(conn, new_balance), limit)
     return {"status": "ok", "trade": get_trade(trade_id), "account": get_account(),
             "fill_model": "exit adjusted by half spread plus adverse slippage",
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
