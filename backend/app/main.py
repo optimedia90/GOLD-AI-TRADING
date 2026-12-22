@@ -21,7 +21,7 @@ from app.master_decision import apply_master_decision
 from app.risk_guard import get_risk_guard_state, set_kill_switch, evaluate_signal_risk
 from app.binance_market_data import get_binance_candles, get_binance_ticker
 from app.signal_history import init_db, record_signal, resolve_outcomes, list_history, history_stats, init_shadow_db, record_shadow_assessment, resolve_shadow_outcomes, shadow_history_stats, list_shadow_history, risk_monitor_stats, update_journal_entry, loss_analysis_stats
-from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
+from app.paper_trading import init_paper_db, create_account as create_paper_account, get_account as get_paper_account, open_trade as open_paper_trade, open_verified_manual_trade, close_trade as close_paper_trade, list_trades as list_paper_trades
 from app.paper_monitor import monitor_open_trades
 from app.paper_monitor_worker import run_paper_monitor_worker, get_paper_monitor_status, paper_monitor_enabled
 from app.paper_auto_trader import run_paper_auto_trader_worker, get_paper_auto_trader_status, paper_auto_trader_enabled
@@ -1516,7 +1516,9 @@ async def paper_account_create(payload: dict[str, Any]) -> dict[str, Any]:
 async def paper_trade_open(payload: dict[str, Any]) -> dict[str, Any]:
     """Open one simulated position using risk-based virtual units, never broker lots."""
     try:
-        result = open_paper_trade(
+        account = get_paper_account()
+        opener = open_verified_manual_trade if account.get("currency") == "AUD" else open_paper_trade
+        result = opener(
             payload.get("symbol", "XAUUSD"), payload.get("direction"),
             payload.get("entry"), payload.get("stop_loss"), payload.get("take_profit"),
             payload.get("spread_price", 0.0), payload.get("slippage_price", 0.0),
