@@ -89,6 +89,9 @@ def init_paper_db() -> None:
         for column in ("contract_size", "entry_fx_rate", "exit_fx_rate"):
             if column not in trade_columns:
                 conn.execute(f"ALTER TABLE paper_trades ADD COLUMN {column} REAL")
+        conn.execute("""CREATE TABLE IF NOT EXISTS paper_daily_equity (
+            day TEXT PRIMARY KEY, equity REAL NOT NULL, recorded_at TEXT NOT NULL,
+            source TEXT NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS paper_daily_breaches (
             day TEXT PRIMARY KEY, recorded_at TEXT NOT NULL, loss_percent REAL NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_trades_status ON paper_trades(status,id)")
@@ -154,6 +157,22 @@ def get_account() -> dict[str, Any]:
     return result
 
 
+def _day_equity_reference(conn, day, balance_reference):
+    """Exact flat-start reference; never invent a midnight mark for carried trades."""
+    row = conn.execute("SELECT equity FROM paper_daily_equity WHERE day=?", (day,)).fetchone()
+    if row is not None:
+        return _positive(row["equity"], "day equity")
+    carried = conn.execute("""SELECT 1 FROM paper_trades
+        WHERE substr(entry_time,1,10) < ?
+        AND (exit_time IS NULL OR substr(exit_time,1,10) >= ?) LIMIT 1""", (day, day)).fetchone()
+    if carried:
+        return None
+    reference = _positive(balance_reference, "day equity")
+    conn.execute("INSERT OR IGNORE INTO paper_daily_equity VALUES (?,?,?,?)",
+                 (day, reference, _now(), "flat_utc_start"))
+    return reference
+
+
 def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
     today = datetime.now(timezone.utc).date().isoformat()
     row = conn.execute("""SELECT COALESCE(SUM(pnl),0) AS pnl FROM paper_trades
@@ -187,7 +206,13 @@ def evaluate_daily_paper_risk(account: dict[str, Any], floating_pnl: float, valu
         limit = min(limits)
         with _connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            latched = _daily_latch(conn, _utc_day(), loss, limit)
+            day = _utc_day()
+            reference = _day_equity_reference(conn, day, reference)
+            if reference is None:
+                return {**blocked, "reason": "overnight_equity_reference_missing"}
+            total = float(account["balance"]) + floating - reference
+            loss = max(0.0, -total / reference * 100)
+            latched = _daily_latch(conn, day, loss, limit)
         return {"status": "ok", "daily_breach_locked": latched, "floating_pnl": floating, "daily_total_pnl": total,
                 "daily_loss_percent": loss, "daily_loss_limit_percent": limit,
                 "remaining_daily_risk": 0.0 if latched else max(0.0, reference * (limit - loss) / 100),
@@ -286,7 +311,11 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         today = datetime.now(timezone.utc).date().isoformat()
         pnl = conn.execute("SELECT COALESCE(SUM(pnl),0) FROM paper_trades WHERE status='closed' AND substr(exit_time,1,10)=?", (today,)).fetchone()[0]
         day_start = balance - float(pnl)
-        remaining = day_start * max(0.0, daily_limit - daily_loss) / 100
+        reference = _day_equity_reference(conn, _utc_day(), day_start)
+        if reference is None:
+            raise ValueError("Overnight UTC equity reference unavailable; new entries blocked.")
+        daily_loss = max(0.0, (reference - balance) / reference * 100)
+        remaining = reference * max(0.0, daily_limit - daily_loss) / 100
         if risk_amount > remaining + 1e-8:
             raise ValueError("Planned risk exceeds remaining daily paper loss budget.")
         units = contract_units if contract_units is not None else risk_amount / risk_distance
