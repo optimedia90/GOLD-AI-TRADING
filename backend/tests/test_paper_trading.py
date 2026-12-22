@@ -269,3 +269,49 @@ def test_verified_contract_rejects_understated_risk(isolated_paper_db):
         paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
                          volume_lots=0.01, estimated_risk_aud=10, verified_sizing=evidence)
     assert paper.get_account()["open_positions"] == 0
+
+
+def test_daily_breach_survives_recovery_and_reinitialization(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    risk = paper.evaluate_daily_paper_risk(paper.get_account(), -210, 1)
+    assert risk["daily_breach_locked"] is True
+    paper.close_trade(trade["id"], 2000)
+    paper.init_paper_db()
+    risk = paper.evaluate_daily_paper_risk(paper.get_account(), 0, 0)
+    assert risk["daily_breach_locked"] is True
+    assert risk["remaining_daily_risk"] == 0
+    assert risk["entry_allowed"] is False
+    with pytest.raises(ValueError, match="locked"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+
+
+def test_daily_breach_utc_rollover(isolated_paper_db, monkeypatch):
+    paper.create_account(10000, "AUD")
+    with paper._connect() as conn:
+        paper._daily_latch(conn, "2026-12-21", 2.1, 2)
+    monkeypatch.setattr(paper, "_utc_day", lambda: "2026-12-21")
+    with pytest.raises(ValueError, match="locked"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    monkeypatch.setattr(paper, "_utc_day", lambda: "2026-12-22")
+    assert paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["status"] == "ok"
+
+
+def test_realized_breach_persisted_on_close(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    paper.close_trade(trade["id"], 1950)
+    with paper._connect() as conn:
+        assert conn.execute("SELECT loss_percent FROM paper_daily_breaches WHERE day=?", (paper._utc_day(),)).fetchone()[0] == pytest.approx(2.5)
+
+
+def test_concurrent_entries_blocked_by_daily_latch(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    with paper._connect() as conn:
+        paper._daily_latch(conn, paper._utc_day(), 2.1, 2)
+    def attempt(_):
+        with pytest.raises(ValueError, match="locked"):
+            paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(attempt, range(2)))
+    assert paper.get_account()["open_positions"] == 0
