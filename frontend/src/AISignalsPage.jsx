@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, Brain, CheckCircle2, Clock
 
 const API_BASE_RAW = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
 const API_BASE = API_BASE_RAW.endsWith('/') ? API_BASE_RAW.slice(0, -1) : API_BASE_RAW
-const TIMEFRAMES = ['M1', 'M5', 'M15', 'H1', 'H4']
+const TIMEFRAMES = ['M1', 'M5', 'M15', 'H1', 'H4', 'D1']
 
 function Metric({ label, value, detail }) {
   return <div className="panel workspace-metric"><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>
@@ -140,6 +140,17 @@ export default function AISignalsPage() {
       <label>TIMEFRAME<select value={timeframe} onChange={event => setTimeframe(event.target.value)}>{TIMEFRAMES.map(value => <option key={value}>{value}</option>)}</select></label>
       <label>STRATEGY PROFILE<select value={strategyProfile} onChange={event => setStrategyProfile(event.target.value)}><option value="conservative">Conservative</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option></select></label>
       <button className="signal-filter-reset" onClick={() => { setAsset('XAUUSD'); setTimeframe('M15'); setStrategyProfile('balanced') }}><Filter size={14}/> Reset</button>
+    </section>
+
+    <section className="panel confluence-panel">
+      <div className="panel-heading"><div className="heading-label">Market Intelligence · Live Evidence</div></div>
+      <p className="signals-note">M15 primary setup · M5 timing · H1 confirmation · H4 direction · D1 macro. Research evidence is not a trade recommendation.</p>
+      {['D1', 'H4', 'H1', 'M15', 'M5'].map(tf => <div className="data-row" key={tf}><span>{tf} · {signal?.multi_timeframe?.timeframe_roles?.[tf] || 'context'}</span><b>{signal?.multi_timeframe?.timeframes?.[tf]?.trend || 'unknown'} · {signal?.live_data_validation?.[tf]?.status || 'not verified'}</b></div>)}
+      <div className="data-row"><span>Market regime</span><b>{signal?.market_regime?.label || 'unknown'}</b></div>
+      <div className="data-row"><span>Dealing range</span><b>{signal?.premium_discount?.range_source || 'unknown'} · {signal?.premium_discount?.zone || 'unknown'}</b></div>
+      <div className="data-row"><span>MSS</span><b>{signal?.market_structure?.mss?.direction || 'not confirmed'}</b></div>
+      <div className="data-row"><span>Liquidity validation</span><b>{signal?.support_resistance_liquidity?.sweep_validation?.status || 'unknown'}</b></div>
+      {Object.entries(signal?.master_decision?.checks || {}).map(([name, passed]) => <div className="data-row" key={name}><span>{name.replaceAll('_', ' ')}</span><b>{passed ? 'PASS' : 'BLOCKED'}</b></div>)}
     </section>
 
     <div className="signals-main-grid">
