@@ -389,6 +389,7 @@ def _fake_tick_terminal(timestamp_seconds):
 
 
 def test_tick_timestamp_offset_is_explicit_and_restores_freshness(monkeypatch):
+    monkeypatch.delenv("MT5_SERVER_UTC_OFFSET_SECONDS", raising=False)
     from datetime import datetime, timezone
 
     now = datetime.now(timezone.utc).timestamp()
@@ -427,6 +428,7 @@ def test_tick_future_timestamp_remains_blocked_without_explicit_offset(monkeypat
 
 
 def test_tick_rejects_invalid_timestamp_offset_configuration(monkeypatch):
+    monkeypatch.delenv("MT5_SERVER_UTC_OFFSET_SECONDS", raising=False)
     from datetime import datetime, timezone
 
     now = datetime.now(timezone.utc).timestamp()
