@@ -178,7 +178,7 @@ def evaluate_daily_paper_risk(account: dict[str, Any], floating_pnl: float, valu
 def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
                take_profit: Any, spread_price: Any = 0.0, slippage_price: Any = 0.0,
                notes: str = "", volume_lots: Any = None,
-               estimated_risk_aud: Any = None, *, signal_candle_time: str | None = None) -> dict[str, Any]:
+               estimated_risk_aud: Any = None, *, signal_candle_time: str | None = None, verified_sizing: dict[str, Any] | None = None) -> dict[str, Any]:
     if not isinstance(symbol, str) or symbol.strip().upper() != "XAUUSD":
         raise ValueError("GOLD AI paper trading is restricted to XAUUSD only.")
     if signal_candle_time is not None:
@@ -242,6 +242,19 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         if str(account["currency"]).upper() == "AUD":
             risk_budget = min(risk_budget, 50.0)
         risk_amount = risk_override if risk_override is not None else risk_budget
+        contract_units = None
+        if verified_sizing is not None:
+            if account["currency"] != "AUD" or lots is None or risk_override is None or verified_sizing.get("status") != "ok":
+                raise ValueError("Verified AUD sizing is required.")
+            contract = _positive(verified_sizing.get("contract_size"), "contract_size")
+            fx = _positive(verified_sizing.get("audusd_bid"), "audusd_bid")
+            if not math.isclose(lots, _positive(verified_sizing.get("volume_lots"), "verified lots"), rel_tol=1e-9):
+                raise ValueError("Verified lot size mismatch.")
+            contract_units = lots * contract / fx
+            independent = risk_distance * contract_units
+            if not math.isfinite(independent) or not math.isclose(independent, risk_override, rel_tol=0.001, abs_tol=0.000001):
+                raise ValueError("Independent AUD ledger risk mismatch.")
+            risk_amount = max(independent, risk_override)
         if risk_amount > risk_budget + 1e-8:
             raise ValueError("Calculated AUD risk exceeds the paper account's 0.5% risk budget.")
         daily_loss = _daily_loss_percent(conn, balance)
@@ -252,7 +265,7 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         remaining = day_start * max(0.0, daily_limit - daily_loss) / 100
         if risk_amount > remaining + 1e-8:
             raise ValueError("Planned risk exceeds remaining daily paper loss budget.")
-        units = risk_amount / risk_distance
+        units = contract_units if contract_units is not None else risk_amount / risk_distance
         cursor = conn.execute("""INSERT INTO paper_trades
             (symbol,direction,entry,stop_loss,take_profit,units,risk_amount,volume_lots,status,entry_time,notes)
             VALUES (?,?,?,?,?,?,?,?, 'open',?,?)""",
