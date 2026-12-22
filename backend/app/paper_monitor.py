@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from app.mt5_market_data import get_tick
 from app.risk_guard import serialize_paper_safety
-from app.paper_trading import close_trade, list_trades, get_account, evaluate_daily_paper_risk
+from app.paper_trading import close_trade, list_trades, get_account, evaluate_daily_paper_risk, value_paper_trade
 
 
 @serialize_paper_safety
@@ -96,7 +96,12 @@ def monitor_open_trades(
 
         if exit_reason is None:
             points = executable_price - float(trade['entry']) if direction == 'BUY' else float(trade['entry']) - executable_price
-            floating_pnl += points * float(trade['units'])
+            try:
+                pnl, _ = value_paper_trade(trade, executable_price, provider)
+                floating_pnl += pnl
+            except ValueError as exc:
+                skipped.append({"trade_id": trade["id"], "reason": "valuation_unavailable", "message": str(exc)})
+                continue
             valued_positions += 1
             continue
 
@@ -106,7 +111,7 @@ def monitor_open_trades(
         try:
             result = close_trade(
                 int(trade["id"]), mid_price, spread_price=spread,
-                slippage_price=slippage, exit_reason=exit_reason,
+                slippage_price=slippage, exit_reason=exit_reason, quote_provider=provider,
             )
             closed.append({
                 "trade_id": trade["id"], "symbol": trade_symbol,
