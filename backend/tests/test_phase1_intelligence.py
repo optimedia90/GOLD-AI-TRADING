@@ -135,3 +135,30 @@ def test_master_rejects_ambiguous_sweep():
         "sweep_validation": {"status": "ambiguous"}}}, {}, {})
     assert not result["master_decision"]["checks"]["smc_events_not_weak"]
     assert result["direction"] == "WAIT"
+
+
+def test_live_validation_fresh_stale_and_future():
+    from datetime import datetime, timezone, timedelta
+    from app.candle_utils import validate_live_candles
+    now = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    def row(minutes):
+        return {**bar(100, 105, 95, 100), "time": (now + timedelta(minutes=minutes)).isoformat()}
+    assert validate_live_candles([row(-15), row(0)], "M15", now)["status"] == "fresh"
+    assert validate_live_candles([row(-45)], "M15", now)["status"] == "stale"
+    assert validate_live_candles([row(-15), row(1)], "M15", now)["status"] == "invalid"
+    assert validate_live_candles([row(-15), row(-15)], "M15", now)["status"] == "invalid"
+
+
+def test_live_validation_invalid_ohlc():
+    from datetime import datetime, timezone
+    from app.candle_utils import validate_live_candles
+    now = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    row = {**bar(100, 99, 95, 100), "time": "2026-01-01T11:45:00Z"}
+    assert validate_live_candles([row], "M15", now)["status"] == "invalid"
+
+
+def test_confirmed_pivot_not_visible_before_right_bars():
+    candles = [bar(100, h, 90, 100) for h in (101,102,110,103,104,105,106)]
+    assert not signals.detect_market_structure(candles[:4])["swing_highs"]
+    result = signals.detect_market_structure(candles)
+    assert result["swing_highs"][0]["confirmed_index"] == 4
