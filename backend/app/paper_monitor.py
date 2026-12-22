@@ -9,7 +9,7 @@ import math
 from typing import Any, Callable
 
 from app.mt5_market_data import get_tick
-from app.paper_trading import close_trade, list_trades
+from app.paper_trading import close_trade, list_trades, get_account
 
 
 def monitor_open_trades(
@@ -38,6 +38,8 @@ def monitor_open_trades(
     quotes: dict[str, dict[str, Any]] = {}
     closed: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    floating_pnl = 0.0
+    valued_positions = 0
     for trade in trades:
         trade_symbol = trade["symbol"]
         if trade_symbol not in quotes:
@@ -91,6 +93,9 @@ def monitor_open_trades(
                 exit_reason = "take_profit"
 
         if exit_reason is None:
+            points = executable_price - float(trade['entry']) if direction == 'BUY' else float(trade['entry']) - executable_price
+            floating_pnl += points * float(trade['units'])
+            valued_positions += 1
             continue
 
         # close_trade expects a mid-price and applies half-spread in the adverse
@@ -112,7 +117,19 @@ def monitor_open_trades(
                 "reason": "close_rejected", "message": str(exc),
             })
 
+    account = get_account()
+    risk = {"status": "unavailable", "entry_allowed": False}
+    if symbol is None and account.get('status') == 'ok' and not skipped and valued_positions == account['open_positions']:
+        balance = float(account['balance'])
+        realized = float(account['daily_realized_pnl'])
+        reference = balance - realized
+        total = realized + floating_pnl
+        if reference > 0 and all(math.isfinite(v) for v in (reference, total)):
+            loss = max(0.0, -total / reference * 100)
+            risk = {"status": "ok", "floating_pnl": floating_pnl, "daily_total_pnl": total,
+                    "daily_loss_percent": loss, "entry_allowed": account['open_positions'] == 0 and loss < min(2.0, float(account['daily_loss_limit_percent']))}
     return {
+        "daily_risk": risk,
         "status": "ok",
         "checked_positions": len(trades),
         "closed_positions": len(closed),
