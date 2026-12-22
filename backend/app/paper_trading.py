@@ -194,6 +194,14 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         risk_amount = risk_override if risk_override is not None else risk_budget
         if risk_amount > risk_budget + 1e-8:
             raise ValueError("Calculated AUD risk exceeds the paper account's 0.5% risk budget.")
+        daily_loss = _daily_loss_percent(conn, balance)
+        # Reconstruct day-start balance from realized P/L before reserving new risk.
+        today = datetime.now(timezone.utc).date().isoformat()
+        pnl = conn.execute("SELECT COALESCE(SUM(pnl),0) FROM paper_trades WHERE status='closed' AND substr(exit_time,1,10)=?", (today,)).fetchone()[0]
+        day_start = balance - float(pnl)
+        remaining = day_start * max(0.0, daily_limit - daily_loss) / 100
+        if risk_amount > remaining + 1e-8:
+            raise ValueError("Planned risk exceeds remaining daily paper loss budget.")
         units = risk_amount / risk_distance
         cursor = conn.execute("""INSERT INTO paper_trades
             (symbol,direction,entry,stop_loss,take_profit,units,risk_amount,volume_lots,status,entry_time,notes)
