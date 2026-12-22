@@ -469,7 +469,16 @@ def calculate_paper_xauusd_position_size(
             audusd_bid = float(fx_quote.get("bid", 0) or 0)
             if not math.isfinite(audusd_bid) or audusd_bid <= 0:
                 return {"status": "blocked", "reason": "AUDUSD bid is invalid; USD-to-AUD conversion unavailable."}
-            loss_one_lot_aud = abs(float(loss_one_lot_usd)) / audusd_bid
+            contract_size = float(getattr(info, "trade_contract_size", 0) or 0)
+            profit_currency = str(getattr(info, "currency_profit", "") or "").upper()
+            if not math.isfinite(contract_size) or contract_size <= 0 or profit_currency != "USD":
+                return {"status": "blocked", "reason": "USD XAUUSD contract specification unavailable or invalid."}
+            independent_loss_usd = abs(entry - stop_loss) * contract_size
+            if not math.isfinite(independent_loss_usd) or not math.isclose(
+                independent_loss_usd, abs(float(loss_one_lot_usd)), rel_tol=0.001, abs_tol=0.01
+            ):
+                return {"status": "blocked", "reason": "Independent contract risk disagrees with broker-native one-lot risk."}
+            loss_one_lot_aud = max(independent_loss_usd, abs(float(loss_one_lot_usd))) / audusd_bid
             budget_aud = min(balance * risk_percent / 100.0, 50.0)
             raw_lots = budget_aud / loss_one_lot_aud
             lots = math.floor((raw_lots + 1e-12) / volume_step) * volume_step
@@ -505,7 +514,10 @@ def calculate_paper_xauusd_position_size(
             actual_usd = calculator(order_type, "XAUUSD", lots, entry, stop_loss)
             if actual_usd is None or not math.isfinite(float(actual_usd)) or float(actual_usd) >= 0:
                 return {"status": "blocked", "reason": "Final broker P/L calculation failed."}
-            actual_aud = abs(float(actual_usd)) / audusd_bid
+            independent_actual_usd = independent_loss_usd * lots
+            if not math.isclose(independent_actual_usd, abs(float(actual_usd)), rel_tol=0.001, abs_tol=0.01):
+                return {"status": "blocked", "reason": "Independent contract risk disagrees with final broker-native risk."}
+            actual_aud = max(independent_actual_usd, abs(float(actual_usd))) / audusd_bid
             if actual_aud > budget_aud + 1e-8:
                 return {"status": "blocked", "reason": "Rounded XAUUSD volume exceeds the AUD paper risk budget."}
             return {"status": "ok", "symbol": "XAUUSD", "direction": direction,
@@ -514,7 +526,9 @@ def calculate_paper_xauusd_position_size(
                     "loss_per_lot_usd": round(abs(float(loss_one_lot_usd)), 6),
                     "audusd_bid": audusd_bid, "xau_quote_age_seconds": xau_age,
                     "audusd_quote_age_seconds": fx_age, "broker_account_currency": broker_currency,
-                    "sizing_source": "MT5 order_calc_profit + AUDUSD bid; paper balance only",
+                    "sizing_source": "Independent contract calculation + MT5 order_calc_profit + AUDUSD bid; paper balance only",
+                    "independent_risk_aud": round(independent_actual_usd / audusd_bid, 6),
+                    "contract_size": contract_size,
                     "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_calculation"}}
     except (TypeError, ValueError, OverflowError) as exc:
         return {"status": "blocked", "reason": f"Invalid paper sizing inputs: {exc}",
