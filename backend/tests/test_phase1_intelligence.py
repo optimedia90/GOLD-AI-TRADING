@@ -97,3 +97,41 @@ def test_regime_requires_history():
 
 def test_flat_structure_regime():
     assert signals.detect_market_regime([bar(100, 105, 95, 100)] * 40)["label"] == "ranging"
+
+
+def test_strategy_alignment_missing_data():
+    assert not signals.strategy_alignment({}, "BUY", "continuation")["aligned"]
+
+
+def test_strategy_alignment_distinguishes_reversal():
+    rows = {tf: {"status": "ok", "trend": "bullish", "last_completed_candle_time": "t"}
+            for tf in ("M5", "M15", "H1", "H4")}
+    assert signals.strategy_alignment(rows, "BUY", "continuation")["aligned"]
+    rows["H4"]["trend"] = "bearish"
+    rows["M15"]["mss"] = {"direction": "bullish"}
+    assert signals.strategy_alignment(rows, "BUY", "reversal")["aligned"]
+    assert not signals.strategy_alignment(rows, "BUY", "continuation")["aligned"]
+
+
+def test_weak_fvg_impulse_excluded():
+    assert not signals._is_eligible_confluence_zone({
+        "age_bars": 1, "mitigation_percent": 0, "impulse_validation": "weak"
+    })
+
+
+def test_swing_range_outside_price(monkeypatch):
+    monkeypatch.setattr(signals, "detect_market_structure", lambda *a: {
+        "swing_highs": [{"price": 110}], "swing_lows": [{"price": 90}]
+    })
+    result = signals.detect_premium_discount([bar(100, 120, 95, 115)])
+    assert result["range_source"] == "confirmed_swings"
+    assert result["outside_range"]
+
+
+def test_master_rejects_ambiguous_sweep():
+    from app.master_decision import apply_master_decision
+    result = apply_master_decision({"direction": "BUY", "market_structure": {
+        "bos_validation": {"status": "confirmed"}}, "support_resistance_liquidity": {
+        "sweep_validation": {"status": "ambiguous"}}}, {}, {})
+    assert not result["master_decision"]["checks"]["smc_events_not_weak"]
+    assert result["direction"] == "WAIT"
