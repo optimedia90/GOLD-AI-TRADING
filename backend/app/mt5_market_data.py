@@ -202,8 +202,8 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
                     "open": float(row["open"]), "high": float(row["high"]),
                     "low": float(row["low"]), "close": float(row["close"]),
                 }
-                if not all(math.isfinite(value) for value in ohlc.values()):
-                    return {"status": "invalid_data", "message": "MT5 returned non-finite OHLC values.", "candles": []}
+                if not all(math.isfinite(value) and value > 0 for value in ohlc.values()):
+                    return {"status": "invalid_data", "message": "MT5 returned non-finite or non-positive OHLC values.", "candles": []}
                 if (
                     ohlc["high"] < max(ohlc["open"], ohlc["close"], ohlc["low"])
                     or ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"])
@@ -289,7 +289,7 @@ def get_historical_candles(
                     "open": float(row["open"]), "high": float(row["high"]),
                     "low": float(row["low"]), "close": float(row["close"]),
                 }
-                if not all(math.isfinite(value) for value in ohlc.values()):
+                if not all(math.isfinite(value) and value > 0 for value in ohlc.values()):
                     return {"status": "invalid_data", "message": "MT5 historical data contains non-finite OHLC values.", "candles": []}
                 if (
                     ohlc["low"] < 0
@@ -466,7 +466,7 @@ def calculate_paper_xauusd_position_size(
             if not math.isfinite(audusd_bid) or audusd_bid <= 0:
                 return {"status": "blocked", "reason": "AUDUSD bid is invalid; USD-to-AUD conversion unavailable."}
             loss_one_lot_aud = abs(float(loss_one_lot_usd)) / audusd_bid
-            budget_aud = balance * risk_percent / 100.0
+            budget_aud = min(balance * risk_percent / 100.0, 50.0)
             raw_lots = budget_aud / loss_one_lot_aud
             lots = math.floor((raw_lots + 1e-12) / volume_step) * volume_step
             decimals = min(8, max(0, len(str(volume_step).split(".")[-1])))
@@ -667,7 +667,7 @@ def get_tick(symbol: str) -> dict[str, Any]:
             # OTC FX/metal feeds commonly leave last=0; use bid as chart price.
             price = last if last > 0 else bid
 
-            if bid <= 0 or ask <= 0 or price <= 0 or ask < bid:
+            if not all(math.isfinite(v) for v in (bid, ask, last, price)) or bid <= 0 or ask <= 0 or price <= 0 or ask < bid:
                 return {
                     "status": "data_unavailable",
                     "message": "MT5 returned an invalid bid/ask quote.",
