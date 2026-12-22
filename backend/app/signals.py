@@ -483,6 +483,28 @@ def detect_premium_discount(
     }
 
 
+TIMEFRAME_ROLES = {"D1": "macro", "H4": "direction", "H1": "confirmation",
+                   "M15": "setup", "M5": "timing"}
+
+
+def strategy_alignment(rows: dict[str, Any], direction: str, strategy: str) -> dict[str, Any]:
+    """Research-only strategy checks; never override the existing master gate."""
+    required = ("H4", "H1", "M15", "M5")
+    if direction not in {"BUY", "SELL"} or strategy not in {"continuation", "reversal"}:
+        return {"status": "invalid_request", "aligned": False}
+    if any(rows.get(tf, {}).get("status") != "ok" or not rows[tf].get("last_completed_candle_time")
+           or rows[tf].get("trend") not in {"bullish", "bearish", "mixed", "ranging"} for tf in required):
+        return {"status": "insufficient_data", "aligned": False}
+    bias = "bullish" if direction == "BUY" else "bearish"
+    if strategy == "continuation":
+        aligned = all(rows[tf]["trend"] == bias for tf in required)
+    else:
+        aligned = (rows["M15"]["trend"] == bias and rows["M5"]["trend"] == bias
+                   and rows["H1"]["trend"] == bias and rows["H4"]["trend"] != bias
+                   and (rows["M15"].get("mss") or {}).get("direction") == bias)
+    return {"status": "ok", "aligned": aligned, "advisory_only": True}
+
+
 def analyze_multi_timeframe(
     candles_by_timeframe: dict[str, list[dict[str, Any]]],
     timeframes: tuple[str, ...] = ("M5", "M15", "H1", "H4"),
@@ -542,6 +564,10 @@ def analyze_multi_timeframe(
     return {
         "status": "ok" if any(item["status"] == "ok" for item in analyses.values()) else "insufficient_data",
         "timeframes": analyses, "higher_timeframe_bias": higher_bias,
+        "timeframe_roles": TIMEFRAME_ROLES,
+        "macro_bias": analyses.get("D1", {}).get("trend", "unknown"),
+        "strategy_alignment": {strategy: {direction: strategy_alignment(analyses, direction, strategy)
+            for direction in ("BUY", "SELL")} for strategy in ("continuation", "reversal")},
         "lower_timeframe_bias": lower_bias, "alignment": alignment,
         "confluence_score": score, "max_confluence_score": len(timeframes),
         "score_type": "timeframe agreement count, not probability",
