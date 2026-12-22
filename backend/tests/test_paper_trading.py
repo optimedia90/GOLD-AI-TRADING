@@ -247,3 +247,25 @@ def test_nonfinite_entry_fill_rejected(isolated_paper_db):
     with pytest.raises(ValueError):
         paper.open_trade("XAUUSD", "BUY", 1e308, 1990, 2020, slippage_price=1e308)
     assert paper.get_account()["open_positions"] == 0
+
+
+@pytest.mark.parametrize("direction,stop,target,exit_price", [
+    ("BUY", 1990, 2020, 2020), ("SELL", 2010, 1980, 1980)
+])
+def test_verified_contract_pnl(isolated_paper_db, direction, stop, target, exit_price):
+    paper.create_account(10000, "AUD")
+    evidence = {"status": "ok", "contract_size": 100, "audusd_bid": 0.5, "volume_lots": 0.01}
+    trade = paper.open_trade("XAUUSD", direction, 2000, stop, target,
+                             volume_lots=0.01, estimated_risk_aud=20,
+                             verified_sizing=evidence)["trade"]
+    assert trade["units"] == pytest.approx(2)
+    assert paper.close_trade(trade["id"], exit_price)["trade"]["pnl"] == pytest.approx(40)
+
+
+def test_verified_contract_rejects_understated_risk(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    evidence = {"status": "ok", "contract_size": 100, "audusd_bid": 0.5, "volume_lots": 0.01}
+    with pytest.raises(ValueError, match="Independent AUD ledger risk mismatch"):
+        paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
+                         volume_lots=0.01, estimated_risk_aud=10, verified_sizing=evidence)
+    assert paper.get_account()["open_positions"] == 0
