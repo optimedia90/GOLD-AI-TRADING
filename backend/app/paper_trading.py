@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.risk_guard import get_risk_guard_state
+from app.risk_guard import get_risk_guard_state, serialize_paper_safety
 
 
 def _db_path() -> Path:
@@ -105,6 +105,7 @@ def _daily_latch(conn: sqlite3.Connection, day: str, loss: float, limit: float) 
     return conn.execute("SELECT 1 FROM paper_daily_breaches WHERE day=?", (day,)).fetchone() is not None
 
 
+@serialize_paper_safety
 def create_account(starting_balance: Any, currency: str = "USD",
                    risk_percent: Any = 0.5, daily_loss_limit_percent: Any = 2.0) -> dict[str, Any]:
     balance = _positive(starting_balance, "starting_balance")
@@ -161,6 +162,7 @@ def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
     return max(0.0, -pnl / reference * 100)
 
 
+@serialize_paper_safety
 def evaluate_daily_paper_risk(account: dict[str, Any], floating_pnl: float, valued_positions: int) -> dict[str, Any]:
     """Fail closed unless all open positions are valued; never authorizes a second position."""
     blocked = {"status": "unavailable", "entry_allowed": False}
@@ -191,6 +193,7 @@ def evaluate_daily_paper_risk(account: dict[str, Any], floating_pnl: float, valu
         return blocked
 
 
+@serialize_paper_safety
 def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
                take_profit: Any, spread_price: Any = 0.0, slippage_price: Any = 0.0,
                notes: str = "", volume_lots: Any = None,
@@ -303,6 +306,7 @@ def get_trade(trade_id: int) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
+@serialize_paper_safety
 def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
                 slippage_price: Any = 0.0, exit_reason: str = "manual") -> dict[str, Any]:
     raw_exit = _positive(exit_price, "exit_price")
