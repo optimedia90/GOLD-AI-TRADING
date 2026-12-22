@@ -755,7 +755,7 @@ async def latest_signal(
 
     # Enforced master-controller integration: confluence and timeframe checks
     # determine whether a baseline BUY/SELL is approved or converted to WAIT.
-    timeframes = ("M5", "M15", "H1", "H4")
+    timeframes = ("M5", "M15", "H1", "H4") if is_btc else ("M5", "M15", "H1", "H4", "D1")
     candles_by_timeframe: dict[str, list[dict[str, Any]]] = {}
     sources: dict[str, str | None] = {}
     for tf in timeframes:
@@ -779,7 +779,24 @@ async def latest_signal(
     signal["multi_timeframe"] = multi_timeframe
     signal["confluence"] = confluence
     # Final deterministic controller validates all specialist evidence.
+    from app.candle_utils import validate_live_candles
+    freshness = {tf: validate_live_candles(rows, tf) for tf, rows in candles_by_timeframe.items()}
+    freshness[normalized_timeframe] = validate_live_candles(market_data["candles"], normalized_timeframe)
+    signal["live_data_validation"] = freshness
+    signal["setup_role"] = "primary" if normalized_timeframe == "M15" else "research"
     signal = apply_master_decision(signal, multi_timeframe, confluence)
+    if not is_btc and signal.get("direction") in {"BUY", "SELL"}:
+        fresh = all(row["status"] == "fresh" for row in freshness.values())
+        timing = multi_timeframe.get("timeframes", {}).get("M5", {}).get("trend")
+        aligned = timing == ("bullish" if signal["direction"] == "BUY" else "bearish")
+        checks = signal["master_decision"]["checks"]
+        checks.update(live_candles_fresh=fresh, primary_m15=normalized_timeframe == "M15", m5_timing_aligned=aligned)
+        signal["master_decision"].update(passed=sum(checks.values()), total=len(checks))
+        if not all(checks.values()):
+            signal["master_decision"].update(status="blocked", final_direction="WAIT")
+            signal.update(direction="WAIT", status="no_trade", entry=None, stop_loss=None,
+                          take_profits=[], confidence=0, risk_reward=None,
+                          reason="Live freshness, M15 setup or M5 timing validation failed.")
     signal["strategy_profile"] = evaluate_strategy_profile(
         strategy_profile, confluence, multi_timeframe, signal.get("strategy_context", {})
     )
