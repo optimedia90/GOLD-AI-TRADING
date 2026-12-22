@@ -205,6 +205,15 @@ def detect_support_resistance_and_liquidity(
             "rule": "wick crosses prior confirmed swing, close returns beyond level, rejection closes in outer 40% of candle",
         }
 
+    if sweep and len(candles) >= 16:
+        ranges = [max(float(candles[i]["high"]) - float(candles[i]["low"]),
+                      abs(float(candles[i]["high"]) - float(candles[i-1]["close"])),
+                      abs(float(candles[i]["low"]) - float(candles[i-1]["close"])))
+                  for i in range(len(candles)-15, len(candles)-1)]
+        atr = sum(ranges) / 14
+        if math.isfinite(atr) and atr > 0:
+            sweep_validation["penetration_atr"] = round(abs(sweep["wick_extreme"] - sweep["level"]) / atr, 4)
+            sweep_validation["prior_atr"] = round(atr, 5)
     if len(sweep_candidates) > 1:
         sweep = None
         sweep_validation = {"status": "ambiguous", "rule": "both sides swept in one candle"}
@@ -352,6 +361,12 @@ def detect_order_blocks_and_fvg(
                 "age_bars": len(data) - 1 - i, **state,
             })
 
+    for group in (bullish_obs, bearish_obs, bullish_fvgs, bearish_fvgs):
+        for zone in group:
+            zone["width_price"] = round(zone["high"] - zone["low"], 5)
+            zone["quality_state"] = ("invalidated" if zone["invalidated"] else
+                                     "mitigated" if zone["mitigated"] else
+                                     "retested" if zone["partially_mitigated"] else "fresh")
     return {
         "status": "ok",
         "bullish_order_blocks": bullish_obs[-5:],
