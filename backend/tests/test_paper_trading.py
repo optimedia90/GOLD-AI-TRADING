@@ -315,3 +315,21 @@ def test_concurrent_entries_blocked_by_daily_latch(isolated_paper_db):
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(attempt, range(2)))
     assert paper.get_account()["open_positions"] == 0
+
+
+def test_kill_switch_serializes_with_entry(isolated_paper_db):
+    from app import risk_guard
+    from threading import Event
+    paper.create_account(10000, "AUD")
+    started = Event()
+    def attempt():
+        started.set()
+        with pytest.raises(ValueError, match="kill switch"):
+            paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with risk_guard._paper_safety_lock:
+            future = pool.submit(attempt)
+            assert started.wait(5)
+            risk_guard.set_kill_switch(True)
+        future.result(timeout=5)
+    assert paper.get_account()["open_positions"] == 0
