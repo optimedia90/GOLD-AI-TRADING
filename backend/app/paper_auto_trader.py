@@ -288,13 +288,13 @@ def run_auto_paper_trade_cycle(symbol: str = "XAUUSD") -> dict[str, Any]:
     if sizing.get("status") != "ok":
         return {"status": "blocked", "reason": sizing.get("reason", "AUD paper position sizing failed."),
                 "position_sizing": sizing, "trade_created": False, "broker_execution": broker}
-    # Ledger stores AUD risk and virtual lot size; P/L is modeled in AUD using
-    # the entry-time AUD risk-per-price-unit, without any broker order execution.
+    # Ledger independently checks contract exposure and uses entry-time FX for simulated P/L.
     result = open_paper_trade(
         symbol, direction, mid, stop, targets[1],
         spread_price=spread,
         volume_lots=sizing["volume_lots"],
         estimated_risk_aud=sizing["estimated_risk_aud"],
+        verified_sizing=sizing,
         signal_candle_time=candle_time,
         notes=f"Autonomous paper entry; {sizing['volume_lots']} lots; estimated risk {sizing['estimated_risk_aud']} AUD; H1 candle {candle_time}; master decision and SMC confirmation approved; news_check_skipped={skip_news_check}.",
     )
