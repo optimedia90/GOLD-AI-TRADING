@@ -432,3 +432,43 @@ def test_midnight_capture_and_close_latch(isolated_paper_db, monkeypatch):
     paper.close_trade(trade["id"], 1900, quote_provider=lambda _: fx)
     with paper._connect() as conn:
         assert conn.execute("SELECT loss_percent FROM paper_daily_breaches WHERE day='2026-12-23'").fetchone()[0] == pytest.approx(220 / 10020 * 100)
+
+
+def test_cross_process_mutex_blocks_writer(isolated_paper_db):
+    import subprocess
+    import sys
+    from app import risk_guard
+    paper.create_account(10000, "AUD")
+    script = ("from app.risk_guard import set_kill_switch; "
+              "set_kill_switch(True); print('done', flush=True)")
+    @risk_guard.serialize_paper_safety
+    def hold():
+        child = subprocess.Popen([sys.executable, "-c", script],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            with pytest.raises(subprocess.TimeoutExpired):
+                child.communicate(timeout=0.5)
+            return child
+        except BaseException:
+            child.kill()
+            child.communicate()
+            raise
+    child = hold()
+    try:
+        out, err = child.communicate(timeout=20)
+        assert child.returncode == 0, err
+        assert "done" in out
+        with pytest.raises(ValueError, match="kill switch"):
+            paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.communicate()
+
+
+def test_midnight_worker_reports_persisted_reference(isolated_paper_db):
+    from app.paper_monitor_worker import midnight_snapshot_cycle
+    paper.create_account(10000, "AUD")
+    assert midnight_snapshot_cycle() == "flat_start"
+    paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    assert midnight_snapshot_cycle() == "persisted"
