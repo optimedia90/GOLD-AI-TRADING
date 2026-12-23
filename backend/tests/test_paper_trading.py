@@ -472,3 +472,63 @@ def test_midnight_worker_reports_persisted_reference(isolated_paper_db):
     assert midnight_snapshot_cycle() == "flat_start"
     paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
     assert midnight_snapshot_cycle() == "persisted"
+
+
+def test_two_process_entries_only_one_wins(isolated_paper_db):
+    import subprocess
+    import sys
+    paper.create_account(10000, "AUD")
+    script = """
+from app import paper_trading as p
+try:
+    p.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    print("OPENED")
+except ValueError as exc:
+    print("BLOCKED", exc)
+"""
+    children = []
+    try:
+        for _ in range(2):
+            children.append(subprocess.Popen([sys.executable, "-c", script],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        outputs = [child.communicate(timeout=30) for child in children]
+        assert all(child.returncode == 0 for child in children), outputs
+        assert sum("OPENED" in out for out, _ in outputs) == 1
+        assert sum("BLOCKED Only one open" in out for out, _ in outputs) == 1
+        assert paper.get_account()["open_positions"] == 1
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+                child.communicate()
+
+
+@pytest.mark.parametrize("direction,stop,target,exit_price", [
+    ("BUY", 1990, 2020, 2020), ("SELL", 2010, 1980, 1980)])
+def test_isolated_aud_account_round_trip(isolated_paper_db, direction, stop, target, exit_price):
+    paper.create_account(10000, "AUD")
+    evidence = {"status": "ok", "contract_size": 100, "audusd_bid": 0.5, "volume_lots": 0.02}
+    trade = paper.open_trade("XAUUSD", direction, 2000, stop, target,
+        volume_lots=0.02, estimated_risk_aud=40, verified_sizing=evidence)["trade"]
+    assert trade["risk_amount"] == pytest.approx(40)
+    result = paper.close_trade(trade["id"], exit_price, quote_provider=lambda _: {
+        "status": "ok", "bid": 0.5, "ask": 0.5, "age_seconds": 1})
+    assert result["account"]["balance"] == pytest.approx(10080)
+    assert result["broker_execution"]["orders_enabled"] is False
+
+
+def test_midnight_worker_missing_reference(isolated_paper_db, monkeypatch):
+    from datetime import datetime, timezone
+    from app import paper_monitor_worker as worker
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 23, 1, 0, tzinfo=timezone.utc)
+    paper.create_account(10000, "AUD")
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)["trade"]
+    with paper._connect() as conn:
+        conn.execute("UPDATE paper_trades SET entry_time=? WHERE id=?",
+                     ("2026-12-22T23:00:00+00:00", trade["id"]))
+        conn.execute("DELETE FROM paper_daily_equity")
+    monkeypatch.setattr(worker, "datetime", Clock)
+    assert worker.midnight_snapshot_cycle() == "missing_boundary_reference"
