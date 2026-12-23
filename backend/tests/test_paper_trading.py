@@ -532,3 +532,16 @@ def test_midnight_worker_missing_reference(isolated_paper_db, monkeypatch):
         conn.execute("DELETE FROM paper_daily_equity")
     monkeypatch.setattr(worker, "datetime", Clock)
     assert worker.midnight_snapshot_cycle() == "missing_boundary_reference"
+
+
+def test_fx_provider_exception_preserves_open_trade(isolated_paper_db):
+    paper.create_account(10000, "AUD")
+    evidence = {"status": "ok", "contract_size": 100, "audusd_bid": 0.5, "volume_lots": 0.01}
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
+        volume_lots=0.01, estimated_risk_aud=20, verified_sizing=evidence)["trade"]
+    def unavailable(symbol):
+        raise RuntimeError("FX feed disconnected")
+    with pytest.raises(ValueError, match="Fresh AUDUSD"):
+        paper.close_trade(trade["id"], 2010, quote_provider=unavailable)
+    assert paper.get_trade(trade["id"])["status"] == "open"
+    assert paper.get_account()["balance"] == 10000
