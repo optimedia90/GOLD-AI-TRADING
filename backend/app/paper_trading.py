@@ -325,8 +325,6 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
             raise ValueError("Only one open paper position is allowed.")
         if conn.execute("SELECT 1 FROM paper_daily_breaches WHERE day=?", (_utc_day(),)).fetchone():
             raise ValueError("Daily paper loss limit locked for this UTC day.")
-        if _daily_loss_percent(conn, balance) >= daily_limit:
-            raise ValueError("Daily paper loss limit reached; new trades are blocked.")
         risk_budget = balance * account_risk / 100
         if str(account["currency"]).upper() == "AUD":
             risk_budget = min(risk_budget, 50.0)
@@ -355,6 +353,8 @@ def open_trade(symbol: str, direction: str, entry: Any, stop_loss: Any,
         if reference is None:
             raise ValueError("Overnight UTC equity reference unavailable; new entries blocked.")
         daily_loss = max(0.0, (reference - balance) / reference * 100)
+        if daily_loss >= daily_limit:
+            raise ValueError("Daily paper loss limit reached; new trades are blocked.")
         remaining = reference * max(0.0, daily_limit - daily_loss) / 100
         if risk_amount > remaining + 1e-8:
             raise ValueError("Planned risk exceeds remaining daily paper loss budget.")
