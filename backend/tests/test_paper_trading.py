@@ -403,3 +403,32 @@ def test_missing_overnight_reference_fails_closed(isolated_paper_db):
     paper.close_trade(trade["id"], 2000)
     with pytest.raises(ValueError, match="Overnight UTC equity"):
         paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+
+
+def test_midnight_capture_and_close_latch(isolated_paper_db, monkeypatch):
+    from datetime import datetime, timezone
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 23, 0, 0, 2, tzinfo=timezone.utc)
+    paper.create_account(10000, "AUD")
+    evidence = {"status": "ok", "contract_size": 100, "audusd_bid": 0.5, "volume_lots": 0.01}
+    trade = paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020,
+                             volume_lots=0.01, estimated_risk_aud=20,
+                             verified_sizing=evidence)["trade"]
+    with paper._connect() as conn:
+        conn.execute("UPDATE paper_trades SET entry_time=? WHERE id=?",
+                     ("2026-12-22T23:00:00+00:00", trade["id"]))
+        conn.execute("DELETE FROM paper_daily_equity")
+    monkeypatch.setattr(paper, "datetime", Clock)
+    fx = {"status": "ok", "bid": 0.5, "ask": 0.5, "age_seconds": 3,
+          "time": "2026-12-22T23:59:59+00:00"}
+    gold = {**fx, "bid": 2010, "ask": 2011}
+    assert not paper.capture_midnight_equity(trade["id"], {**gold, "time": "2026-12-23T00:00:01+00:00"}, fx)
+    assert paper.capture_midnight_equity(trade["id"], gold, fx)
+    paper.init_paper_db()
+    with paper._connect() as conn:
+        assert conn.execute("SELECT equity FROM paper_daily_equity WHERE day='2026-12-23'").fetchone()[0] == pytest.approx(10020)
+    paper.close_trade(trade["id"], 1900, quote_provider=lambda _: fx)
+    with paper._connect() as conn:
+        assert conn.execute("SELECT loss_percent FROM paper_daily_breaches WHERE day='2026-12-23'").fetchone()[0] == pytest.approx(220 / 10020 * 100)
