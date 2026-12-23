@@ -34,6 +34,8 @@ def sizing_setup(monkeypatch):
         return -1000.0 * volume
 
     info = SimpleNamespace(
+        trade_contract_size=100.0,
+        currency_profit="USD",
         volume_min=0.01,
         volume_max=100.0,
         volume_step=0.01,
@@ -126,6 +128,7 @@ def test_sizing_blocks_unsynchronized_quotes(sizing_setup):
 def test_sizing_blocks_when_minimum_lot_exceeds_risk_budget(sizing_setup):
     quotes, calls, fake_mt5 = sizing_setup
 
+    fake_mt5.symbol_info = lambda symbol: SimpleNamespace(trade_contract_size=1000.0, currency_profit="USD", volume_min=0.01, volume_max=100.0, volume_step=0.01)
     fake_mt5.order_calc_profit = (
         lambda order_type, symbol, volume, entry, stop: -10000.0 * volume
     )
@@ -161,3 +164,20 @@ def test_sizing_blocks_invalid_minimum_volume_calculation(
 
     assert result["status"] == "blocked"
     assert "minimum-volume" in result["reason"].lower()
+
+
+@pytest.mark.parametrize("factor", [0.5, 2.0])
+def test_sizing_blocks_independent_contract_mismatch(sizing_setup, factor):
+    _, _, mt5 = sizing_setup
+    mt5.order_calc_profit = lambda order_type, symbol, volume, entry, stop: -1000 * volume * factor
+    result = mt5_market_data.calculate_paper_xauusd_position_size("BUY", 3000, 2990, 10000, "AUD", 0.5)
+    assert result["status"] == "blocked"
+    assert "disagrees" in result["reason"]
+
+
+def test_sizing_blocks_final_volume_mismatch(sizing_setup):
+    _, _, mt5 = sizing_setup
+    mt5.order_calc_profit = lambda order_type, symbol, volume, entry, stop: -1000 * volume * (0.5 if volume == 0.03 else 1)
+    result = mt5_market_data.calculate_paper_xauusd_position_size("BUY", 3000, 2990, 10000, "AUD", 0.5)
+    assert result["status"] == "blocked"
+    assert "final" in result["reason"]

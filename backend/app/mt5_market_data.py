@@ -202,14 +202,16 @@ def get_candles(symbol: str, timeframe: str, count: int) -> dict[str, Any]:
                     "open": float(row["open"]), "high": float(row["high"]),
                     "low": float(row["low"]), "close": float(row["close"]),
                 }
-                if not all(math.isfinite(value) for value in ohlc.values()):
-                    return {"status": "invalid_data", "message": "MT5 returned non-finite OHLC values.", "candles": []}
+                if not all(math.isfinite(value) and value > 0 for value in ohlc.values()):
+                    return {"status": "invalid_data", "message": "MT5 returned non-finite or non-positive OHLC values.", "candles": []}
                 if (
                     ohlc["high"] < max(ohlc["open"], ohlc["close"], ohlc["low"])
                     or ohlc["low"] > min(ohlc["open"], ohlc["close"], ohlc["high"])
                 ):
                     return {"status": "invalid_data", "message": "MT5 returned inconsistent OHLC values.", "candles": []}
                 utc_stamp = stamp - server_offset_seconds
+                if utc_stamp <= 0 or utc_stamp > datetime.now(timezone.utc).timestamp():
+                    return {"status": "invalid_data", "message": "MT5 candle timestamp is invalid or in the future.", "candles": []}
                 by_time[stamp] = {
                     "time": datetime.fromtimestamp(utc_stamp, tz=timezone.utc).isoformat(),
                     **ohlc,
@@ -289,7 +291,7 @@ def get_historical_candles(
                     "open": float(row["open"]), "high": float(row["high"]),
                     "low": float(row["low"]), "close": float(row["close"]),
                 }
-                if not all(math.isfinite(value) for value in ohlc.values()):
+                if not all(math.isfinite(value) and value > 0 for value in ohlc.values()):
                     return {"status": "invalid_data", "message": "MT5 historical data contains non-finite OHLC values.", "candles": []}
                 if (
                     ohlc["low"] < 0
@@ -298,6 +300,8 @@ def get_historical_candles(
                 ):
                     return {"status": "invalid_data", "message": "MT5 historical data contains inconsistent OHLC values.", "candles": []}
                 utc_stamp = stamp - server_offset_seconds
+                if utc_stamp <= 0 or not start_utc.timestamp() <= utc_stamp <= min(end_utc.timestamp(), datetime.now(timezone.utc).timestamp()):
+                    return {"status": "invalid_data", "message": "MT5 historical candle timestamp is outside the requested UTC range.", "candles": []}
                 by_time[stamp] = {
                     "time": datetime.fromtimestamp(utc_stamp, tz=timezone.utc).isoformat(),
                     **ohlc,
@@ -465,8 +469,17 @@ def calculate_paper_xauusd_position_size(
             audusd_bid = float(fx_quote.get("bid", 0) or 0)
             if not math.isfinite(audusd_bid) or audusd_bid <= 0:
                 return {"status": "blocked", "reason": "AUDUSD bid is invalid; USD-to-AUD conversion unavailable."}
-            loss_one_lot_aud = abs(float(loss_one_lot_usd)) / audusd_bid
-            budget_aud = balance * risk_percent / 100.0
+            contract_size = float(getattr(info, "trade_contract_size", 0) or 0)
+            profit_currency = str(getattr(info, "currency_profit", "") or "").upper()
+            if not math.isfinite(contract_size) or contract_size <= 0 or profit_currency != "USD":
+                return {"status": "blocked", "reason": "USD XAUUSD contract specification unavailable or invalid."}
+            independent_loss_usd = abs(entry - stop_loss) * contract_size
+            if not math.isfinite(independent_loss_usd) or not math.isclose(
+                independent_loss_usd, abs(float(loss_one_lot_usd)), rel_tol=0.001, abs_tol=0.01
+            ):
+                return {"status": "blocked", "reason": "Independent contract risk disagrees with broker-native one-lot risk."}
+            loss_one_lot_aud = max(independent_loss_usd, abs(float(loss_one_lot_usd))) / audusd_bid
+            budget_aud = min(balance * risk_percent / 100.0, 50.0)
             raw_lots = budget_aud / loss_one_lot_aud
             lots = math.floor((raw_lots + 1e-12) / volume_step) * volume_step
             decimals = min(8, max(0, len(str(volume_step).split(".")[-1])))
@@ -501,7 +514,10 @@ def calculate_paper_xauusd_position_size(
             actual_usd = calculator(order_type, "XAUUSD", lots, entry, stop_loss)
             if actual_usd is None or not math.isfinite(float(actual_usd)) or float(actual_usd) >= 0:
                 return {"status": "blocked", "reason": "Final broker P/L calculation failed."}
-            actual_aud = abs(float(actual_usd)) / audusd_bid
+            independent_actual_usd = independent_loss_usd * lots
+            if not math.isclose(independent_actual_usd, abs(float(actual_usd)), rel_tol=0.001, abs_tol=0.01):
+                return {"status": "blocked", "reason": "Independent contract risk disagrees with final broker-native risk."}
+            actual_aud = max(independent_actual_usd, abs(float(actual_usd))) / audusd_bid
             if actual_aud > budget_aud + 1e-8:
                 return {"status": "blocked", "reason": "Rounded XAUUSD volume exceeds the AUD paper risk budget."}
             return {"status": "ok", "symbol": "XAUUSD", "direction": direction,
@@ -510,7 +526,9 @@ def calculate_paper_xauusd_position_size(
                     "loss_per_lot_usd": round(abs(float(loss_one_lot_usd)), 6),
                     "audusd_bid": audusd_bid, "xau_quote_age_seconds": xau_age,
                     "audusd_quote_age_seconds": fx_age, "broker_account_currency": broker_currency,
-                    "sizing_source": "MT5 order_calc_profit + AUDUSD bid; paper balance only",
+                    "sizing_source": "Independent contract calculation + MT5 order_calc_profit + AUDUSD bid; paper balance only",
+                    "independent_risk_aud": round(independent_actual_usd / audusd_bid, 6),
+                    "contract_size": contract_size,
                     "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "read_only_calculation"}}
     except (TypeError, ValueError, OverflowError) as exc:
         return {"status": "blocked", "reason": f"Invalid paper sizing inputs: {exc}",
@@ -667,7 +685,7 @@ def get_tick(symbol: str) -> dict[str, Any]:
             # OTC FX/metal feeds commonly leave last=0; use bid as chart price.
             price = last if last > 0 else bid
 
-            if bid <= 0 or ask <= 0 or price <= 0 or ask < bid:
+            if not all(math.isfinite(v) for v in (bid, ask, last, price)) or bid <= 0 or ask <= 0 or price <= 0 or ask < bid:
                 return {
                     "status": "data_unavailable",
                     "message": "MT5 returned an invalid bid/ask quote.",
@@ -703,10 +721,10 @@ def get_tick(symbol: str) -> dict[str, Any]:
             quote_time = datetime.fromtimestamp(timestamp, tz=timezone.utc)
             age_seconds = (datetime.now(timezone.utc) - quote_time).total_seconds()
 
-            # Allow only a tightly bounded 200ms clock skew.
+            # Allow only a tightly bounded 500ms clock skew.
             # Preserve the measured skew, but expose a non-negative age
             # to downstream consumers such as the paper monitor.
-            future_skew_tolerance_seconds = 0.2
+            future_skew_tolerance_seconds = 0.5
             timestamp_skew_seconds = max(0.0, -age_seconds)
             reported_age_seconds = (
                 0.0
@@ -727,6 +745,7 @@ def get_tick(symbol: str) -> dict[str, Any]:
                 "age_seconds": round(reported_age_seconds, 2),
                 "timestamp_skew_seconds": round(timestamp_skew_seconds, 3),
                 "max_age_seconds": 120,
+                "future_skew_tolerance_seconds": future_skew_tolerance_seconds,
                 "source": "MetaTrader 5 terminal",
                 "broker_execution": {
                     "enabled": False,

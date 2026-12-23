@@ -25,8 +25,8 @@ def test_historical_loader_rejects_reversed_date_range():
 def test_historical_loader_sorts_and_deduplicates_mt5_rates(monkeypatch):
     rates = [
         {"time": 1735689660, "open": 2, "high": 3, "low": 1, "close": 2.5, "tick_volume": 20, "spread": 10, "real_volume": 0},
-        {"time": 1735689600, "open": 1, "high": 2, "low": 0, "close": 1.5, "tick_volume": 10, "spread": 8, "real_volume": 0},
-        {"time": 1735689600, "open": 1, "high": 2, "low": 0, "close": 1.6, "tick_volume": 11, "spread": 8, "real_volume": 0},
+        {"time": 1735689600, "open": 1, "high": 2, "low": 0.5, "close": 1.5, "tick_volume": 10, "spread": 8, "real_volume": 0},
+        {"time": 1735689600, "open": 1, "high": 2, "low": 0.5, "close": 1.6, "tick_volume": 11, "spread": 8, "real_volume": 0},
     ]
     fake = SimpleNamespace(
         TIMEFRAME_M15=15,
@@ -54,7 +54,7 @@ def test_historical_loader_sorts_and_deduplicates_mt5_rates(monkeypatch):
 def test_mt5_session_is_reused_between_market_requests(monkeypatch):
     calls = {"initialize": 0, "shutdown": 0, "candles": 0}
     rates = [{
-        "time": 1735689600, "open": 1, "high": 2, "low": 0,
+        "time": 1735689600, "open": 1, "high": 2, "low": 0.5,
         "close": 1.5, "tick_volume": 10, "spread": 8, "real_volume": 0,
     }]
     fake = SimpleNamespace(
@@ -304,8 +304,8 @@ def test_mt5_retries_after_initialize_succeeds_but_terminal_is_disconnected(monk
 def test_live_candles_are_sorted_and_duplicate_timestamps_use_latest_rate(monkeypatch):
     rates = [
         {"time": 1735689660, "open": 2, "high": 4, "low": 1, "close": 3, "tick_volume": 20, "spread": 10, "real_volume": 0},
-        {"time": 1735689600, "open": 1, "high": 3, "low": 0, "close": 2, "tick_volume": 10, "spread": 8, "real_volume": 0},
-        {"time": 1735689600, "open": 1, "high": 3, "low": 0, "close": 2.5, "tick_volume": 11, "spread": 8, "real_volume": 0},
+        {"time": 1735689600, "open": 1, "high": 3, "low": 0.5, "close": 2, "tick_volume": 10, "spread": 8, "real_volume": 0},
+        {"time": 1735689600, "open": 1, "high": 3, "low": 0.5, "close": 2.5, "tick_volume": 11, "spread": 8, "real_volume": 0},
     ]
     fake = SimpleNamespace(
         TIMEFRAME_M1=1, initialize=lambda: True, shutdown=lambda: None,
@@ -389,6 +389,7 @@ def _fake_tick_terminal(timestamp_seconds):
 
 
 def test_tick_timestamp_offset_is_explicit_and_restores_freshness(monkeypatch):
+    monkeypatch.delenv("MT5_SERVER_UTC_OFFSET_SECONDS", raising=False)
     from datetime import datetime, timezone
 
     now = datetime.now(timezone.utc).timestamp()
@@ -427,6 +428,7 @@ def test_tick_future_timestamp_remains_blocked_without_explicit_offset(monkeypat
 
 
 def test_tick_rejects_invalid_timestamp_offset_configuration(monkeypatch):
+    monkeypatch.delenv("MT5_SERVER_UTC_OFFSET_SECONDS", raising=False)
     from datetime import datetime, timezone
 
     now = datetime.now(timezone.utc).timestamp()
@@ -604,3 +606,74 @@ def test_historical_loader_applies_verified_mt5_server_utc_offset(monkeypatch):
     assert result["status"] == "ok"
     assert result["candles"][0]["time"] == "2025-01-01T00:01:00+00:00"
     mt5_market_data._shutdown_mt5()
+
+
+def test_nonpositive_ohlc_rejected_by_both_loaders(monkeypatch):
+    for low in (0, -1):
+        rates = [{"time": 1735689600, "open": 1, "high": 2, "low": low,
+                  "close": 1.5, "tick_volume": 10, "spread": 8, "real_volume": 0}]
+        fake = SimpleNamespace(
+            TIMEFRAME_M1=1, TIMEFRAME_M15=15, initialize=lambda: True,
+            shutdown=lambda: None, terminal_info=lambda: SimpleNamespace(connected=True),
+            symbol_select=lambda *args: True, copy_rates_from_pos=lambda *args: rates,
+            copy_rates_range=lambda *args: rates, last_error=lambda: (0, "ok"),
+        )
+        monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+        mt5_market_data._mt5_module = None
+        mt5_market_data._mt5_initialized = False
+        try:
+            live = mt5_market_data.get_candles("XAUUSD", "M1", 10)
+            historical = mt5_market_data.get_historical_candles(
+                "XAUUSD", "M15", datetime(2025, 1, 1, tzinfo=timezone.utc),
+                datetime(2025, 1, 2, tzinfo=timezone.utc))
+            for result in (live, historical):
+                assert result["status"] == "invalid_data"
+                assert result["candles"] == []
+        finally:
+            mt5_market_data._shutdown_mt5()
+
+
+def test_candle_timestamp_rejects_future_and_out_of_range(monkeypatch):
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "0")
+    rates = [{"time": 4102444800, "open": 2, "high": 3, "low": 1,
+              "close": 2, "tick_volume": 1, "spread": 1, "real_volume": 0}]
+    fake = SimpleNamespace(TIMEFRAME_M1=1, initialize=lambda: True,
+        shutdown=lambda: None, symbol_select=lambda *args: True,
+        copy_rates_from_pos=lambda *args: rates, copy_rates_range=lambda *args: rates,
+        last_error=lambda: (0, "ok"))
+    monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+    mt5_market_data._shutdown_mt5()
+    try:
+        assert mt5_market_data.get_candles("XAUUSD", "M1", 1)["status"] == "invalid_data"
+        rates[0]["time"] = 1735689540
+        result = mt5_market_data.get_historical_candles("XAUUSD", "M1",
+            datetime(2025, 1, 1, tzinfo=timezone.utc), datetime(2025, 1, 2, tzinfo=timezone.utc))
+        assert result["status"] == "invalid_data"
+        assert result["candles"] == []
+    finally:
+        mt5_market_data._shutdown_mt5()
+
+
+def test_tick_bounded_clock_skew(monkeypatch):
+    from datetime import timedelta
+    fixed = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+    monkeypatch.setattr(mt5_market_data, "datetime", FixedDatetime)
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "0")
+    monkeypatch.setenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "0")
+    for skew, expected in [(0.321, "ok"), (0.5, "ok"), (0.501, "stale"), (-121, "stale")]:
+        fake = _fake_tick_terminal((fixed + timedelta(seconds=skew)).timestamp())
+        monkeypatch.setattr(mt5_market_data, "_load_mt5", lambda: fake)
+        mt5_market_data._shutdown_mt5()
+        try:
+            result = mt5_market_data.get_tick("XAUUSD")
+            assert result["status"] == expected
+            if expected == "ok":
+                assert result["age_seconds"] == 0
+                assert result["timestamp_skew_seconds"] > 0
+            assert result["broker_execution"]["orders_enabled"] is False
+        finally:
+            mt5_market_data._shutdown_mt5()

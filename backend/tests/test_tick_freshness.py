@@ -10,6 +10,13 @@ import app.mt5_market_data as market_data
 client = TestClient(main.app)
 
 
+@pytest.fixture(autouse=True)
+def isolate_mt5_timestamp_offsets(monkeypatch):
+    """Synthetic UTC ticks must not inherit live broker offsets."""
+    monkeypatch.setenv("MT5_SERVER_UTC_OFFSET_SECONDS", "0")
+    monkeypatch.setenv("MT5_TICK_TIMESTAMP_OFFSET_SECONDS", "0")
+
+
 class FrozenDateTime(datetime):
     @classmethod
     def now(cls, tz=None):
@@ -55,23 +62,25 @@ def test_get_tick_rejects_quote_older_than_120_seconds(monkeypatch):
     assert "Signal generation is blocked" in result["message"]
 
 
-def test_get_tick_accepts_small_future_clock_skew(monkeypatch):
-    _install_fake_mt5(monkeypatch, age_seconds=-0.1)
+@pytest.mark.parametrize("skew", [0.1, 0.201, 0.489, 0.5])
+def test_get_tick_accepts_small_future_clock_skew(monkeypatch, skew):
+    _install_fake_mt5(monkeypatch, age_seconds=-skew)
 
     result = market_data.get_tick("XAUUSD")
 
     assert result["status"] == "ok"
     assert result["age_seconds"] == 0
-    assert result["timestamp_skew_seconds"] == pytest.approx(0.1, abs=0.002)
+    assert result["timestamp_skew_seconds"] == pytest.approx(skew, abs=0.002)
+    assert result["future_skew_tolerance_seconds"] == 0.5
 
 
-def test_get_tick_rejects_future_clock_skew_over_200ms(monkeypatch):
-    _install_fake_mt5(monkeypatch, age_seconds=-0.201)
+def test_get_tick_rejects_future_clock_skew_over_500ms(monkeypatch):
+    _install_fake_mt5(monkeypatch, age_seconds=-0.501)
 
     result = market_data.get_tick("XAUUSD")
 
     assert result["status"] == "stale"
-    assert result["timestamp_skew_seconds"] == pytest.approx(0.201, abs=0.002)
+    assert result["timestamp_skew_seconds"] == pytest.approx(0.501, abs=0.002)
 
 
 def test_get_tick_rejects_future_timestamp(monkeypatch):

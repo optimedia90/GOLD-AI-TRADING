@@ -9,6 +9,7 @@ from app.paper_monitor import monitor_open_trades
 @pytest.fixture
 def paper_db(tmp_path, monkeypatch):
     monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.db"))
+    monkeypatch.setenv("RISK_GUARD_DB_PATH", str(tmp_path / "risk.db"))
     paper.init_paper_db()
     paper.create_account(10000, "AUD", 0.5, 2)
 
@@ -115,3 +116,25 @@ def test_legacy_trade_table_migrates_exit_reason(tmp_path, monkeypatch):
     paper.init_paper_db()
     columns = {row[1] for row in sqlite3.connect(db_path).execute("PRAGMA table_info(paper_trades)")}
     assert "exit_reason" in columns
+
+
+@pytest.mark.parametrize("direction, bid, ask", [("BUY", 1995, 1995.2), ("SELL", 2004.8, 2005)])
+def test_daily_risk_includes_floating_loss(paper_db, direction, bid, ask):
+    paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    paper.close_trade(1, 1990)
+    paper.open_trade("XAUUSD", direction, 2000,
+                     1990 if direction == "BUY" else 2010,
+                     2020 if direction == "BUY" else 1980)
+    risk = monitor_open_trades(quote_provider=lambda _: quote(bid, ask))["daily_risk"]
+    assert risk["status"] == "ok"
+    assert risk["floating_pnl"] == pytest.approx(-24.875)
+    assert risk["daily_total_pnl"] == pytest.approx(-74.875)
+    assert risk["daily_loss_percent"] == pytest.approx(0.74875)
+    assert risk["entry_allowed"] is False
+
+
+def test_daily_risk_unavailable_with_stale_quote(paper_db):
+    paper.open_trade("XAUUSD", "BUY", 2000, 1990, 2020)
+    risk = monitor_open_trades(quote_provider=lambda _: quote(1995, age=500))["daily_risk"]
+    assert risk["status"] == "unavailable"
+    assert risk["entry_allowed"] is False

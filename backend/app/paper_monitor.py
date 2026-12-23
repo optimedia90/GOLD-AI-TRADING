@@ -9,9 +9,11 @@ import math
 from typing import Any, Callable
 
 from app.mt5_market_data import get_tick
-from app.paper_trading import close_trade, list_trades
+from app.risk_guard import serialize_paper_safety
+from app.paper_trading import close_trade, list_trades, get_account, evaluate_daily_paper_risk, value_paper_trade, capture_midnight_equity
 
 
+@serialize_paper_safety
 def monitor_open_trades(
     symbol: str | None = None,
     slippage_price: float = 0.0,
@@ -38,6 +40,8 @@ def monitor_open_trades(
     quotes: dict[str, dict[str, Any]] = {}
     closed: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    floating_pnl = 0.0
+    valued_positions = 0
     for trade in trades:
         trade_symbol = trade["symbol"]
         if trade_symbol not in quotes:
@@ -76,6 +80,15 @@ def monitor_open_trades(
         direction = trade["direction"]
         # Positions close at the executable side: bid for BUY, ask for SELL.
         executable_price = bid if direction == "BUY" else ask
+        if symbol is None and trade.get("contract_size") is not None:
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc)
+            if now.hour == 0 and now.minute == 0 and now.second < 5:
+                try:
+                    capture_midnight_equity(trade["id"], quote, provider("AUDUSD"))
+                except Exception:
+                    # Missing boundary evidence leaves the day blocked.
+                    pass
         stop = float(trade["stop_loss"])
         target = float(trade["take_profit"])
         exit_reason = None
@@ -91,6 +104,14 @@ def monitor_open_trades(
                 exit_reason = "take_profit"
 
         if exit_reason is None:
+            points = executable_price - float(trade['entry']) if direction == 'BUY' else float(trade['entry']) - executable_price
+            try:
+                pnl, _ = value_paper_trade(trade, executable_price, provider)
+                floating_pnl += pnl
+            except ValueError as exc:
+                skipped.append({"trade_id": trade["id"], "reason": "valuation_unavailable", "message": str(exc)})
+                continue
+            valued_positions += 1
             continue
 
         # close_trade expects a mid-price and applies half-spread in the adverse
@@ -99,7 +120,7 @@ def monitor_open_trades(
         try:
             result = close_trade(
                 int(trade["id"]), mid_price, spread_price=spread,
-                slippage_price=slippage, exit_reason=exit_reason,
+                slippage_price=slippage, exit_reason=exit_reason, quote_provider=provider,
             )
             closed.append({
                 "trade_id": trade["id"], "symbol": trade_symbol,
@@ -112,7 +133,12 @@ def monitor_open_trades(
                 "reason": "close_rejected", "message": str(exc),
             })
 
+    account = get_account()
+    risk = {"status": "unavailable", "entry_allowed": False}
+    if symbol is None and not skipped:
+        risk = evaluate_daily_paper_risk(account, floating_pnl, valued_positions)
     return {
+        "daily_risk": risk,
         "status": "ok",
         "checked_positions": len(trades),
         "closed_positions": len(closed),
