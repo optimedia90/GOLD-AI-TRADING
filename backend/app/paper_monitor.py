@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from app.mt5_market_data import get_tick
 from app.risk_guard import serialize_paper_safety
-from app.paper_trading import close_trade, list_trades, get_account, evaluate_daily_paper_risk, value_paper_trade
+from app.paper_trading import close_trade, list_trades, get_account, evaluate_daily_paper_risk, value_paper_trade, capture_midnight_equity
 
 
 @serialize_paper_safety
@@ -80,6 +80,15 @@ def monitor_open_trades(
         direction = trade["direction"]
         # Positions close at the executable side: bid for BUY, ask for SELL.
         executable_price = bid if direction == "BUY" else ask
+        if symbol is None and trade.get("contract_size") is not None:
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc)
+            if now.hour == 0 and now.minute == 0 and now.second < 5:
+                try:
+                    capture_midnight_equity(trade["id"], quote, provider("AUDUSD"))
+                except Exception:
+                    # Missing boundary evidence leaves the day blocked.
+                    pass
         stop = float(trade["stop_loss"])
         target = float(trade["take_profit"])
         exit_reason = None
