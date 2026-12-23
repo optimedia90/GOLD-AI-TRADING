@@ -71,8 +71,8 @@ def apply_master_decision(signal: dict[str, Any], multi_timeframe: dict[str, Any
     bos_validation = structure.get("bos_validation") or {}
     sweep_validation = liquidity.get("sweep_validation") or {}
     smc_events_not_weak = (
-        bos_validation.get("status") != "weak"
-        and sweep_validation.get("status") != "weak"
+        bos_validation.get("status") in {"confirmed", "not_present"}
+        and sweep_validation.get("status") in {"confirmed", "not_present"}
     )
     checks = {
         "baseline_setup": candidate in {"BUY", "SELL"},

@@ -6,9 +6,79 @@ It never places, modifies, or closes broker orders.
 from __future__ import annotations
 
 from typing import Any
+import math
 
 from app.indicators import calculate_indicators
 from app.candle_utils import get_completed_candles
+
+
+def prior_atr(candles: list[dict[str, Any]], index: int, period: int = 14) -> float | None:
+    """Simple true-range average strictly before the evaluated bar."""
+    if index < period + 1:
+        return None
+    try:
+        ranges = []
+        for i in range(index - period, index):
+            h, l, p = float(candles[i]["high"]), float(candles[i]["low"]), float(candles[i-1]["close"])
+            if not all(math.isfinite(v) and v > 0 for v in (h, l, p)) or h < l:
+                return None
+            ranges.append(max(h-l, abs(h-p), abs(l-p)))
+        value = sum(ranges) / period
+        return value if value > 0 else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def cluster_levels(points: list[dict[str, Any]], tolerance: float) -> list[dict[str, Any]]:
+    groups = []
+    for price in sorted(float(p["price"]) for p in points):
+        if groups and price - groups[-1][0] <= tolerance:
+            groups[-1].append(price)
+        else:
+            groups.append([price])
+    return [{"low": g[0], "high": g[-1], "level": sum(g)/len(g), "touches": len(g)}
+            for g in groups]
+
+
+def detect_market_regime(candles: list[dict[str, Any]]) -> dict[str, Any]:
+    atr = prior_atr(candles, len(candles))
+    baseline = prior_atr(candles, len(candles)-14)
+    if atr is None or baseline is None:
+        return {"status": "insufficient_data", "label": "unknown"}
+    structure = detect_market_structure(candles)
+    ratio = atr / baseline
+    label = ("high_volatility" if ratio >= 1.5 else
+             "trending" if structure.get("trend") in {"bullish", "bearish"} else "ranging")
+    return {"status": "ok", "label": label, "atr_ratio": round(ratio, 4), "advisory_only": True}
+
+
+def detect_price_action(candles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Advisory patterns from the latest two completed bars only."""
+    if len(candles) < 2:
+        return {"status": "insufficient_data", "patterns": []}
+    try:
+        po, ph, pl, pc = (float(candles[-2][k]) for k in ("open", "high", "low", "close"))
+        o, h, l, c = (float(candles[-1][k]) for k in ("open", "high", "low", "close"))
+    except (KeyError, TypeError, ValueError):
+        return {"status": "invalid_data", "patterns": []}
+    if not all(math.isfinite(v) and v > 0 for v in (po, ph, pl, pc, o, h, l, c)) or not (pl <= min(po, pc) <= max(po, pc) <= ph and l <= min(o, c) <= max(o, c) <= h):
+        return {"status": "invalid_data", "patterns": []}
+    patterns = []
+    body = abs(c - o)
+    span = h - l
+    if pc < po and c > o and o <= pc and c >= po:
+        patterns.append("bullish_engulfing")
+    if pc > po and c < o and o >= pc and c <= po:
+        patterns.append("bearish_engulfing")
+    if span > 0 and body > 0 and body <= span / 3:
+        if min(o, c) - l >= 2 * body and h - max(o, c) <= span * 0.2:
+            patterns.append("bullish_pin_bar")
+        if h - max(o, c) >= 2 * body and min(o, c) - l <= span * 0.2:
+            patterns.append("bearish_pin_bar")
+    if h < ph and l > pl:
+        patterns.append("inside_bar")
+    return {"status": "ok", "patterns": patterns, "time": candles[-1].get("time"),
+            "advisory_only": True}
 
 
 def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2) -> dict[str, Any]:
@@ -28,9 +98,9 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
         hw = highs[i - swing_length:i + swing_length + 1]
         lw = lows[i - swing_length:i + swing_length + 1]
         if highs[i] == max(hw) and hw.count(highs[i]) == 1:
-            swing_highs.append({"index": i, "time": candles[i].get("time"), "price": highs[i]})
+            swing_highs.append({"index": i, "time": candles[i].get("time"), "confirmed_index": i + swing_length, "price": highs[i]})
         if lows[i] == min(lw) and lw.count(lows[i]) == 1:
-            swing_lows.append({"index": i, "time": candles[i].get("time"), "price": lows[i]})
+            swing_lows.append({"index": i, "time": candles[i].get("time"), "confirmed_index": i + swing_length, "price": lows[i]})
 
     high_structure = "unknown"
     low_structure = "unknown"
@@ -60,14 +130,17 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
     prior_close = float(candles[-2]["close"])
     bos = None
     choch = None
-    if swing_highs and last_close > swing_highs[-1]["price"]:
-        bos = {"direction": "bullish", "level": swing_highs[-1]["price"]}
+    # Both confirmation closes must occur after the pivot became knowable.
+    eligible_highs = [p for p in swing_highs if p["confirmed_index"] < len(candles) - 2]
+    eligible_lows = [p for p in swing_lows if p["confirmed_index"] < len(candles) - 2]
+    if eligible_highs and last_close > eligible_highs[-1]["price"]:
+        bos = {"direction": "bullish", "level": eligible_highs[-1]["price"]}
         if prior_trend == "bearish":
-            choch = {"direction": "bullish", "level": swing_highs[-1]["price"]}
-    elif swing_lows and last_close < swing_lows[-1]["price"]:
-        bos = {"direction": "bearish", "level": swing_lows[-1]["price"]}
+            choch = {"direction": "bullish", "level": eligible_highs[-1]["price"]}
+    elif eligible_lows and last_close < eligible_lows[-1]["price"]:
+        bos = {"direction": "bearish", "level": eligible_lows[-1]["price"]}
         if prior_trend == "bullish":
-            choch = {"direction": "bearish", "level": swing_lows[-1]["price"]}
+            choch = {"direction": "bearish", "level": eligible_lows[-1]["price"]}
 
     bos_validation = {"status": "not_present", "confirmation_closes": 0, "required_closes": 2}
     if bos:
@@ -87,7 +160,22 @@ def detect_market_structure(candles: list[dict[str, Any]], swing_length: int = 2
             "rule": "two consecutive completed closes beyond swing level and latest close in outer 40% of candle",
         }
 
-    return {"status": "ok", "trend": trend, "swing_highs": swing_highs[-5:],
+    if bos and len(candles) >= 3:
+        earlier = float(candles[-3]["close"])
+        level = bos["level"]
+        repeated = (earlier > level and prior_close > level if bos["direction"] == "bullish" else earlier < level and prior_close < level)
+        if repeated:
+            bos_validation["status"] = "repeated"
+    # MSS is an advisory reversal candidate, not a second independent signal.
+    mss = None
+    atr = prior_atr(candles, len(candles)-1)
+    body = last_close - float(candles[-1].get("open", last_close))
+    displacement = (body if choch and choch["direction"] == "bullish" else -body)
+    if choch and bos_validation["status"] == "confirmed" and atr is not None and displacement >= 0.8 * atr:
+        mss = {**choch, "confirmation": "two_closes_and_directional_displacement",
+               "displacement_atr": round(displacement / atr, 4),
+               "time": candles[-1].get("time")}
+    return {"status": "ok", "trend": trend, "mss": mss, "swing_highs": swing_highs[-5:],
             "swing_lows": swing_lows[-5:], "high_structure": high_structure,
             "low_structure": low_structure, "bos": bos, "choch": choch,
             "bos_validation": bos_validation}
@@ -138,6 +226,7 @@ def detect_support_resistance_and_liquidity(
                 })
 
     sweep = None
+    sweep_candidates = []
     # The current completed candle is excluded from pivot candidates by the
     # confirmed-pivot detector, preventing the candle from defining its own level.
     prior_high = highs[-1] if highs else None
@@ -145,9 +234,15 @@ def detect_support_resistance_and_liquidity(
     if prior_high and high > float(prior_high["price"]) and close < float(prior_high["price"]):
         sweep = {"type": "buy_side", "level": float(prior_high["price"]),
                  "wick_extreme": high, "close": close, "confirmation": "wick_above_close_below"}
-    elif prior_low and low < float(prior_low["price"]) and close > float(prior_low["price"]):
-        sweep = {"type": "sell_side", "level": float(prior_low["price"]),
+    if sweep:
+        sweep_candidates.append(sweep)
+    if prior_low and low < float(prior_low["price"]) and close > float(prior_low["price"]):
+        sell_sweep = {"type": "sell_side", "level": float(prior_low["price"]),
                  "wick_extreme": low, "close": close, "confirmation": "wick_below_close_above"}
+
+        sweep_candidates.append(sell_sweep)
+        if sweep is None:
+            sweep = sell_sweep
 
     sweep_validation = {"status": "not_present", "rule": "wick crosses confirmed pivot and close returns beyond it"}
     if sweep:
@@ -160,8 +255,26 @@ def detect_support_resistance_and_liquidity(
             "rule": "wick crosses prior confirmed swing, close returns beyond level, rejection closes in outer 40% of candle",
         }
 
+    if sweep and len(candles) >= 16:
+        ranges = [max(float(candles[i]["high"]) - float(candles[i]["low"]),
+                      abs(float(candles[i]["high"]) - float(candles[i-1]["close"])),
+                      abs(float(candles[i]["low"]) - float(candles[i-1]["close"])))
+                  for i in range(len(candles)-15, len(candles)-1)]
+        atr = sum(ranges) / 14
+        if math.isfinite(atr) and atr > 0:
+            sweep_validation["penetration_atr"] = round(abs(sweep["wick_extreme"] - sweep["level"]) / atr, 4)
+            sweep_validation["prior_atr"] = round(atr, 5)
+            if abs(sweep["wick_extreme"] - sweep["level"]) < 0.1 * atr:
+                sweep_validation["status"] = "weak"
+    if len(sweep_candidates) > 1:
+        sweep = None
+        sweep_validation = {"status": "ambiguous", "rule": "both sides swept in one candle"}
+
     return {
         "status": "ok",
+        "sweep_candidates": sweep_candidates,
+        "support_clusters": cluster_levels(lows, max(tolerance, 0.15 * (prior_atr(candles, len(candles)-1) or 0))),
+        "resistance_clusters": cluster_levels(highs, max(tolerance, 0.15 * (prior_atr(candles, len(candles)-1) or 0))),
         "support": zones(lows),
         "resistance": zones(highs),
         "equal_highs": equal_highs[-5:],
@@ -302,6 +415,29 @@ def detect_order_blocks_and_fvg(
                 "age_bars": len(data) - 1 - i, **state,
             })
 
+    for group in (bullish_obs, bearish_obs, bullish_fvgs, bearish_fvgs):
+        for zone in group:
+            zone["width_price"] = round(zone["high"] - zone["low"], 5)
+            creation = zone["index"] + (1 if group is bullish_obs or group is bearish_obs else 0)
+            baseline = prior_atr(data, creation)
+            bullish = group is bullish_obs or group is bullish_fvgs
+            if group is bullish_obs or group is bearish_obs:
+                prior = detect_market_structure(data[:creation])
+                pivots = prior["swing_highs" if bullish else "swing_lows"]
+                close = float(data[creation]["close"])
+                zone["structure_linked"] = bool(pivots and (close > pivots[-1]["price"] if bullish else close < pivots[-1]["price"]))
+            else:
+                middle = data[creation-1]
+                middle_atr = prior_atr(data, creation-1)
+                body = float(middle["close"]) - float(middle["open"])
+                zone["impulse_displacement_atr"] = round((body if bullish else -body) / middle_atr, 4) if middle_atr else None
+                zone["impulse_validation"] = "unscored" if middle_atr is None else "passed" if (body if bullish else -body) >= displacement_atr_multiple * middle_atr else "weak"
+            zone["width_atr"] = round(zone["width_price"] / baseline, 4) if baseline else None
+            zone["strength_status"] = ("unscored" if baseline is None else
+                "weak" if zone["width_price"] < 0.1 * baseline else "passed")
+            zone["quality_state"] = ("invalidated" if zone["invalidated"] else
+                                     "mitigated" if zone["mitigated"] else
+                                     "retested" if zone["partially_mitigated"] else "fresh")
     return {
         "status": "ok",
         "bullish_order_blocks": bullish_obs[-5:],
@@ -324,8 +460,11 @@ def detect_premium_discount(
     if not data:
         return {"status": "insufficient_data", "range_high": None, "range_low": None,
                 "equilibrium": None, "zone": "unknown", "position_percent": None}
-    range_high = max(float(c["high"]) for c in data)
-    range_low = min(float(c["low"]) for c in data)
+    structure = detect_market_structure(data)
+    highs, lows = structure["swing_highs"], structure["swing_lows"]
+    confirmed = bool(highs and lows and highs[-1]["price"] > lows[-1]["price"])
+    range_high = highs[-1]["price"] if confirmed else max(float(c["high"]) for c in data)
+    range_low = lows[-1]["price"] if confirmed else min(float(c["low"]) for c in data)
     close = float(data[-1]["close"])
     span = range_high - range_low
     if span <= 0:
@@ -339,7 +478,31 @@ def detect_premium_discount(
         "range_low": round(range_low, 5), "equilibrium": round(equilibrium, 5),
         "zone": zone, "position_percent": round(position, 2),
         "lookback": len(data),
+        "range_source": "confirmed_swings" if confirmed else "rolling_extrema",
+        "outside_range": not range_low <= close <= range_high,
     }
+
+
+TIMEFRAME_ROLES = {"D1": "macro", "H4": "direction", "H1": "confirmation",
+                   "M15": "setup", "M5": "timing"}
+
+
+def strategy_alignment(rows: dict[str, Any], direction: str, strategy: str) -> dict[str, Any]:
+    """Research-only strategy checks; never override the existing master gate."""
+    required = ("H4", "H1", "M15", "M5")
+    if direction not in {"BUY", "SELL"} or strategy not in {"continuation", "reversal"}:
+        return {"status": "invalid_request", "aligned": False}
+    if any(rows.get(tf, {}).get("status") != "ok" or not rows[tf].get("last_completed_candle_time")
+           or rows[tf].get("trend") not in {"bullish", "bearish", "mixed", "ranging"} for tf in required):
+        return {"status": "insufficient_data", "aligned": False}
+    bias = "bullish" if direction == "BUY" else "bearish"
+    if strategy == "continuation":
+        aligned = all(rows[tf]["trend"] == bias for tf in required)
+    else:
+        aligned = (rows["M15"]["trend"] == bias and rows["M5"]["trend"] == bias
+                   and rows["H1"]["trend"] == bias and rows["H4"]["trend"] != bias
+                   and (rows["M15"].get("mss") or {}).get("direction") == bias)
+    return {"status": "ok", "aligned": aligned, "advisory_only": True}
 
 
 def analyze_multi_timeframe(
@@ -355,6 +518,10 @@ def analyze_multi_timeframe(
                                    "structure_trend": "unknown", "ema_bias": "unknown"}
             continue
         completed = get_completed_candles(candles, timeframe)
+        if len(completed) < 30:
+            analyses[timeframe] = {"status": "insufficient_data", "trend": "unknown",
+                                   "structure_trend": "unknown", "ema_bias": "unknown"}
+            continue
         indicator_result = calculate_indicators(completed)
         structure = detect_market_structure(completed)
         ema_bias = "unknown"
@@ -375,6 +542,8 @@ def analyze_multi_timeframe(
         analyses[timeframe] = {
             "status": "ok", "trend": trend, "ema_bias": ema_bias,
             "structure_trend": structure_trend,
+            "bos": structure.get("bos"), "choch": structure.get("choch"),
+            "mss": structure.get("mss"),
             "last_completed_candle_time": completed[-1].get("time"),
         }
 
@@ -395,6 +564,10 @@ def analyze_multi_timeframe(
     return {
         "status": "ok" if any(item["status"] == "ok" for item in analyses.values()) else "insufficient_data",
         "timeframes": analyses, "higher_timeframe_bias": higher_bias,
+        "timeframe_roles": TIMEFRAME_ROLES,
+        "macro_bias": analyses.get("D1", {}).get("trend", "unknown"),
+        "strategy_alignment": {strategy: {direction: strategy_alignment(analyses, direction, strategy)
+            for direction in ("BUY", "SELL")} for strategy in ("continuation", "reversal")},
         "lower_timeframe_bias": lower_bias, "alignment": alignment,
         "confluence_score": score, "max_confluence_score": len(timeframes),
         "score_type": "timeframe agreement count, not probability",
@@ -413,6 +586,8 @@ def _is_eligible_confluence_zone(zone: Any) -> bool:
     if not isinstance(zone, dict) or zone.get("mitigated", False) or zone.get("invalidated", False):
         return False
 
+    if zone.get("strength_status") == "weak" or zone.get("impulse_validation") == "weak":
+        return False
     age_bars = zone.get("age_bars")
     mitigation_percent = zone.get("mitigation_percent")
     if (isinstance(age_bars, bool) or not isinstance(age_bars, (int, float))
@@ -498,7 +673,7 @@ def build_confluence_analysis(
             "A recent bearish order-block/FVG candidate is uninvalidated and no more than 50% mitigated",
         )
 
-    zone = premium_discount.get("zone")
+    zone = premium_discount.get("zone") if not premium_discount.get("outside_range") else None
     if zone == "discount":
         award("premium_discount", "BUY", 1, "Price is in the discount half of the dealing range")
     elif zone == "premium":
@@ -591,6 +766,8 @@ def generate_signal(candles: list[dict[str, Any]], forming_candle_present: bool 
             "rsi_14": round(float(rsi), 2),
             "atr_14": round(float(atr), 5),
         },
+        "price_action": detect_price_action(completed),
+        "market_regime": detect_market_regime(completed),
         "market_structure": detect_market_structure(completed),
         "support_resistance_liquidity": detect_support_resistance_and_liquidity(completed),
         "order_blocks_fvg": detect_order_blocks_and_fvg(completed),
