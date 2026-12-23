@@ -4,21 +4,33 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
-from threading import RLock
+from threading import RLock, local
 from functools import wraps
 from pathlib import Path
 from typing import Any
 
 MAX_DAILY_LOSS_PERCENT = 2.0
 _paper_safety_lock = RLock()
+_safety_context = local()
 
 
 def serialize_paper_safety(fn):
-    """Serialize safety mutations within the single backend process."""
+    """Serialize cooperating processes using a separate SQLite mutex database."""
     @wraps(fn)
     def wrapped(*args, **kwargs):
         with _paper_safety_lock:
-            return fn(*args, **kwargs)
+            if getattr(_safety_context, "active", False):
+                return fn(*args, **kwargs)
+            path = _db_path().resolve()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            mutex = sqlite3.connect(str(path) + ".safety-lock.sqlite3", timeout=15)
+            try:
+                mutex.execute("BEGIN IMMEDIATE")
+                _safety_context.active = True
+                return fn(*args, **kwargs)
+            finally:
+                _safety_context.active = False
+                mutex.close()
     return wrapped
 
 
