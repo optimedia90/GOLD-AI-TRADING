@@ -173,6 +173,46 @@ def _day_equity_reference(conn, day, balance_reference):
     return reference
 
 
+@serialize_paper_safety
+def capture_midnight_equity(trade_id, xau_quote, fx_quote):
+    """Capture a bounded pre-midnight mark, never a later price as midnight.
+    The monitor may capture during the first five seconds of the new UTC day.
+    """
+    now = datetime.now(timezone.utc)
+    boundary = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if not 0 <= (now - boundary).total_seconds() <= 5:
+        return False
+    try:
+        for quote in (xau_quote, fx_quote):
+            stamp = datetime.fromisoformat(str(quote["time"]).replace("Z", "+00:00"))
+            if stamp.tzinfo is None or not 0 <= (boundary - stamp).total_seconds() <= 5:
+                return False
+            if quote["status"] != "ok" or not 0 <= float(quote["age_seconds"]) <= 10:
+                return False
+            if _positive(quote["ask"], "ask") < _positive(quote["bid"], "bid"):
+                return False
+        day = boundary.date().isoformat()
+        with _connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            trades = conn.execute("SELECT * FROM paper_trades WHERE status='open'").fetchall()
+            if len(trades) != 1 or trades[0]["id"] != trade_id:
+                return False
+            trade = trades[0]
+            if trade["contract_size"] is None or trade["entry_time"][:10] >= day:
+                return False
+            if conn.execute("SELECT 1 FROM paper_trades WHERE status='closed' AND substr(exit_time,1,10)=?", (day,)).fetchone():
+                return False
+            balance = conn.execute("SELECT balance FROM paper_account WHERE id=1").fetchone()[0]
+            price = float(xau_quote["bid" if trade["direction"] == "BUY" else "ask"])
+            pnl, _ = value_paper_trade(trade, price, lambda _: fx_quote)
+            equity = _positive(float(balance) + pnl, "midnight equity")
+            conn.execute("INSERT OR IGNORE INTO paper_daily_equity VALUES (?,?,?,?)",
+                         (day, equity, now.isoformat(), "pre_midnight_quotes_5s"))
+            return True
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
+
 def _daily_loss_percent(conn: sqlite3.Connection, balance: float) -> float:
     today = datetime.now(timezone.utc).date().isoformat()
     row = conn.execute("""SELECT COALESCE(SUM(pnl),0) AS pnl FROM paper_trades
@@ -421,7 +461,12 @@ def close_trade(trade_id: int, exit_price: Any, spread_price: Any = 0.0,
             global_limit = float(guard.get("daily_loss_limit_percent", limit))
             if math.isfinite(global_limit) and 0 < global_limit <= 2:
                 limit = min(limit, global_limit)
-        _daily_latch(conn, now[:10], _daily_loss_percent(conn, new_balance), limit)
+        day = now[:10]
+        realized = conn.execute("SELECT COALESCE(SUM(pnl),0) FROM paper_trades WHERE status='closed' AND substr(exit_time,1,10)=?", (day,)).fetchone()[0]
+        reference = _day_equity_reference(conn, day, new_balance - float(realized))
+        if reference is not None:
+            loss = max(0.0, (reference - new_balance) / reference * 100)
+            _daily_latch(conn, day, loss, limit)
     return {"status": "ok", "trade": get_trade(trade_id), "account": get_account(),
             "fill_model": "exit adjusted by half spread plus adverse slippage",
             "broker_execution": {"enabled": False, "orders_enabled": False, "mode": "paper_only"}}
