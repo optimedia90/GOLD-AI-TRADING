@@ -408,14 +408,14 @@ def value_paper_trade(trade, price, quote_provider=None):
     if trade["contract_size"] is None:
         return points * float(trade["units"]), None
     from app.mt5_market_data import get_tick
-    quote = (quote_provider or get_tick)("AUDUSD")
     try:
+        quote = (quote_provider or get_tick)("AUDUSD")
         age = float(quote["age_seconds"])
         bid = _positive(quote["bid"], "AUDUSD bid")
         ask = _positive(quote["ask"], "AUDUSD ask")
         if quote["status"] != "ok" or not 0 <= age <= 120 or ask < bid:
             raise ValueError("Invalid FX quote")
-    except (KeyError, TypeError, ValueError):
+    except Exception:
         raise ValueError("Fresh AUDUSD quote required for paper valuation.") from None
     usd = points * _positive(trade["volume_lots"], "lots") * _positive(trade["contract_size"], "contract size")
     rate = ask if usd >= 0 else bid
