@@ -93,7 +93,7 @@ async def _midnight_worker():
         now = datetime.now(timezone.utc)
         boundary = now.replace(hour=0, minute=0, second=0, microsecond=0)
         elapsed = (now - boundary).total_seconds()
-        delay = 0.5 if elapsed < 5 else max(0.1, (boundary + timedelta(days=1) - now).total_seconds())
+        delay = 0.5 if elapsed < 5 else min(30.0, max(0.1, (boundary + timedelta(days=1) - now).total_seconds()))
         await asyncio.sleep(delay)
 
 
